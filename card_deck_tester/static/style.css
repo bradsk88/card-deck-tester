@@ -56,3 +56,6 @@ dialog img { max-width: 260px; float: left; margin-right: 12px; border-radius: 8
 .sync-status { color: var(--muted); } .sync-status.ok { color: var(--ok); } .sync-status.bad { color: var(--error); }
 .import-note { color: var(--warning); font-size: 13px; }
 .bad-text { color: var(--error); }
+.game-badge { text-decoration: none; white-space: nowrap; }
+.game-badge.ok { color: var(--ok); } .game-badge.bad { color: var(--error); }
+tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, transparent); }

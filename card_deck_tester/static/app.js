@@ -190,7 +190,7 @@ async function renderDeck(id) {
 async function renderCollection() {
   view.innerHTML = '<p class="muted">Loading collection…</p>';
   const rows = await api('/api/collection');
-  const unresolved = rows.filter((r) => !r.card_id);
+  const unresolved = rows.filter((r) => !r.card_id && r.game);
   view.innerHTML = `
     ${syncBar()}
     <div class="row">
@@ -199,9 +199,9 @@ async function renderCollection() {
     ${unresolved.length ? `<p class="muted">Unmatched rows couldn't be matched automatically from their name/set/number. Pick the right card for each.</p>` : ''}
     <table><thead><tr><th>Game</th><th>Qty</th><th>Name</th><th>Set</th><th>#</th><th>Matched card</th><th>Source</th></tr></thead><tbody>
     ${rows.map((r) => `<tr>
-      <td class="muted">${esc(gameOf(r.game).label)}</td><td>${r.quantity}</td><td>${esc(r.name)}</td><td>${esc(r.set_name)}</td><td>${esc(r.card_number)}</td>
-      <td>${r.card ? `<a href="#" data-show="${esc(r.card_id)}" data-game="${esc(r.game)}">${esc(r.card_id)}</a>` : `<span class="unresolved">unmatched</span>`}
-        <button class="small" data-map="${r.id}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button></td>
+      <td>${gameBadge(r)}</td><td>${r.quantity}</td><td>${esc(r.name)}</td><td>${esc(r.set_name)}</td><td>${esc(r.card_number)}</td>
+      <td>${!r.game ? '<span class="muted">no plugin</span>' : `${r.card ? `<a href="#" data-show="${esc(r.card_id)}" data-game="${esc(r.game)}">${esc(r.card_id)}</a>` : `<span class="unresolved">unmatched</span>`}
+        <button class="small" data-map="${r.id}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button>`}</td>
       <td class="muted">${esc(r.source)}</td></tr>`).join('')}
     </tbody></table>`;
   await wireSync(renderCollection);
@@ -238,10 +238,20 @@ function showSync(st) {
   const when = new Date(r.at).toLocaleString();
   el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
   el.textContent = r.ok
-    ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} skipped (no plugin for their game). `
+    ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} with no plugin for their game. `
       + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (game not recognised and no matched cards to tell from: ${(r.decks_skipped_names || []).join(', ')})` : ''}.`)
     : `Last sync ${when} failed: ${r.error}`;
   if (showSync.wasRunning) { showSync.wasRunning = false; showSync.onDone?.(); }
+}
+
+// ✓ + game name for rows a plugin handles, ✗ + the source's game name for rows none does.
+// Either links to that game's row on Settings → Games.
+function gameBadge(r) {
+  if (r.game) {
+    return `<a class="game-badge ok" href="#/settings/game/${encodeURIComponent(r.game)}" title="Handled by an installed plugin">✓ ${esc(gameOf(r.game).label)}</a>`;
+  }
+  const name = r.source_game || 'no game set';
+  return `<a class="game-badge bad" href="#/settings/game/" title="No installed plugin handles this game">✗ ${esc(name)}</a>`;
 }
 
 async function pickMapping(rowId, name, game) {
@@ -268,18 +278,21 @@ async function pickMapping(rowId, name, game) {
 
 // --- Settings ------------------------------------------------------------------------
 
-async function renderSettings() {
-  const [s, plugins] = await Promise.all([api('/api/settings'), api('/api/plugins')]);
+async function renderSettings(focusGame) {
+  const [s, { plugins, unclaimed }] = await Promise.all([api('/api/settings'), api('/api/plugins')]);
   view.innerHTML = `<div class="panel" style="max-width:560px;margin-bottom:12px">
     <h2>Games</h2>
     ${plugins.length ? `<table><thead><tr><th>Game</th><th>Plugin</th><th>card-hub game</th></tr></thead><tbody>
-      ${plugins.map((p) => `<tr>
+      ${plugins.map((p) => `<tr id="plugin-${esc(p.game || p.entry_point)}" class="${focusGame && focusGame === p.game ? 'focus' : ''}">
         <td>${p.error ? `<span class="bad-text">Failed to load</span><br><span class="muted">${esc(p.error)}</span>` : esc(p.label)}</td>
-        <td>${esc(p.package || p.entry_point)}${p.version ? ` <span class="muted">${esc(p.version)}</span>` : ''}</td>
+        <td>${p.homepage ? `<a href="${esc(p.homepage)}" target="_blank" rel="noopener">${esc(p.package || p.entry_point)}</a>` : esc(p.package || p.entry_point)}${p.version ? ` <span class="muted">${esc(p.version)}</span>` : ''}</td>
         <td>${p.cardhub_game ? esc(p.cardhub_game) : '<span class="muted">—</span>'}</td></tr>`).join('')}
       </tbody></table>
       <p class="muted">Each plugin takes the card-hub cards and decks for its card-hub game.</p>`
     : '<p class="unresolved">No game plugins are installed. See the README for how to add one.</p>'}
+    ${unclaimed.length ? `<div id="unclaimed" class="${focusGame === '' ? 'focus' : ''}"><h3>card-hub games with no plugin</h3>
+      <p>${unclaimed.map((u) => `${esc(u.name)} <span class="muted">(${u.cards} cards)</span>`).join(' · ')}</p>
+      <p class="muted">These cards are listed in your collection but can't be used in decks until a plugin for their game is installed.</p></div>` : ''}
   </div>
   <div class="panel" style="max-width:560px">
     <h2>card-hub connection</h2>
@@ -303,6 +316,7 @@ async function renderSettings() {
     await renderSettings();   // re-renders, then tests the saved settings
   };
   if (s.cardhub_url && s.cardhub_token_set) test();
+  view.querySelector('.focus')?.scrollIntoView({ block: 'center' });
 }
 
 // --- Router --------------------------------------------------------------------------
@@ -318,7 +332,10 @@ async function route() {
     const m = hash.match(/^#\/deck\/(\d+)/);
     if (m) await renderDeck(m[1]);
     else if (hash.startsWith('#/collection')) await renderCollection();
-    else if (hash.startsWith('#/settings')) await renderSettings();
+    else if (hash.startsWith('#/settings')) {
+      const g = hash.match(/^#\/settings\/game\/(.*)$/);
+      await renderSettings(g ? decodeURIComponent(g[1]) : undefined);
+    }
     else await renderDecks();
   } catch (e) {
     fresh.innerHTML = `<p class="unresolved">${esc(e.message)}</p>`;

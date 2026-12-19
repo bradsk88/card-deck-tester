@@ -87,7 +87,7 @@ def games():
         _games = {}
         for ep in entry_points(group="card_deck_tester.games"):
             info = {"entry_point": ep.name, "package": ep.dist.name if ep.dist else None,
-                    "version": ep.dist.version if ep.dist else None}
+                    "version": ep.dist.version if ep.dist else None, "homepage": _homepage(ep.dist)}
             try:
                 game = ep.load()()
                 _games[game.key] = game
@@ -97,6 +97,18 @@ def games():
                 info["error"] = f"{type(e).__name__}: {e}"
             _plugins.append(info)
     return _games
+
+
+def _homepage(dist):
+    """The package's homepage URL from its metadata ([project.urls] Homepage), if any."""
+    if not dist:
+        return None
+    meta = dist.metadata
+    for entry in meta.get_all("Project-URL") or []:
+        label, _, url = entry.partition(",")
+        if label.strip().lower() in ("homepage", "home", "repository", "source"):
+            return url.strip()
+    return meta.get("Home-page")
 
 
 def plugins():

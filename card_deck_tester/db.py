@@ -70,6 +70,7 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
     ("decks", "source", "TEXT"),          # NULL = made here | cardhub
     ("decks", "source_id", "TEXT"),       # deck id in the source
     ("decks", "import_note", "TEXT"),     # what the last import couldn't bring over
+    ("collection", "source_game", "TEXT"),  # the source's own game name (card-hub sport_or_game)
 ]
 
 

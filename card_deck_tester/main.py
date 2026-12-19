@@ -46,7 +46,7 @@ def list_plugins():
     for p in games.plugins():
         g = games.get(p.get("game"))
         out.append({**p, "label": g.label if g else None, "cardhub_game": g.cardhub_game if g else None})
-    return out
+    return {"plugins": out, "unclaimed": collection.unclaimed_games()}
 
 
 @app.get("/api/games/{game_key}/search")

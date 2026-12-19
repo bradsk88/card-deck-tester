@@ -133,9 +133,8 @@ async def sync_cardhub(progress=lambda **kw: None):
         if c.get("status", "owned") not in KEEP_STATUSES:
             continue
         g = claims.get(game_name_key(c.get("sport_or_game")))
-        if g:
-            remote.append((g, c))
-        else:
+        remote.append((g, c))      # g None: no plugin for its game - kept (unmatched) so the UI can show it
+        if not g:
             skipped += 1
 
     with db.connect() as conn:
@@ -147,23 +146,29 @@ async def sync_cardhub(progress=lambda **kw: None):
         sid = str(c["id"])
         name, set_name, number = c.get("player_or_character"), c.get("set_name") or c.get("team_or_set"), c.get("card_number")
         prev = existing.pop(sid, None)
-        same_card = prev and (prev["game"], prev["name"], prev["set_name"], prev["card_number"]) == (g.key, name, set_name, number)
-        card_id = prev["card_id"] if same_card and prev["card_id"] else await g.resolve(name, set_name, number)
+        key = g.key if g else ""
+        same_card = prev and (prev["game"], prev["name"], prev["set_name"], prev["card_number"]) == (key, name, set_name, number)
+        if not g:
+            card_id = None
+        elif same_card and prev["card_id"]:
+            card_id = prev["card_id"]
+        else:
+            card_id = await g.resolve(name, set_name, number)
         with db.connect() as conn:
             conn.execute(
-                """INSERT INTO collection (game, source, source_id, card_id, name, set_name, card_number, quantity, synced_at)
-                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, datetime('now'))
-                   ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, card_id = excluded.card_id,
-                     name = excluded.name, set_name = excluded.set_name, card_number = excluded.card_number,
-                     quantity = excluded.quantity, synced_at = excluded.synced_at""",
-                (g.key, sid, card_id, name, set_name, number, c.get("quantity") or 1),
+                """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity, synced_at)
+                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+                   ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
+                     card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
+                     card_number = excluded.card_number, quantity = excluded.quantity, synced_at = excluded.synced_at""",
+                (key, sid, c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1),
             )
         if prev:
             updated += 1
         else:
             added += 1
 
-    # Anything left in `existing` was sold, archived, deleted or is no longer claimed by a plugin
+    # Anything left in `existing` was sold, archived or deleted in card-hub
     with db.connect() as conn:
         conn.executemany("DELETE FROM collection WHERE source = 'cardhub' AND source_id = ?", [(s,) for s in existing])
     result = {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
@@ -198,7 +203,15 @@ def set_mapping(row_id, card_id):
 
 def unresolved_count():
     with db.connect() as conn:
-        return conn.execute("SELECT COUNT(*) FROM collection WHERE card_id IS NULL").fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM collection WHERE card_id IS NULL AND game != ''").fetchone()[0]
+
+
+def unclaimed_games():
+    """Source games in the collection that no installed plugin handles: [{name, cards}]."""
+    with db.connect() as conn:
+        return [dict(r) for r in conn.execute(
+            """SELECT COALESCE(NULLIF(source_game, ''), '(no game set)') AS name, SUM(quantity) AS cards
+               FROM collection WHERE game = '' GROUP BY 1 ORDER BY 1""")]
 
 
 def owned_counts(game_key):
@@ -213,4 +226,4 @@ def owned_counts(game_key):
 
 def rows():
     with db.connect() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM collection ORDER BY game, card_id IS NOT NULL, name")]
+        return [dict(r) for r in conn.execute("SELECT * FROM collection ORDER BY game = '', game, card_id IS NOT NULL, name")]

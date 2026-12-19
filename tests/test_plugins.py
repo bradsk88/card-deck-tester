@@ -3,8 +3,14 @@
 from card_deck_tester import game
 
 
+class FakeMeta(dict):
+    def get_all(self, key):
+        return ["Homepage, https://example.com/gardens"] if key == "Project-URL" else None
+
+
 class FakeDist:
     name, version = "card-deck-tester-gardens", "0.3.0"
+    metadata = FakeMeta()
 
 
 class FakeEP:
@@ -29,7 +35,8 @@ def test_plugins_lists_loaded_and_failed(monkeypatch):
     monkeypatch.setattr(game, "_plugins", [])
     assert list(game.games()) == ["gardens"]
     assert game.plugins() == [
-        {"entry_point": "gardens", "package": "card-deck-tester-gardens", "version": "0.3.0", "game": "gardens"},
+        {"entry_point": "gardens", "package": "card-deck-tester-gardens", "version": "0.3.0",
+         "homepage": "https://example.com/gardens", "game": "gardens"},
         {"entry_point": "thorns", "package": "card-deck-tester-gardens", "version": "0.3.0",
-         "error": "ImportError: no module named thorns"},
+         "homepage": "https://example.com/gardens", "error": "ImportError: no module named thorns"},
     ]
