@@ -4,6 +4,7 @@ produced, so it can be tested with made-up cards. `check_deck()` gathers that da
 from collections import defaultdict
 
 from . import collection
+from .model import CardRules
 
 
 def issue(level, rule, message, cards=()):
@@ -21,15 +22,55 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     def count(selector):
         return sum(q for c, q, _ in entries if selector is None or selector.matches(c))
 
-    def suggest(card, reason):
-        if card.id not in deck_ids and not any(s["card_id"] == card.id for s in suggestions):
-            suggestions.append({"card_id": card.id, "name": card.name, "reason": reason,
-                                "owned": owned_qty.get(card.id, 0)})
+    owned_rules = {oc.id: r for oc, r in owned}
+    providers = [(c, r.provides) for c, _, r in entries if r.provides]
 
-    def suggest_matching(selector, reason):
+    def payable(card, rules):
+        """True if the deck's resources pay for at least one of the card's costs (or it has none)."""
+        have = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(card)))
+        return not rules.costs or any(cost.resources <= have for cost in rules.costs)
+
+    def line(card, rules, seen=()):
+        """Owned cards that get `card` into the deck, prerequisites first and `card` last. None if
+        neither the deck nor the collection can meet one of its requirements."""
+        out = []
+        for req in rules.requirements:
+            for route in req.routes:
+                extra = []
+                for cond in route.conditions:
+                    if count(cond.selector) + sum(1 for x in out + extra if cond.selector.matches(x)) >= cond.min:
+                        continue
+                    picks = sorted((oc for oc, _ in owned if cond.selector.matches(oc)
+                                    and oc.id not in seen and oc.id != card.id),
+                                   key=lambda oc: -owned_qty.get(oc.id, 0))
+                    sub = next((sub for oc in picks if (sub := line(oc, owned_rules[oc.id], (*seen, card.id)))), None)
+                    if sub is None:
+                        extra = None
+                        break
+                    extra += sub
+                if extra is not None:
+                    out += extra
+                    break
+            else:
+                return None
+        return out + [card]
+
+    def suggest(card, reason, needed=False):
+        """`needed`: the deck can't be played without it, so it is suggested whatever it costs."""
+        if card.id in deck_ids or any(s["card_id"] == card.id for s in suggestions):
+            return
+        rules = owned_rules.get(card.id, CardRules())
+        cards = line(card, rules)
+        if cards is None or (not needed and not payable(card, rules)):
+            return
+        suggestions.append({"card_id": card.id, "name": " → ".join(c.name for c in cards), "reason": reason,
+                            "owned": owned_qty.get(card.id, 0), "needed": needed,
+                            "line": [{"card_id": c.id, "name": c.name, "owned": owned_qty.get(c.id, 0)} for c in cards]})
+
+    def suggest_matching(selector, reason, needed=False):
         for oc, _ in owned:
             if selector.matches(oc):
-                suggest(oc, reason)
+                suggest(oc, reason, needed)
 
     # --- Construction limits ---------------------------------------------------------
     for lim in limits:
@@ -76,7 +117,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
             for route in req.routes:
                 for cond in route.conditions:
                     if count(cond.selector) < cond.min:
-                        suggest_matching(cond.selector, f"Needed for {c.name}")
+                        suggest_matching(cond.selector, f"Needed for {c.name}", needed=True)
 
     # --- Wants -----------------------------------------------------------------------
     for c, _, rules in entries:
@@ -96,8 +137,11 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         if any(count(w.selector) > 0 for w in orules.wants):
             suggest(oc, "Works with cards in the deck")
 
+    # A card that is already part of a suggested line isn't listed again on its own
+    in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
+    suggestions = [s for s in suggestions if s["needed"] or s["card_id"] not in in_lines]
+
     # --- Resource coverage -----------------------------------------------------------
-    providers = [(c, r.provides) for c, _, r in entries if r.provides]
     unpaid = defaultdict(list)
     for c, _, rules in entries:
         for cost in rules.costs:

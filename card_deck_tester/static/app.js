@@ -190,6 +190,13 @@ async function renderDeck(id) {
     } catch (e) { toast(e.message); }
   }
 
+  async function addEach(cids) {
+    try {
+      for (const cid of cids) await api(`/api/decks/${id}/cards`, { method: 'PUT', body: { card_id: cid, quantity: qtyOf(cid) + 1 } });
+      await refresh();
+    } catch (e) { toast(e.message); }
+  }
+
   function setEditing(on) {
     editing = on;
     view.querySelector('.deck-page').classList.toggle('editing', on);
@@ -245,7 +252,7 @@ async function renderDeck(id) {
       || '<li class="info">No problems found.</li>';
     view.querySelector('#suggestions').innerHTML = v.suggestions.length ? `<h3>From your collection</h3>${v.suggestions.map((s) => `
       <div class="deck-line"><span class="name" data-show="${esc(s.card_id)}">${esc(s.name)} <span class="muted">${esc(s.reason)} · own ${s.owned}</span></span>
-      <button class="small" data-inc="${esc(s.card_id)}" title="Add to deck">+</button></div>`).join('')}` : '';
+      <button class="small" data-inc="${esc(s.line.map((x) => x.card_id).join(' '))}" title="${s.line.length > 1 ? 'Add one of each to deck' : 'Add to deck'}">+</button></div>`).join('')}` : '';
   }
 
   async function search() {
@@ -263,7 +270,8 @@ async function renderDeck(id) {
   view.addEventListener('click', (e) => {
     const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-show],[data-card],.card img');
     if (!t) return;
-    if (t.dataset.action === 'add' || t.dataset.inc) { const cid = t.dataset.id || t.dataset.inc; setQty(cid, qtyOf(cid) + 1); }
+    if (t.dataset.action === 'add') setQty(t.dataset.id, qtyOf(t.dataset.id) + 1);
+    else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);
     else if (t.dataset.show) showCard(deck.game, t.dataset.show);
     else if (t.dataset.card) showCard(deck.game, t.dataset.card);

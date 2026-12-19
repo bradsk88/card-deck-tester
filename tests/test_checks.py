@@ -149,3 +149,31 @@ def test_ownership():
     r = run(deck((SPROUT, 3)), owned_qty={"s-1": 1})
     own = [i for i in r["issues"] if i["rule"] == "ownership"]
     assert any("3× Sproutling" in i["message"] for i in own)
+
+
+GLADE = spell("g-1", "Glade Banner", rules=CardRules(
+    wants=[Want(Selector.of(tags=["creature"]), "{card} works with creatures, but the deck has none.")]))
+
+
+def test_suggestions_come_as_whole_lines():
+    owned = [SPROUT, THORN, QUEEN]
+    r = run(deck((GLADE, 1)), owned=owned, owned_qty={"s-1": 2, "s-2": 1, "s-3": 1})
+    assert [(s["card_id"], s["name"]) for s in r["suggestions"]] == [("s-3", "Sproutling → Thornback → Bramblequeen")]
+    assert [x["card_id"] for x in r["suggestions"][0]["line"]] == ["s-1", "s-2", "s-3"]
+
+
+def test_no_suggestion_for_a_line_the_collection_cant_finish():
+    r = run(deck((GLADE, 1)), owned=[THORN], owned_qty={"s-2": 3})
+    assert r["suggestions"] == []
+
+
+def test_suggestions_match_the_decks_resources():
+    puddlefin = creature("r-1", "Puddlefin", cost=["rain"])
+    r = run(deck((GLADE, 1)), owned=[puddlefin, SPROUT], owned_qty={"r-1": 1, "s-1": 1})
+    assert [s["card_id"] for s in r["suggestions"]] == ["s-1"]      # the deck has only Sun crystals
+
+
+def test_needed_pieces_are_suggested_whatever_they_cost():
+    rain_sprout = creature("s-9", "Sproutling", cost=["rain"])
+    r = run(deck((THORN, 1)), owned=[rain_sprout], owned_qty={"s-9": 1})
+    assert [s["card_id"] for s in r["suggestions"]] == ["s-9"]
