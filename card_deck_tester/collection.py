@@ -2,6 +2,8 @@
 Each card-hub row goes to the game plugin that claims its `sport_or_game` value."""
 
 import os
+import re
+import unicodedata
 import uuid
 
 import httpx
@@ -9,6 +11,13 @@ import httpx
 from . import db, game as games
 
 KEEP_STATUSES = {"owned", "listed"}   # card-hub statuses where the card is still in hand
+
+
+def game_name_key(name):
+    """card-hub game names are free text on decks: compare ignoring case, accents and spacing
+    ("Pokémon", "pokemon " and "POKEMON" all give "pokemon")."""
+    plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", plain.lower())
 
 
 def cardhub_config():
@@ -54,11 +63,17 @@ def import_cardhub_decks(decks, claims, remote_names):
         mapped = {r["source_id"]: (r["game"], r["card_id"]) for r in conn.execute(
             "SELECT source_id, game, card_id FROM collection WHERE source = 'cardhub' AND card_id IS NOT NULL")}
         existing = {r["source_id"]: r["id"] for r in conn.execute("SELECT id, source_id FROM decks WHERE source = 'cardhub'")}
-    added = updated = skipped = 0
+    by_key = {g.key: g for g in claims.values()}
+    added = updated = 0
+    skipped = []
     for d in decks:
-        g = claims.get((d.get("sport_or_game") or "").lower())
+        g = claims.get(game_name_key(d.get("sport_or_game")))
         if not g:
-            skipped += 1
+            # The deck's game text is optional free text in card-hub; fall back to its cards' game
+            card_games = {mapped[str(dc["card_id"])][0] for dc in d.get("cards") or [] if str(dc["card_id"]) in mapped}
+            g = by_key.get(card_games.pop()) if len(card_games) == 1 else None
+        if not g:
+            skipped.append(d.get("name") or "Untitled")
             continue
         qty, missing = {}, []
         for dc in d.get("cards") or []:
@@ -88,7 +103,8 @@ def import_cardhub_decks(decks, claims, remote_names):
     with db.connect() as conn:
         conn.executemany("UPDATE decks SET source = NULL, source_id = NULL, import_note = 'No longer in card-hub; now a local deck.' "
                          "WHERE id = ?", [(i,) for i in existing.values()])
-    return {"decks_added": added, "decks_updated": updated, "decks_detached": len(existing), "decks_skipped": skipped}
+    return {"decks_added": added, "decks_updated": updated, "decks_detached": len(existing),
+            "decks_skipped": len(skipped), "decks_skipped_names": skipped}
 
 
 async def test_cardhub():
@@ -110,13 +126,13 @@ async def sync_cardhub(progress=lambda **kw: None):
     if not url or not token:
         raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
     progress(phase="Fetching cards from card-hub", done=0, total=0)
-    claims = {g.cardhub_game.lower(): g for g in games.games().values() if g.cardhub_game}
+    claims = {game_name_key(g.cardhub_game): g for g in games.games().values() if g.cardhub_game}
     remote, skipped = [], 0
     all_cards = await fetch_cardhub_cards(url, token)
     for c in all_cards:
         if c.get("status", "owned") not in KEEP_STATUSES:
             continue
-        g = claims.get((c.get("sport_or_game") or "").lower())
+        g = claims.get(game_name_key(c.get("sport_or_game")))
         if g:
             remote.append((g, c))
         else:

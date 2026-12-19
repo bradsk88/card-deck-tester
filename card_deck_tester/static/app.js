@@ -239,7 +239,7 @@ function showSync(st) {
   el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
   el.textContent = r.ok
     ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} skipped (no plugin for their game). `
-      + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (no plugin for their game)` : ''}.`)
+      + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (game not recognised and no matched cards to tell from: ${(r.decks_skipped_names || []).join(', ')})` : ''}.`)
     : `Last sync ${when} failed: ${r.error}`;
   if (showSync.wasRunning) { showSync.wasRunning = false; showSync.onDone?.(); }
 }

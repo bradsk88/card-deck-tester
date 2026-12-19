@@ -36,7 +36,8 @@ def test_import_update_and_detach(conn):
               {"id": 2, "name": "Other", "sport_or_game": "Unknown game", "cards": []}]
 
     r = collection.import_cardhub_decks(remote, claims, names)
-    assert r == {"decks_added": 1, "decks_updated": 0, "decks_detached": 0, "decks_skipped": 1}
+    assert r == {"decks_added": 1, "decks_updated": 0, "decks_detached": 0, "decks_skipped": 1,
+                 "decks_skipped_names": ["Other"]}
     [d] = decks(conn)
     assert (d["name"], d["game"], d["source"], d["cards"]) == ("Moss deck", "gardens", "cardhub", {"g-1": 3})
     assert d["import_note"] == "Not imported (unmatched or not in your collection): 1× Mystery Seed, 2× Sold Card"
@@ -51,3 +52,13 @@ def test_import_update_and_detach(conn):
     assert r["decks_detached"] == 1
     [d] = decks(conn)
     assert (d["source"], d["cards"]) == (None, {"g-1": 2})
+
+
+def test_deck_game_from_loose_name_or_cards(conn):
+    claims = {"gardens": Gardens()}
+    remote = [{"id": 1, "name": "Accented", "sport_or_game": " GÁRDENS ", "cards": []},
+              {"id": 2, "name": "Blank game", "sport_or_game": "", "cards": [{"card_id": 10, "quantity": 2}]},
+              {"id": 3, "name": "Blank, no matched cards", "sport_or_game": None, "cards": [{"card_id": 11, "quantity": 1}]}]
+    r = collection.import_cardhub_decks(remote, claims, {})
+    assert (r["decks_added"], r["decks_skipped_names"]) == (2, ["Blank, no matched cards"])
+    assert [(d["name"], d["game"], d["cards"]) for d in decks(conn)] == [("Accented", "gardens", {}), ("Blank game", "gardens", {"g-1": 2})]
