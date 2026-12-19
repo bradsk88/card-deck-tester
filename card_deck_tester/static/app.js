@@ -49,28 +49,62 @@ async function showCard(game, id) {
   dlg.showModal();
 }
 
-// A random opening hand for a deck, in a dialog; Draw again reshuffles in place.
-async function showHand(deckId, game) {
+// A random opening hand for a deck, in a dialog; Draw again reshuffles in place. The faint "debug" link
+// shows the drawn hand and its warnings as plain text, to paste into a bug report.
+async function showHand(deckId, game, deckName) {
   const dlg = document.createElement('dialog');
   dlg.className = 'hand-dialog';
   const thumbs = (cards) => `<div class="deck-card-grid">${cards.map((c) => `
     <div class="deck-card-thumb" data-card="${esc(c.id)}" title="${esc(c.name)}">
       ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg">${esc(c.name)}</div>`}
     </div>`).join('')}</div>`;
+  let report = '';
+  const lines = (cards) => cards.map((c) => `  ${c.name} (${c.id})`);
+  function debugText(h, summary, mull) {
+    return [`Opening hand debug · ${new Date().toISOString()}`, `Deck: ${deckName || ''} (id ${deckId}, game ${game})`, summary,
+      ...(mull ? [`Warning: ${mull}`] : []), ...(h.note ? [`Warning: ${h.note}`] : []),
+      `Hand (${h.hand.length}):`, ...lines(h.hand),
+      ...h.set_aside.flatMap((s) => [`${s.label} (${s.cards.length}):`, ...lines(s.cards)])].join('\n');
+  }
   async function draw() {
     const body = dlg.querySelector('.hand-body');
     let h;
-    try { h = await api(`/api/decks/${deckId}/hand`); } catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
-    const mull = h.mulligans ? `${h.mulligans} mulligan${h.mulligans > 1 ? 's' : ''} first (no ${esc(h.needs_label)} in hand)` : '';
-    body.innerHTML = `<p class="muted">${h.hand.length} cards from a ${h.deck_size}-card deck${mull ? ` · <span class="hand-mulligan">${mull}</span>` : ''}</p>
+    try { h = await api(`/api/decks/${deckId}/hand`); } catch (e) {
+      body.innerHTML = `<p class="muted">${esc(e.message)}</p>`;
+      report = `Opening hand debug · ${new Date().toISOString()}\nDeck: ${deckName || ''} (id ${deckId}, game ${game})\nError: ${e.message}`;
+      showDebug(false);
+      return;
+    }
+    const mull = h.mulligans ? `${h.mulligans} mulligan${h.mulligans > 1 ? 's' : ''} first (no ${h.needs_label} in hand)` : '';
+    report = debugText(h, `${h.hand.length} cards from a ${h.deck_size}-card deck`, mull);
+    showDebug(false);
+    body.innerHTML = `<p class="muted">${h.hand.length} cards from a ${h.deck_size}-card deck${mull ? ` · <span class="hand-mulligan">${esc(mull)}</span>` : ''}</p>
       ${h.note ? `<p class="import-note">${esc(h.note)}</p>` : ''}
       ${thumbs(h.hand)}
       ${h.set_aside.map((s) => `<h3>${esc(s.label)} (${s.cards.length})</h3><div class="hand-set-aside">${thumbs(s.cards)}</div>`).join('')}`;
   }
   dlg.innerHTML = `<div class="row"><h2 style="margin:0">Opening hand</h2><span class="spacer"></span>
       <button class="primary" id="again">Draw again</button><form method="dialog"><button>Close</button></form></div>
-    <div class="hand-body"><p class="muted">Shuffling…</p></div>`;
+    <div class="hand-body"><p class="muted">Shuffling…</p></div>
+    <div class="hand-debug" hidden><textarea readonly rows="12"></textarea>
+      <div class="row"><button id="copyDebug">Copy</button><span class="muted" id="debugStatus"></span></div></div>
+    <div class="hand-debug-toggle"><button class="link" id="debug" title="Show this hand as text for a bug report">debug</button></div>`;
+  // Keeps the panel's open/closed state across redraws; `toggle` flips it.
+  function showDebug(toggle) {
+    const panel = dlg.querySelector('.hand-debug');
+    if (toggle) panel.hidden = !panel.hidden;
+    const ta = panel.querySelector('textarea');
+    ta.value = report;
+    dlg.querySelector('#debugStatus').textContent = '';
+    if (!panel.hidden && toggle) ta.select();
+  }
   document.body.appendChild(dlg);
+  dlg.querySelector('#debug').onclick = () => showDebug(true);
+  dlg.querySelector('#copyDebug').onclick = async () => {
+    const ta = dlg.querySelector('.hand-debug textarea'), status = dlg.querySelector('#debugStatus');
+    try { await navigator.clipboard.writeText(ta.value); status.textContent = 'Copied.'; }
+    catch { ta.select(); status.textContent = 'Copy blocked by the browser; the text is selected, press Ctrl+C.'; }
+  };
   dlg.addEventListener('close', () => dlg.remove());
   dlg.querySelector('#again').onclick = draw;
   dlg.querySelector('.hand-body').onclick = (e) => { const t = e.target.closest('[data-card]'); if (t) showCard(game, t.dataset.card); };
@@ -238,7 +272,7 @@ async function renderDeck(id) {
   issues.addEventListener('mouseleave', () => view.querySelectorAll('.deck-card-thumb.hl').forEach((el) => el.classList.remove('hl')));
 
   view.querySelector('#edit').onclick = () => setEditing(!editing);
-  view.querySelector('#drawHand').onclick = () => showHand(id, deck.game);
+  view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name);
   view.querySelector('#go').onclick = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
   view.querySelector('#rename').onclick = async () => {
