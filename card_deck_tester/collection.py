@@ -36,10 +36,25 @@ async def fetch_cardhub_cards(url, token):
             offset += page
 
 
-async def sync_cardhub():
+async def test_cardhub():
+    """Check the URL and token by fetching one card. -> message for the UI (raises on failure)."""
     url, token = cardhub_config()
     if not url or not token:
         raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
+    async with httpx.AsyncClient(timeout=15) as http:
+        res = await http.get(f"{url}/api/v1/cards", params={"limit": 1}, headers={"Authorization": f"Bearer {token}"})
+    if res.status_code == 401:
+        raise PermissionError("card-hub rejected the API token")
+    res.raise_for_status()
+    return f"Connected to card-hub at {url}"
+
+
+async def sync_cardhub(progress=lambda **kw: None):
+    """progress(phase=..., done=..., total=...) is called as the sync goes."""
+    url, token = cardhub_config()
+    if not url or not token:
+        raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
+    progress(phase="Fetching cards from card-hub", done=0, total=0)
     claims = {g.cardhub_game.lower(): g for g in games.games().values() if g.cardhub_game}
     remote, skipped = [], 0
     for c in await fetch_cardhub_cards(url, token):
@@ -55,7 +70,8 @@ async def sync_cardhub():
         existing = {r["source_id"]: dict(r) for r in conn.execute("SELECT * FROM collection WHERE source = 'cardhub'")}
 
     added = updated = 0
-    for g, c in remote:
+    for i, (g, c) in enumerate(remote):
+        progress(phase="Matching cards", done=i, total=len(remote))
         sid = str(c["id"])
         name, set_name, number = c.get("player_or_character"), c.get("set_name") or c.get("team_or_set"), c.get("card_number")
         prev = existing.pop(sid, None)

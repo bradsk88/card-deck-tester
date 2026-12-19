@@ -53,3 +53,4 @@ td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; max-width: 720px; }
 dialog img { max-width: 260px; float: left; margin-right: 12px; border-radius: 8px; }
 #toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel); border: 1px solid var(--accent); padding: 10px 14px; border-radius: 8px; }
+.sync-status { color: var(--muted); } .sync-status.ok { color: var(--ok); } .sync-status.bad { color: var(--error); }

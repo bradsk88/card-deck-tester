@@ -185,6 +185,7 @@ async function renderCollection() {
   view.innerHTML = `
     <div class="row">
       <button class="primary" id="sync">Sync from card-hub</button>
+      <span id="syncStatus"></span>
       <span class="muted">${rows.length} rows · ${rows.reduce((n, r) => n + r.quantity, 0)} cards${unresolved.length ? ` · <span class="unresolved">${unresolved.length} unmatched</span>` : ''}</span>
     </div>
     ${unresolved.length ? `<p class="muted">Unmatched rows couldn't be matched automatically from their name/set/number. Pick the right card for each.</p>` : ''}
@@ -195,17 +196,34 @@ async function renderCollection() {
         <button class="small" data-map="${r.id}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button></td>
       <td class="muted">${esc(r.source)}</td></tr>`).join('')}
     </tbody></table>`;
-  view.querySelector('#sync').onclick = async (e) => {
-    e.target.disabled = true;
-    e.target.textContent = 'Syncing…';
-    try {
-      const r = await api('/api/collection/sync', { method: 'POST' });
-      toast(`Synced: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} skipped (no plugin for their game)`);
-    } catch (err) { toast(err.message); }
-    renderCollection();
-  };
+  view.querySelector('#sync').onclick = async () => { showSync(await api('/api/collection/sync', { method: 'POST' })); };
+  showSync(await api('/api/collection/sync'));
   view.querySelectorAll('[data-show]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCard(a.dataset.game, a.dataset.show); }; });
   view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset.map, b.dataset.name, b.dataset.game); });
+}
+
+// Shows sync progress, or the last sync's result, and polls while a sync runs.
+function showSync(st) {
+  const btn = view.querySelector('#sync'), el = view.querySelector('#syncStatus');
+  if (!btn || !el) return;              // left the collection page
+  btn.disabled = st.running;
+  btn.textContent = st.running ? 'Syncing…' : 'Sync from card-hub';
+  clearTimeout(showSync.timer);
+  if (st.running) {
+    el.className = 'sync-status';
+    el.textContent = st.total ? `${st.phase}: ${st.done} / ${st.total}` : `${st.phase}…`;
+    showSync.wasRunning = true;
+    showSync.timer = setTimeout(async () => showSync(await api('/api/collection/sync')), 1000);
+    return;
+  }
+  const r = st.last;
+  if (!r) { el.textContent = ''; return; }
+  const when = new Date(r.at).toLocaleString();
+  el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
+  el.textContent = r.ok
+    ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} skipped (no plugin for their game)`
+    : `Last sync ${when} failed: ${r.error}`;
+  if (showSync.wasRunning) { showSync.wasRunning = false; renderCollection(); }
 }
 
 async function pickMapping(rowId, name, game) {
@@ -238,14 +256,24 @@ async function renderSettings() {
     <h2>card-hub connection</h2>
     <p class="muted">In card-hub, open Settings → Personal API Token and create a token. The URL is how this container reaches card-hub (e.g. <code>http://card-hub:8080</code> on a shared Docker network).</p>
     <p><label>card-hub URL<br><input id="url" size="40" value="${esc(s.cardhub_url)}"></label></p>
-    <p><label>API token ${s.cardhub_token_set ? '<span class="muted">(set — leave blank to keep)</span>' : ''}<br><input id="token" size="40" type="password"></label></p>
-    <button class="primary" id="save">Save</button>
+    <p><label>API token<br><input id="token" size="40" type="password" placeholder="${s.cardhub_token_set ? 'Saved (hidden). Paste a new one to replace it.' : 'Not set'}"></label></p>
+    <div class="row"><button class="primary" id="save">Save</button><button id="test">Test connection</button></div>
+    <p id="conn" class="sync-status">${s.cardhub_url && s.cardhub_token_set ? 'Checking connection…' : 'Not connected: set the URL and token.'}</p>
   </div>`;
+  const test = async () => {
+    const el = view.querySelector('#conn');
+    el.className = 'sync-status';
+    el.textContent = 'Checking connection…';
+    const r = await api('/api/settings/test', { method: 'POST' });
+    el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
+    el.textContent = r.ok ? `✓ ${r.message}` : `✗ ${r.message}`;
+  };
+  view.querySelector('#test').onclick = test;
   view.querySelector('#save').onclick = async () => {
     await api('/api/settings', { method: 'PUT', body: { cardhub_url: view.querySelector('#url').value, cardhub_token: view.querySelector('#token').value || null } });
-    toast('Saved');
-    renderSettings();
+    await renderSettings();   // re-renders, then tests the saved settings
   };
+  if (s.cardhub_url && s.cardhub_token_set) test();
 }
 
 // --- Router --------------------------------------------------------------------------

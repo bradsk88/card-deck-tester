@@ -1,4 +1,7 @@
+import asyncio
+import json
 import os
+from datetime import datetime, timezone
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -81,14 +84,51 @@ def put_settings(s: Settings):
     return get_settings()
 
 
-@app.post("/api/collection/sync")
-async def sync():
+@app.post("/api/settings/test")
+async def test_settings():
     try:
-        return await collection.sync_cardhub()
+        return {"ok": True, "message": await collection.test_cardhub()}
     except (ValueError, PermissionError) as e:
-        raise HTTPException(400, str(e))
-    except Exception as e:  # network errors etc. - show them in the UI rather than a bare 500
-        raise HTTPException(502, f"card-hub sync failed: {e}")
+        return {"ok": False, "message": str(e)}
+    except Exception as e:
+        return {"ok": False, "message": f"Couldn't reach card-hub: {e}"}
+
+
+# A sync can take minutes (each row is matched against the game's card data), so it runs as a
+# background task and the UI polls GET /api/collection/sync for progress.
+SYNC = {"running": False, "phase": "", "done": 0, "total": 0}
+_sync_task = None   # kept so the task isn't garbage-collected mid-run
+
+
+def sync_status():
+    last = db.get_setting("last_sync")
+    return {**SYNC, "last": json.loads(last) if last else None}
+
+
+async def run_sync():
+    try:
+        result = {"ok": True, **await collection.sync_cardhub(lambda **kw: SYNC.update(kw))}
+    except (ValueError, PermissionError) as e:
+        result = {"ok": False, "error": str(e)}
+    except Exception as e:  # network errors etc. - show them in the UI
+        result = {"ok": False, "error": f"card-hub sync failed: {e}"}
+    result["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    db.set_setting("last_sync", json.dumps(result))
+    SYNC.update(running=False, phase="", done=0, total=0)
+
+
+@app.post("/api/collection/sync")
+async def start_sync():
+    global _sync_task
+    if not SYNC["running"]:
+        SYNC.update(running=True, phase="Starting", done=0, total=0)
+        _sync_task = asyncio.create_task(run_sync())
+    return sync_status()
+
+
+@app.get("/api/collection/sync")
+def get_sync():
+    return sync_status()
 
 
 @app.get("/api/collection")
