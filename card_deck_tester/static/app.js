@@ -123,7 +123,8 @@ async function renderDecks() {
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="panel" data-id="${d.id}"><b>${esc(d.name)}</b><div class="muted">${esc(gameOf(d.game).label)} · ${d.card_count} cards${d.source === 'cardhub' ? ' · from card-hub' : ''}</div></div>`).join('')
+      <div class="panel" data-id="${d.id}"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} cards`, ...(d.source === 'cardhub' ? ['from card-hub'] : [])]
+        .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
   await wireSync(renderDecks);
   view.querySelector('#create').onclick = async () => {

@@ -23,6 +23,8 @@ button.small { padding: 2px 8px; }
 
 .deck-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
 .deck-list .panel { cursor: pointer; }
+.deck-meta span { white-space: nowrap; }   /* wrap between parts, never inside "card-hub" */
+.sync-bar { margin-bottom: 16px; }
 
 .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 10px; }
 .card { position: relative; text-align: center; font-size: 12px; }
