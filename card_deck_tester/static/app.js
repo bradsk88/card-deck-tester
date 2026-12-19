@@ -55,12 +55,14 @@ async function renderDecks() {
   const decks = await api('/api/decks');
   view.innerHTML = `
     ${GAMES.length ? '' : '<p class="unresolved">No game plugins are installed. See the README for how to add one.</p>'}
+    ${syncBar()}
     <div class="row"><input id="newName" placeholder="New deck name">
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
     <div class="deck-list">${decks.map((d) => `
       <div class="panel" data-id="${d.id}"><b>${esc(d.name)}</b><div class="muted">${esc(gameOf(d.game).label)} · ${d.card_count} cards${d.source === 'cardhub' ? ' · from card-hub' : ''}</div></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
+  await wireSync(renderDecks);
   view.querySelector('#create').onclick = async () => {
     const name = view.querySelector('#newName').value.trim() || 'Untitled deck';
     const { id } = await api('/api/decks', { method: 'POST', body: { name, game: view.querySelector('#newGame').value } });
@@ -190,9 +192,8 @@ async function renderCollection() {
   const rows = await api('/api/collection');
   const unresolved = rows.filter((r) => !r.card_id);
   view.innerHTML = `
+    ${syncBar()}
     <div class="row">
-      <button class="primary" id="sync">Sync from card-hub</button>
-      <span id="syncStatus"></span>
       <span class="muted">${rows.length} rows · ${rows.reduce((n, r) => n + r.quantity, 0)} cards${unresolved.length ? ` · <span class="unresolved">${unresolved.length} unmatched</span>` : ''}</span>
     </div>
     ${unresolved.length ? `<p class="muted">Unmatched rows couldn't be matched automatically from their name/set/number. Pick the right card for each.</p>` : ''}
@@ -203,10 +204,19 @@ async function renderCollection() {
         <button class="small" data-map="${r.id}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button></td>
       <td class="muted">${esc(r.source)}</td></tr>`).join('')}
     </tbody></table>`;
-  view.querySelector('#sync').onclick = async () => { showSync(await api('/api/collection/sync', { method: 'POST' })); };
-  showSync(await api('/api/collection/sync'));
+  await wireSync(renderCollection);
   view.querySelectorAll('[data-show]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCard(a.dataset.game, a.dataset.show); }; });
   view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset.map, b.dataset.name, b.dataset.game); });
+}
+
+// The card-hub sync bar (cards and decks in one sync), shown on the Decks and Collection pages.
+const syncBar = () => `<div class="row sync-bar"><button class="primary" id="sync">Sync cards and decks from card-hub</button>
+  <span id="syncStatus"></span></div>`;
+
+async function wireSync(onDone) {
+  showSync.onDone = onDone;   // re-render the current page when a sync finishes
+  view.querySelector('#sync').onclick = async () => { showSync(await api('/api/collection/sync', { method: 'POST' })); };
+  showSync(await api('/api/collection/sync'));
 }
 
 // Shows sync progress, or the last sync's result, and polls while a sync runs.
@@ -214,7 +224,7 @@ function showSync(st) {
   const btn = view.querySelector('#sync'), el = view.querySelector('#syncStatus');
   if (!btn || !el) return;              // left the collection page
   btn.disabled = st.running;
-  btn.textContent = st.running ? 'Syncing…' : 'Sync from card-hub';
+  btn.textContent = st.running ? 'Syncing…' : 'Sync cards and decks from card-hub';
   clearTimeout(showSync.timer);
   if (st.running) {
     el.className = 'sync-status';
@@ -231,7 +241,7 @@ function showSync(st) {
     ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} skipped (no plugin for their game). `
       + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (no plugin for their game)` : ''}.`)
     : `Last sync ${when} failed: ${r.error}`;
-  if (showSync.wasRunning) { showSync.wasRunning = false; renderCollection(); }
+  if (showSync.wasRunning) { showSync.wasRunning = false; showSync.onDone?.(); }
 }
 
 async function pickMapping(rowId, name, game) {

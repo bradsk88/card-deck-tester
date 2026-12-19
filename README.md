@@ -50,7 +50,7 @@ docker compose up -d --build
 ```
 
 Open http://localhost:8081. To sync from card-hub, go to **Settings** and enter the card-hub URL
-and a token from card-hub's *Settings → Personal API Token*, then **Collection → Sync from card-hub**.
+and a token from card-hub's *Settings → Personal API Token*, then **Sync cards and decks from card-hub** (on the Decks or Collection page).
 
 Data (SQLite, including plugin card caches) lives in `./data`.
 
