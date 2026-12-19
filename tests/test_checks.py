@@ -1,0 +1,151 @@
+"""Check-engine tests with a made-up game: creatures grow through stages (Sproutling ->
+Thornback -> Bramblequeen), a Grow Potion skips a stage, the Moss Clan rewards an all-clan
+deck, and creatures pay costs with Sun or Rain crystals."""
+
+from card_deck_tester.checks import check
+from card_deck_tester.model import (AllMust, Card, CardRules, Condition, Cost, Limit, Provides, Requirement,
+                                    Route, Section, Selector, Want)
+
+SECTIONS = [Section("creature", "Creatures"), Section("spell", "Spells"), Section("crystal", "Crystals")]
+LIMITS = [
+    Limit("Deck has {have} cards; it must have exactly 40.", min=40, max=40),
+    Limit("{have} copies of {name}; the limit is 3.", Selector.of(not_tags=["basic-crystal"]), per="name", max=3),
+    Limit("No starter creature.", Selector.of(tags=["starter"]), min=1),
+]
+
+
+def creature(id, name, grows_from=None, cost=("sun",), tags=()):
+    return Card(id, name, "creature", tags={"creature", *tags, *(() if grows_from else ("starter",))}), \
+        CardRules(costs=[Cost("Attack", set(cost))])
+
+
+def grown(card_rules, *routes, ratio=True):
+    card, rules = card_rules
+    rules.requirements.append(Requirement("grows from", list(routes), ratio=ratio))
+    return card, rules
+
+
+def needs(name):
+    return Condition(Selector.of(name=name), name)
+
+
+def spell(id, name, tags=(), rules=None):
+    return Card(id, name, "spell", tags={"spell", *tags}), rules or CardRules()
+
+
+def crystal(id, kind, only_for=None):
+    return Card(id, f"{kind.title()} Crystal", "crystal", tags={"crystal", "basic-crystal"}), \
+        CardRules(provides=Provides({kind}, only_for))
+
+
+SPROUT = creature("s-1", "Sproutling")
+THORN = grown(creature("s-2", "Thornback", grows_from=True), Route([needs("Sproutling")]))
+QUEEN = grown(creature("s-3", "Bramblequeen", grows_from=True),
+              Route([needs("Thornback")]),
+              Route([needs("Sproutling"), Condition(Selector.of(tags=["stage-skip"]), "a stage-skip spell")],
+                    note="Bramblequeen relies on a stage-skip spell."))
+POTION = spell("p-1", "Grow Potion", tags=["stage-skip"])
+SUN = crystal("c-1", "sun")
+
+
+def deck(*pairs, fill=SUN):
+    """[(card_rules, qty)] topped up to 40 with `fill`."""
+    entries = [(c, q, r) for (c, r), q in pairs]
+    n = 40 - sum(q for _, q, _ in entries)
+    if n > 0:
+        entries.append((fill[0], n, fill[1]))
+    return entries
+
+
+def run(entries, **kw):
+    return check(entries, LIMITS, sections=SECTIONS, **kw)
+
+
+def rules_hit(result, level=None):
+    return [i["rule"] for i in result["issues"] if level is None or i["level"] == level]
+
+
+def test_clean_deck():
+    r = run(deck((SPROUT, 3)))
+    assert r["ok"], r["issues"]
+    assert r["summary"] == {"total": 40, "creature": 3, "crystal": 37}
+
+
+def test_limits():
+    r = run([(POTION[0], 4, POTION[1])])
+    msgs = [i["message"] for i in r["issues"] if i["rule"] == "limit"]
+    assert "Deck has 4 cards; it must have exactly 40." in msgs
+    assert "4 copies of Grow Potion; the limit is 3." in msgs
+    assert "No starter creature." in msgs
+
+
+def test_exempt_from_copy_limit():
+    assert "limit" not in rules_hit(run(deck((SPROUT, 3))))   # 37 basic crystals are fine
+
+
+def test_requirement_unmet():
+    r = run(deck((SPROUT, 3), (QUEEN, 2)))
+    err = [i for i in r["issues"] if i["rule"] == "requirement"]
+    assert len(err) == 1
+    assert err[0]["message"] == ("Bramblequeen grows from Thornback, which isn't in the deck. "
+                                 "Or: Sproutling + a stage-skip spell (missing a stage-skip spell).")
+
+
+def test_alternative_route():
+    r = run(deck((SPROUT, 3), (QUEEN, 2), (POTION, 2)))
+    assert r["ok"], r["issues"]
+    assert "alt_route" in rules_hit(r, "info")
+
+
+def test_ratio():
+    r = run(deck((SPROUT, 1), (THORN, 3)))
+    assert any(i["rule"] == "ratio" and i["message"] == "3× Thornback but only 1× Sproutling." for i in r["issues"])
+
+
+def test_suggests_owned_missing_pieces():
+    owned = [THORN, POTION]
+    r = run(deck((SPROUT, 3), (QUEEN, 2)), owned=[(c, rl) for c, rl in owned], owned_qty={"s-2": 1, "p-1": 2})
+    assert {s["card_id"] for s in r["suggestions"]} >= {"s-2", "p-1"}
+
+
+MOSS = Selector.of(tags=["creature", "clan:moss"])
+MOSS_RAT = creature("m-1", "Moss Clan Ratling", tags=["clan:moss"])
+ELDER = spell("m-2", "Moss Clan Elder", rules=CardRules(
+    wants=[Want(MOSS, "{card} works with Moss Clan creatures, but the deck has none.")],
+    all_musts=[AllMust(Selector.of(tags=["creature"]), MOSS, "{card}'s bonus needs every creature to be Moss Clan; also: {others}.")]))
+TOTEM = spell("m-3", "Moss Totem", rules=CardRules(
+    wants=[Want(MOSS, "{card} needs {min}+ Moss Clan creatures; the deck has {have}.", min=4)]))
+
+
+def test_wants():
+    r = run(deck((SPROUT, 3), (ELDER, 2)))
+    assert "want" in rules_hit(r, "warning")
+
+    r = run(deck((MOSS_RAT, 2), (SPROUT, 1), (ELDER, 2), (TOTEM, 1)))
+    msgs = [i["message"] for i in r["issues"]]
+    assert "Moss Clan Elder's bonus needs every creature to be Moss Clan; also: Sproutling." in msgs
+    assert "Moss Totem needs 4+ Moss Clan creatures; the deck has 2." in msgs
+
+
+def test_synergy_suggestions():
+    r = run(deck((MOSS_RAT, 3)), owned=[ELDER, TOTEM], owned_qty={"m-2": 1, "m-3": 1})
+    assert {s["card_id"] for s in r["suggestions"]} == {"m-2", "m-3"}   # their wants match the deck
+
+
+def test_resources():
+    rain_only = creature("r-1", "Puddlefin", cost=["rain"])
+    r = run(deck((rain_only, 3)))
+    assert any(i["rule"] == "resource" and "rain" in i["message"] for i in r["issues"])
+
+    clan_rain = crystal("c-2", "rain", only_for=MOSS)       # restricted provider doesn't count for others
+    r = run(deck((rain_only, 3), (clan_rain, 3)))
+    assert "resource" in rules_hit(r)
+    moss_rain = creature("m-4", "Moss Clan Drip", cost=["rain"], tags=["clan:moss"])
+    r = run(deck((moss_rain, 3), (clan_rain, 3)))
+    assert "resource" not in rules_hit(r)
+
+
+def test_ownership():
+    r = run(deck((SPROUT, 3)), owned_qty={"s-1": 1})
+    own = [i for i in r["issues"] if i["rule"] == "ownership"]
+    assert any("3× Sproutling" in i["message"] for i in own)

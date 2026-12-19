@@ -1,0 +1,120 @@
+"""The owned-card collection: synced from card-hub's read-only /api/v1, or added by hand.
+Each card-hub row goes to the game plugin that claims its `sport_or_game` value."""
+
+import os
+import uuid
+
+import httpx
+
+from . import db, game as games
+
+KEEP_STATUSES = {"owned", "listed"}   # card-hub statuses where the card is still in hand
+
+
+def cardhub_config():
+    url = db.get_setting("cardhub_url") or os.environ.get("CARDHUB_URL", "")
+    token = db.get_setting("cardhub_token") or os.environ.get("CARDHUB_TOKEN", "")
+    return url.rstrip("/"), token
+
+
+async def fetch_cardhub_cards(url, token):
+    cards, offset, page = [], 0, 500
+    async with httpx.AsyncClient(timeout=30) as http:
+        while True:
+            res = await http.get(
+                f"{url}/api/v1/cards",
+                params={"category": "tcg", "limit": page, "offset": offset},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            if res.status_code == 401:
+                raise PermissionError("card-hub rejected the API token")
+            res.raise_for_status()
+            batch = res.json()
+            cards += batch
+            if len(batch) < page:
+                return cards
+            offset += page
+
+
+async def sync_cardhub():
+    url, token = cardhub_config()
+    if not url or not token:
+        raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
+    claims = {g.cardhub_game.lower(): g for g in games.games().values() if g.cardhub_game}
+    remote, skipped = [], 0
+    for c in await fetch_cardhub_cards(url, token):
+        if c.get("status", "owned") not in KEEP_STATUSES:
+            continue
+        g = claims.get((c.get("sport_or_game") or "").lower())
+        if g:
+            remote.append((g, c))
+        else:
+            skipped += 1
+
+    with db.connect() as conn:
+        existing = {r["source_id"]: dict(r) for r in conn.execute("SELECT * FROM collection WHERE source = 'cardhub'")}
+
+    added = updated = 0
+    for g, c in remote:
+        sid = str(c["id"])
+        name, set_name, number = c.get("player_or_character"), c.get("set_name") or c.get("team_or_set"), c.get("card_number")
+        prev = existing.pop(sid, None)
+        same_card = prev and (prev["game"], prev["name"], prev["set_name"], prev["card_number"]) == (g.key, name, set_name, number)
+        card_id = prev["card_id"] if same_card and prev["card_id"] else await g.resolve(name, set_name, number)
+        with db.connect() as conn:
+            conn.execute(
+                """INSERT INTO collection (game, source, source_id, card_id, name, set_name, card_number, quantity, synced_at)
+                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, datetime('now'))
+                   ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, card_id = excluded.card_id,
+                     name = excluded.name, set_name = excluded.set_name, card_number = excluded.card_number,
+                     quantity = excluded.quantity, synced_at = excluded.synced_at""",
+                (g.key, sid, card_id, name, set_name, number, c.get("quantity") or 1),
+            )
+        if prev:
+            updated += 1
+        else:
+            added += 1
+
+    # Anything left in `existing` was sold, archived, deleted or is no longer claimed by a plugin
+    with db.connect() as conn:
+        conn.executemany("DELETE FROM collection WHERE source = 'cardhub' AND source_id = ?", [(s,) for s in existing])
+    return {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
+            "unresolved": unresolved_count()}
+
+
+async def add_manual(game, card_id, quantity=1):
+    card = await game.get_card(card_id)
+    if not card:
+        raise LookupError(f"Unknown card {card_id}")
+    with db.connect() as conn:
+        conn.execute(
+            """INSERT INTO collection (game, source, source_id, card_id, name, set_name, card_number, quantity)
+               VALUES (?, 'manual', ?, ?, ?, ?, NULL, ?)""",
+            (game.key, uuid.uuid4().hex, card_id, card.name, card.subtitle, quantity),
+        )
+
+
+def set_mapping(row_id, card_id):
+    """Manually match a collection row that automatic matching couldn't place."""
+    with db.connect() as conn:
+        conn.execute("UPDATE collection SET card_id = ? WHERE id = ?", (card_id, row_id))
+
+
+def unresolved_count():
+    with db.connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM collection WHERE card_id IS NULL").fetchone()[0]
+
+
+def owned_counts(game_key):
+    """{card id: total quantity owned}"""
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT card_id, SUM(quantity) AS qty FROM collection WHERE game = ? AND card_id IS NOT NULL GROUP BY card_id",
+            (game_key,),
+        ).fetchall()
+    return {r["card_id"]: r["qty"] for r in rows}
+
+
+def rows():
+    with db.connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM collection ORDER BY game, card_id IS NOT NULL, name")]

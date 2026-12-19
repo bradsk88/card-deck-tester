@@ -1,0 +1,138 @@
+"""The game-agnostic vocabulary that game plugins translate their cards into.
+
+A plugin maps each of its cards to a `Card` (name, section, tags, attributes) and a
+`CardRules` (what the card requires, wants, costs and provides). The core checks decks
+using only these types - it never sees game-specific card data."""
+
+from dataclasses import asdict, dataclass, field
+
+
+@dataclass(frozen=True)
+class Selector:
+    """Matches cards. Every given field must match: an exact name, all of `tags`, none of
+    `not_tags`, and each attr (a card attr that is a collection matches if it contains the value)."""
+    name: str | None = None
+    tags: frozenset = frozenset()
+    not_tags: frozenset = frozenset()
+    attrs: tuple = ()  # ((key, value), ...)
+
+    @staticmethod
+    def of(name=None, tags=(), not_tags=(), **attrs):
+        return Selector(name, frozenset(tags), frozenset(not_tags), tuple(sorted(attrs.items())))
+
+    def matches(self, card):
+        if self.name is not None and card.name != self.name:
+            return False
+        if not self.tags <= card.tags or self.not_tags & card.tags:
+            return False
+        for key, want in self.attrs:
+            have = card.attrs.get(key)
+            if isinstance(have, (set, frozenset, list, tuple)):
+                if want not in have:
+                    return False
+            elif have != want:
+                return False
+        return True
+
+
+@dataclass
+class Card:
+    id: str
+    name: str
+    section: str                                   # key of one of the game's sections
+    image: str | None = None                       # small image URL
+    image_large: str | None = None
+    subtitle: str = ""                             # e.g. set name and number
+    tags: set = field(default_factory=set)
+    attrs: dict = field(default_factory=dict)
+    details: list = field(default_factory=list)    # [(heading, text)] for the card detail view
+
+    def to_dict(self):
+        d = asdict(self)
+        d["tags"] = sorted(self.tags)
+        d["attrs"] = {k: sorted(v) if isinstance(v, (set, frozenset)) else v for k, v in self.attrs.items()}
+        return d
+
+
+@dataclass
+class Condition:
+    """At least `min` cards in the deck match `selector`. `label` names them in messages."""
+    selector: Selector
+    label: str
+    min: int = 1
+
+
+@dataclass
+class Route:
+    """One way to satisfy a requirement: every condition must hold. `note` is shown (as info)
+    when this route is the one the deck relies on, for routes after the first."""
+    conditions: list
+    note: str | None = None
+
+
+@dataclass
+class Requirement:
+    """The card can't be played unless one of `routes` holds. The first route is the normal
+    one. `verb` reads as "<card> <verb> <first route>", e.g. "needs". With `ratio`, an info
+    note appears when the first route's first condition has fewer copies than this card."""
+    verb: str
+    routes: list
+    ratio: bool = False
+
+
+@dataclass
+class Want:
+    """The card works better with at least `min` deck cards matching `selector`.
+    `message` may use {card}, {have} and {min}."""
+    selector: Selector
+    message: str
+    min: int = 1
+    level: str = "warning"
+
+
+@dataclass
+class AllMust:
+    """Every deck card matching `over` should also match `must` (e.g. "all your creatures must
+    be X"). `message` may use {card} and {others}."""
+    over: Selector
+    must: Selector
+    message: str
+    level: str = "warning"
+
+
+@dataclass
+class Cost:
+    label: str                 # what has the cost, e.g. an attack or spell name
+    resources: set             # resource keys the cost needs
+
+
+@dataclass
+class Provides:
+    resources: set
+    only_for: Selector | None = None   # can only pay for cards matching this
+
+
+@dataclass
+class CardRules:
+    requirements: list = field(default_factory=list)
+    wants: list = field(default_factory=list)
+    all_musts: list = field(default_factory=list)
+    costs: list = field(default_factory=list)
+    provides: Provides | None = None
+
+
+@dataclass
+class Limit:
+    """Deck construction limit. `per="total"` counts all matching cards together; `per="name"`
+    applies the limit to each card name separately. `message` may use {have}, {name}, {min}, {max}."""
+    message: str
+    selector: Selector | None = None   # None = every card
+    per: str = "total"
+    min: int | None = None
+    max: int | None = None
+
+
+@dataclass
+class Section:
+    key: str
+    label: str

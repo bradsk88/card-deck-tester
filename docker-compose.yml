@@ -1,0 +1,14 @@
+services:
+  card-deck-tester:
+    build: .
+    container_name: card-deck-tester
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./data:/data
+    environment:
+      # Optional card-hub collection source - both can also be set in the app's Settings page.
+      # e.g. http://<host-ip>:8080, or http://card-hub:8080 if both containers share a Docker network.
+      - CARDHUB_URL=
+      - CARDHUB_TOKEN=

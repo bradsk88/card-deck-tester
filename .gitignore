@@ -1,0 +1,8 @@
+.venv/
+data/
+.scratch-data/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+plugins/*
+!plugins/README.md

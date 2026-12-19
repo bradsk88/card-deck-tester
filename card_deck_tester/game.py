@@ -1,0 +1,102 @@
+"""Game plugin interface and discovery.
+
+A game plugin is a Python package that registers a `Game` subclass under the
+`card_deck_tester.games` entry point group:
+
+    [project.entry-points."card_deck_tester.games"]
+    mygame = "my_package:MyGame"
+"""
+
+import asyncio
+import json
+import logging
+from importlib.metadata import entry_points
+
+from . import db
+from .model import CardRules
+
+log = logging.getLogger(__name__)
+
+
+class Cache:
+    """Persistent key/value store a plugin can use for its card data (JSON-serialisable values)."""
+
+    def __init__(self, game_key):
+        self.game_key = game_key
+
+    def get(self, key):
+        with db.connect() as conn:
+            row = conn.execute("SELECT value FROM plugin_cache WHERE game = ? AND key = ?",
+                               (self.game_key, key)).fetchone()
+        return json.loads(row["value"]) if row else None
+
+    def set(self, key, value):
+        with db.connect() as conn:
+            conn.execute("INSERT OR REPLACE INTO plugin_cache (game, key, value) VALUES (?, ?, ?)",
+                         (self.game_key, key, json.dumps(value)))
+
+
+class Game:
+    key = ""                  # short id stored with decks and collection rows
+    label = ""                # display name
+    cardhub_game = None       # card-hub `sport_or_game` value this plugin claims, if any
+    sections = []             # [Section], in display order
+    limits = []               # [Limit], deck construction rules
+
+    def __init__(self):
+        self.cache = Cache(self.key)
+        self._rules = {}
+
+    def resource_label(self, resource):
+        return resource
+
+    async def get_card(self, card_id):
+        """-> Card or None"""
+        raise NotImplementedError
+
+    async def get_cards(self, card_ids):
+        cards = await asyncio.gather(*(self.get_card(i) for i in set(card_ids)))
+        return {c.id: c for c in cards if c}
+
+    async def search(self, query):
+        """Name search over the whole card pool -> [Card] (details may be left empty)."""
+        raise NotImplementedError
+
+    async def resolve(self, name, set_name, number):
+        """Match an external collection row to a card id, or None."""
+        return None
+
+    async def card_rules(self, card):
+        """-> CardRules for one card. Override to describe requirements, wants, costs, resources."""
+        return CardRules()
+
+    async def rules_for(self, card):
+        if card.id not in self._rules:
+            self._rules[card.id] = await self.card_rules(card)
+        return self._rules[card.id]
+
+
+_games = None
+
+
+def games():
+    """{key: Game} for every installed plugin."""
+    global _games
+    if _games is None:
+        _games = {}
+        for ep in entry_points(group="card_deck_tester.games"):
+            try:
+                game = ep.load()()
+                _games[game.key] = game
+            except Exception:
+                log.exception("Failed to load game plugin %s", ep.name)
+    return _games
+
+
+def register(game):
+    """Add a game directly (used by tests)."""
+    games()[game.key] = game
+
+
+def get(key):
+    return games().get(key)

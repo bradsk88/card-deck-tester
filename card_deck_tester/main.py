@@ -1,0 +1,251 @@
+import os
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import collection, db, game as games
+from .checks import check_deck
+
+STATIC = os.path.join(os.path.dirname(__file__), "static")
+
+app = FastAPI(title="Card Deck Tester")
+db.init()
+
+
+def game_or_404(key):
+    g = games.get(key)
+    if not g:
+        raise HTTPException(404, f"No game plugin '{key}' is installed")
+    return g
+
+
+def card_json(card, owned_qty=None, full=False):
+    d = card.to_dict()
+    if not full:
+        d.pop("details", None)
+    d["owned"] = (owned_qty or {}).get(card.id, 0)
+    return d
+
+
+# --- Games and cards -----------------------------------------------------------------
+
+@app.get("/api/games")
+def list_games():
+    return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections]}
+            for g in games.games().values()]
+
+
+@app.get("/api/games/{game_key}/search")
+async def search(game_key: str, q: str = "", owned_only: bool = False):
+    g = game_or_404(game_key)
+    owned = collection.owned_counts(g.key)
+    if owned_only:
+        cards = (await g.get_cards(list(owned))).values()
+        ql = q.lower()
+        return [card_json(c, owned) for c in sorted(cards, key=lambda c: c.name) if ql in c.name.lower()]
+    if not q.strip():
+        return []
+    return [card_json(c, owned) for c in await g.search(q)]
+
+
+@app.get("/api/games/{game_key}/cards/{card_id}")
+async def card(game_key: str, card_id: str):
+    g = game_or_404(game_key)
+    c = await g.get_card(card_id)
+    if not c:
+        raise HTTPException(404, "unknown card")
+    return card_json(c, collection.owned_counts(g.key), full=True)
+
+
+# --- Settings / collection -------------------------------------------------------------
+
+class Settings(BaseModel):
+    cardhub_url: str | None = None
+    cardhub_token: str | None = None
+
+
+@app.get("/api/settings")
+def get_settings():
+    url, token = collection.cardhub_config()
+    return {"cardhub_url": url, "cardhub_token_set": bool(token)}
+
+
+@app.put("/api/settings")
+def put_settings(s: Settings):
+    if s.cardhub_url is not None:
+        db.set_setting("cardhub_url", s.cardhub_url.strip())
+    if s.cardhub_token:
+        db.set_setting("cardhub_token", s.cardhub_token.strip())
+    return get_settings()
+
+
+@app.post("/api/collection/sync")
+async def sync():
+    try:
+        return await collection.sync_cardhub()
+    except (ValueError, PermissionError) as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:  # network errors etc. - show them in the UI rather than a bare 500
+        raise HTTPException(502, f"card-hub sync failed: {e}")
+
+
+@app.get("/api/collection")
+async def get_collection():
+    rows = collection.rows()
+    by_game = {}
+    for r in rows:
+        if r["card_id"]:
+            by_game.setdefault(r["game"], []).append(r["card_id"])
+    cards = {}
+    for key, ids in by_game.items():
+        g = games.get(key)
+        if g:
+            cards[key] = await g.get_cards(ids)
+    for r in rows:
+        c = cards.get(r["game"], {}).get(r["card_id"])
+        r["card"] = card_json(c) if c else None
+    return rows
+
+
+class ManualCard(BaseModel):
+    game: str
+    card_id: str
+    quantity: int = 1
+
+
+@app.post("/api/collection")
+async def add_to_collection(m: ManualCard):
+    try:
+        await collection.add_manual(game_or_404(m.game), m.card_id, m.quantity)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    return {"ok": True}
+
+
+class Mapping(BaseModel):
+    card_id: str
+
+
+@app.put("/api/collection/{row_id}/mapping")
+async def map_row(row_id: int, m: Mapping):
+    with db.connect() as conn:
+        row = conn.execute("SELECT game FROM collection WHERE id = ?", (row_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "row not found")
+    if not await game_or_404(row["game"]).get_card(m.card_id):
+        raise HTTPException(404, "unknown card")
+    collection.set_mapping(row_id, m.card_id)
+    return {"ok": True}
+
+
+# --- Decks ---------------------------------------------------------------------------
+
+class DeckIn(BaseModel):
+    name: str
+    game: str | None = None
+    notes: str | None = None
+
+
+class DeckCard(BaseModel):
+    card_id: str
+    quantity: int
+
+
+def deck_row(deck_id):
+    with db.connect() as conn:
+        d = conn.execute("SELECT * FROM decks WHERE id = ?", (deck_id,)).fetchone()
+        if not d:
+            raise HTTPException(404, "deck not found")
+        entries = conn.execute("SELECT card_id, quantity FROM deck_cards WHERE deck_id = ?", (deck_id,)).fetchall()
+    return dict(d), [(e["card_id"], e["quantity"]) for e in entries]
+
+
+@app.get("/api/decks")
+def list_decks():
+    with db.connect() as conn:
+        return [dict(r) for r in conn.execute(
+            """SELECT d.*, COALESCE(SUM(dc.quantity), 0) AS card_count FROM decks d
+               LEFT JOIN deck_cards dc ON dc.deck_id = d.id GROUP BY d.id ORDER BY d.updated_at DESC""")]
+
+
+@app.post("/api/decks")
+def create_deck(d: DeckIn):
+    g = game_or_404(d.game or "")
+    with db.connect() as conn:
+        cur = conn.execute("INSERT INTO decks (game, name, notes) VALUES (?, ?, ?)", (g.key, d.name, d.notes))
+    return {"id": cur.lastrowid}
+
+
+@app.get("/api/decks/{deck_id}")
+async def get_deck(deck_id: int):
+    d, entries = deck_row(deck_id)
+    g = game_or_404(d["game"])
+    cards = await g.get_cards([cid for cid, _ in entries])
+    owned = collection.owned_counts(g.key)
+    d["cards"] = [{**card_json(cards[cid], owned), "quantity": q} for cid, q in entries if cid in cards]
+    return d
+
+
+@app.put("/api/decks/{deck_id}")
+def update_deck(deck_id: int, d: DeckIn):
+    deck_row(deck_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE decks SET name = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
+                     (d.name, d.notes, deck_id))
+    return {"ok": True}
+
+
+@app.delete("/api/decks/{deck_id}")
+def delete_deck(deck_id: int):
+    with db.connect() as conn:
+        conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
+    return {"ok": True}
+
+
+@app.put("/api/decks/{deck_id}/cards")
+async def set_deck_card(deck_id: int, dc: DeckCard):
+    d, _ = deck_row(deck_id)
+    if dc.quantity > 0 and not await game_or_404(d["game"]).get_card(dc.card_id):
+        raise HTTPException(404, "unknown card")
+    with db.connect() as conn:
+        if dc.quantity <= 0:
+            conn.execute("DELETE FROM deck_cards WHERE deck_id = ? AND card_id = ?", (deck_id, dc.card_id))
+        else:
+            conn.execute(
+                """INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)
+                   ON CONFLICT(deck_id, card_id) DO UPDATE SET quantity = excluded.quantity""",
+                (deck_id, dc.card_id, dc.quantity))
+        conn.execute("UPDATE decks SET updated_at = datetime('now') WHERE id = ?", (deck_id,))
+    return {"ok": True}
+
+
+@app.get("/api/decks/{deck_id}/validate")
+async def validate(deck_id: int):
+    d, entries = deck_row(deck_id)
+    return await check_deck(game_or_404(d["game"]), entries)
+
+
+@app.get("/api/decks/{deck_id}/export", response_class=PlainTextResponse)
+async def export_deck(deck_id: int):
+    d, entries = deck_row(deck_id)
+    g = game_or_404(d["game"])
+    cards = await g.get_cards([cid for cid, _ in entries])
+    rows = [(cards[cid], q) for cid, q in entries if cid in cards]
+    lines = [f"# {d['name']} ({g.label})"]
+    known = {s.key for s in g.sections}
+    for key, label in [(s.key, s.label) for s in g.sections] + [("other", "Other")]:
+        part = [(c, q) for c, q in rows if (c.section if c.section in known else "other") == key]
+        if part:
+            lines.append(f"\n{label}: {sum(q for _, q in part)}")
+            lines += [f"{q} {c.name} ({c.id})" for c, q in sorted(part, key=lambda r: r[0].name)]
+    return "\n".join(lines) + "\n"
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(STATIC, "index.html"))
