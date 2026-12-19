@@ -1,4 +1,4 @@
-"""Plain-text deck export: the card list by section, then the deck's errors and warnings."""
+"""Plain-text deck export: the card list by section, then every check result (errors, warnings, info hints)."""
 
 
 def export_text(name, game_label, sections, rows, checks=None):
@@ -11,7 +11,7 @@ def export_text(name, game_label, sections, rows, checks=None):
             lines.append(f"\n{label}: {sum(q for _, q in part)}")
             lines += [f"{q} {c.name} ({c.id})" for c, q in sorted(part, key=lambda r: r[0].name)]
     if checks is not None:
-        problems = [i for i in checks["issues"] if i["level"] in ("error", "warning")]   # info hints are suggestions, not warnings
+        # Each line names its rule, so a pasted export points back at the check that produced it
         lines.append(f"\nChecks: {'legal' if checks['ok'] else 'not legal yet'}")
-        lines += [f"- {i['level'].capitalize()}: {i['message']}" for i in problems] or ["- No errors or warnings."]
+        lines += [f"- {i['level'].capitalize()} ({i['rule']}): {i['message']}" for i in checks["issues"]] or ["- No issues found."]
     return "\n".join(lines) + "\n"
