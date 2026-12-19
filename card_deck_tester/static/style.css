@@ -54,3 +54,4 @@ dialog { background: var(--panel); color: var(--text); border: 1px solid var(--l
 dialog img { max-width: 260px; float: left; margin-right: 12px; border-radius: 8px; }
 #toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel); border: 1px solid var(--accent); padding: 10px 14px; border-radius: 8px; }
 .sync-status { color: var(--muted); } .sync-status.ok { color: var(--ok); } .sync-status.bad { color: var(--error); }
+.import-note { color: var(--warning); font-size: 13px; }

@@ -66,9 +66,19 @@ def connect():
         conn.close()
 
 
+MIGRATIONS = [  # (table, column, definition) added to databases made before the column existed
+    ("decks", "source", "TEXT"),          # NULL = made here | cardhub
+    ("decks", "source_id", "TEXT"),       # deck id in the source
+    ("decks", "import_note", "TEXT"),     # what the last import couldn't bring over
+]
+
+
 def init():
     with connect() as conn:
         conn.executescript(SCHEMA)
+        for table, column, definition in MIGRATIONS:
+            if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def get_setting(key, default=None):

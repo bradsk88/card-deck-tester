@@ -59,7 +59,7 @@ async function renderDecks() {
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="panel" data-id="${d.id}"><b>${esc(d.name)}</b><div class="muted">${esc(gameOf(d.game).label)} · ${d.card_count} cards</div></div>`).join('')
+      <div class="panel" data-id="${d.id}"><b>${esc(d.name)}</b><div class="muted">${esc(gameOf(d.game).label)} · ${d.card_count} cards${d.source === 'cardhub' ? ' · from card-hub' : ''}</div></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
   view.querySelector('#create').onclick = async () => {
     const name = view.querySelector('#newName').value.trim() || 'Untitled deck';
@@ -86,6 +86,7 @@ async function renderDeck(id) {
         <div class="row">
           <input id="deckName" style="flex:1">
         </div>
+        <p id="importNote" class="import-note" hidden></p>
         <div id="deckCards"></div>
         <h3>Checks <span id="status" class="status"></span></h3>
         <ul class="issues" id="issues"></ul>
@@ -110,6 +111,12 @@ async function renderDeck(id) {
   async function refresh() {
     deck = await api(`/api/decks/${id}`);
     view.querySelector('#deckName').value = deck.name;
+    const note = view.querySelector('#importNote');
+    const lines = [];
+    if (deck.source === 'cardhub') lines.push('Imported from card-hub: the next sync replaces this deck with the card-hub version, so changes made here are lost.');
+    if (deck.import_note) lines.push(deck.import_note);
+    note.hidden = !lines.length;
+    note.innerHTML = lines.map(esc).join('<br>');
     const sections = [...gameOf(deck.game).sections, { key: 'other', label: 'Other' }];
     const known = new Set(sections.map((s) => s.key));
     const sectionOf = (c) => (known.has(c.section) ? c.section : 'other');
@@ -221,7 +228,8 @@ function showSync(st) {
   const when = new Date(r.at).toLocaleString();
   el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
   el.textContent = r.ok
-    ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} skipped (no plugin for their game)`
+    ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} skipped (no plugin for their game). `
+      + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (no plugin for their game)` : ''}.`)
     : `Last sync ${when} failed: ${r.error}`;
   if (showSync.wasRunning) { showSync.wasRunning = false; renderCollection(); }
 }

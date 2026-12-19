@@ -18,6 +18,10 @@ core checks decks using only that vocabulary.
 - **Collection**: add cards by hand, or sync from [card-hub](https://github.com/bradsk88/card-hub)'s
   read-only `/api/v1` (Personal API Token). Each plugin claims a card-hub `sport_or_game` value;
   rows for games with no installed plugin are skipped and counted in the sync summary.
+- **Deck import** from card-hub (one-way, on each sync; needs a card-hub with `GET /api/v1/decks`).
+  Deck cards map through the synced collection; cards that don't map are listed on the deck. Each
+  sync replaces an imported deck with the card-hub version; a deck deleted in card-hub stays here as
+  a local deck.
 - Plain-text deck list export.
 
 Not yet: test battles (planned: player vs AI and AI vs AI), deck list import.

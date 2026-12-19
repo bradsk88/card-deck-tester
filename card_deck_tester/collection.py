@@ -36,6 +36,61 @@ async def fetch_cardhub_cards(url, token):
             offset += page
 
 
+async def fetch_cardhub_decks(url, token):
+    """-> [deck with cards: [{card_id, quantity}]], or None if this card-hub has no deck API yet."""
+    async with httpx.AsyncClient(timeout=30) as http:
+        res = await http.get(f"{url}/api/v1/decks", headers={"Authorization": f"Bearer {token}"})
+    if res.status_code == 404:
+        return None
+    res.raise_for_status()
+    return res.json()
+
+
+def import_cardhub_decks(decks, claims, remote_names):
+    """Copy card-hub decks into local decks (one-way: each sync replaces an imported deck's name,
+    notes and cards). Deck cards map through the synced collection rows. remote_names:
+    {card-hub card id: name} for naming cards that couldn't be mapped."""
+    with db.connect() as conn:
+        mapped = {r["source_id"]: (r["game"], r["card_id"]) for r in conn.execute(
+            "SELECT source_id, game, card_id FROM collection WHERE source = 'cardhub' AND card_id IS NOT NULL")}
+        existing = {r["source_id"]: r["id"] for r in conn.execute("SELECT id, source_id FROM decks WHERE source = 'cardhub'")}
+    added = updated = skipped = 0
+    for d in decks:
+        g = claims.get((d.get("sport_or_game") or "").lower())
+        if not g:
+            skipped += 1
+            continue
+        qty, missing = {}, []
+        for dc in d.get("cards") or []:
+            game_key, card_id = mapped.get(str(dc["card_id"]), (None, None))
+            if card_id and game_key == g.key:
+                qty[card_id] = qty.get(card_id, 0) + (dc.get("quantity") or 1)
+            else:
+                name = remote_names.get(dc["card_id"]) or f"card-hub card {dc['card_id']}"
+                missing.append(f"{dc.get('quantity') or 1}× {name}")
+        note = (f"Not imported (unmatched or not in your collection): {', '.join(missing)}" if missing else None)
+        sid = str(d["id"])
+        with db.connect() as conn:
+            deck_id = existing.pop(sid, None)
+            if deck_id:
+                conn.execute("UPDATE decks SET game = ?, name = ?, notes = ?, import_note = ?, updated_at = datetime('now') WHERE id = ?",
+                             (g.key, d.get("name") or "Untitled", d.get("notes"), note, deck_id))
+                conn.execute("DELETE FROM deck_cards WHERE deck_id = ?", (deck_id,))
+                updated += 1
+            else:
+                deck_id = conn.execute(
+                    "INSERT INTO decks (game, name, notes, source, source_id, import_note) VALUES (?, ?, ?, 'cardhub', ?, ?)",
+                    (g.key, d.get("name") or "Untitled", d.get("notes"), sid, note)).lastrowid
+                added += 1
+            conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
+                             [(deck_id, cid, q) for cid, q in qty.items()])
+    # Decks deleted in card-hub stay here as ordinary local decks rather than vanishing
+    with db.connect() as conn:
+        conn.executemany("UPDATE decks SET source = NULL, source_id = NULL, import_note = 'No longer in card-hub; now a local deck.' "
+                         "WHERE id = ?", [(i,) for i in existing.values()])
+    return {"decks_added": added, "decks_updated": updated, "decks_detached": len(existing), "decks_skipped": skipped}
+
+
 async def test_cardhub():
     """Check the URL and token by fetching one card. -> message for the UI (raises on failure)."""
     url, token = cardhub_config()
@@ -57,7 +112,8 @@ async def sync_cardhub(progress=lambda **kw: None):
     progress(phase="Fetching cards from card-hub", done=0, total=0)
     claims = {g.cardhub_game.lower(): g for g in games.games().values() if g.cardhub_game}
     remote, skipped = [], 0
-    for c in await fetch_cardhub_cards(url, token):
+    all_cards = await fetch_cardhub_cards(url, token)
+    for c in all_cards:
         if c.get("status", "owned") not in KEEP_STATUSES:
             continue
         g = claims.get((c.get("sport_or_game") or "").lower())
@@ -94,8 +150,16 @@ async def sync_cardhub(progress=lambda **kw: None):
     # Anything left in `existing` was sold, archived, deleted or is no longer claimed by a plugin
     with db.connect() as conn:
         conn.executemany("DELETE FROM collection WHERE source = 'cardhub' AND source_id = ?", [(s,) for s in existing])
-    return {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
-            "unresolved": unresolved_count()}
+    result = {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
+              "unresolved": unresolved_count()}
+
+    progress(phase="Importing decks from card-hub", done=0, total=0)
+    decks = await fetch_cardhub_decks(url, token)
+    if decks is None:
+        result["decks_note"] = "This card-hub has no deck API yet (needs GET /api/v1/decks); decks not imported."
+    else:
+        result.update(import_cardhub_decks(decks, claims, {c["id"]: c.get("player_or_character") for c in all_cards}))
+    return result
 
 
 async def add_manual(game, card_id, quantity=1):
