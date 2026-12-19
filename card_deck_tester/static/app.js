@@ -71,36 +71,41 @@ async function renderDecks() {
   view.querySelectorAll('.deck-list .panel').forEach((p) => { p.onclick = () => { location.hash = `#/deck/${p.dataset.id}`; }; });
 }
 
-// --- Deck editor ---------------------------------------------------------------------
+// --- Deck page ---------------------------------------------------------------------
 
 async function renderDeck(id) {
   view.innerHTML = `
-    <div class="editor">
+    <div class="deck-page">
       <section>
-        <div class="row">
-          <input id="q" placeholder="Search cards by name" size="32">
-          <label><input type="checkbox" id="ownedOnly" checked> Owned only</label>
-          <button id="go">Search</button>
-        </div>
-        <div class="results" id="results"><p class="muted">Search for cards to add.</p></div>
-      </section>
-      <aside class="panel">
-        <div class="row">
-          <input id="deckName" style="flex:1">
+        <div class="deck-header">
+          <h2 id="deckTitle"></h2>
+          <span class="muted" id="deckMeta"></span>
+          <span class="spacer"></span>
+          <button class="primary" id="edit">Edit deck</button>
+          <button id="rename">Rename</button>
+          <a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
+          <button id="delete">Delete</button>
         </div>
         <p id="importNote" class="import-note" hidden></p>
+        <div class="panel add-panel" id="addPanel" hidden>
+          <div class="row">
+            <input id="q" placeholder="Search cards to add" size="32">
+            <label><input type="checkbox" id="ownedOnly" checked> Owned only</label>
+            <button id="go">Search</button>
+          </div>
+          <div class="results" id="results"><p class="muted">Search for cards to add. Use − on a card in the deck to take it out.</p></div>
+        </div>
         <div id="deckCards"></div>
+      </section>
+      <aside class="panel deck-rules">
         <h3>Checks <span id="status" class="status"></span></h3>
         <ul class="issues" id="issues"></ul>
         <div id="suggestions"></div>
-        <div class="row" style="margin-top:12px">
-          <a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
-          <button id="delete">Delete deck</button>
-        </div>
       </aside>
     </div>`;
 
-  let deck;
+  let deck, flagged = {};
+  let editing = false;
   const qtyOf = (cid) => (deck.cards.find((c) => c.id === cid) || {}).quantity || 0;
 
   async function setQty(cid, quantity) {
@@ -110,44 +115,62 @@ async function renderDeck(id) {
     } catch (e) { toast(e.message); }
   }
 
-  async function refresh() {
-    deck = await api(`/api/decks/${id}`);
-    view.querySelector('#deckName').value = deck.name;
-    const note = view.querySelector('#importNote');
-    const lines = [];
-    if (deck.source === 'cardhub') lines.push('Imported from card-hub: the next sync replaces this deck with the card-hub version, so changes made here are lost.');
-    if (deck.import_note) lines.push(deck.import_note);
-    note.hidden = !lines.length;
-    note.innerHTML = lines.map(esc).join('<br>');
+  function setEditing(on) {
+    editing = on;
+    view.querySelector('.deck-page').classList.toggle('editing', on);
+    view.querySelector('#addPanel').hidden = !on;
+    view.querySelector('#edit').textContent = on ? 'Done' : 'Edit deck';
+    if (on) view.querySelector('#q').focus();
+  }
+
+  function renderCards() {
     const sections = [...gameOf(deck.game).sections, { key: 'other', label: 'Other' }];
     const known = new Set(sections.map((s) => s.key));
     const sectionOf = (c) => (known.has(c.section) ? c.section : 'other');
+    view.querySelector('#deckCards').innerHTML = sections.map(({ key, label }) => {
+      const cards = deck.cards.filter((c) => sectionOf(c) === key).sort((a, b) => a.name.localeCompare(b.name));
+      if (!cards.length) return '';
+      return `<div class="deck-section"><h3>${esc(label)} (${cards.reduce((n, c) => n + c.quantity, 0)})</h3>
+        <div class="deck-card-grid">${cards.map((c) => `
+          <div class="deck-card-thumb ${flagged[c.id] || ''}" data-card="${esc(c.id)}" title="${esc(c.name)}">
+            ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
+            ${c.quantity > 1 ? `<span class="deck-card-qty">×${c.quantity}</span>` : ''}
+            ${c.owned < c.quantity ? `<span class="deck-card-short" title="You own ${c.owned}">own ${c.owned}</span>` : ''}
+            <div class="deck-card-edit"><button class="small" data-dec="${esc(c.id)}" title="Remove one">−</button><button class="small" data-inc="${esc(c.id)}" title="Add one">+</button></div>
+          </div>`).join('')}</div></div>`;
+    }).join('') || '<p class="muted">This deck is empty. Use <b>Edit deck</b> to add cards.</p>';
+  }
+
+  async function refresh() {
+    deck = await api(`/api/decks/${id}`);
+    view.querySelector('#deckTitle').textContent = deck.name;
     const total = deck.cards.reduce((n, c) => n + c.quantity, 0);
-    view.querySelector('#deckCards').innerHTML = `<p><b>${total}</b> cards · ${esc(gameOf(deck.game).label)}</p>` + sections.map(({ key, label }) => {
-      const rows = deck.cards.filter((c) => sectionOf(c) === key).sort((a, b) => a.name.localeCompare(b.name));
-      if (!rows.length) return '';
-      return `<div class="deck-section"><h3>${label} (${rows.reduce((n, c) => n + c.quantity, 0)})</h3>${rows.map((c) => `
-        <div class="deck-line">
-          ${c.image ? `<img src="${esc(c.image)}">` : ''}
-          <span class="qty">${c.quantity}</span>
-          <span class="name" data-show="${esc(c.id)}">${esc(c.name)} <span class="muted">${esc(c.id)}</span>
-            ${c.owned < c.quantity ? `<span class="short">own ${c.owned}</span>` : ''}</span>
-          <button class="small" data-dec="${esc(c.id)}">−</button><button class="small" data-inc="${esc(c.id)}">+</button>
-        </div>`).join('')}</div>`;
-    }).join('');
+    view.querySelector('#deckMeta').textContent = `${total} cards · ${gameOf(deck.game).label}${deck.source === 'cardhub' ? ' · from card-hub' : ''}`;
+    const note = view.querySelector('#importNote');
+    const lines = [];
+    if (deck.source === 'cardhub') lines.push('Imported from card-hub: the next sync replaces this deck with the card-hub version, so edits made here are lost.');
+    if (deck.import_note) lines.push(deck.import_note);
+    note.hidden = !lines.length;
+    note.innerHTML = lines.map(esc).join('<br>');
     await revalidate();
   }
 
   async function revalidate() {
     const v = await api(`/api/decks/${id}/validate`);
+    flagged = {};
+    for (const i of v.issues) {           // outline the cards an error or warning is about
+      if (i.level === 'info' || i.cards.length >= deck.cards.length) continue;   // whole-deck checks (e.g. size) outline nothing
+      for (const cid of i.cards) if (flagged[cid] !== 'flag-error') flagged[cid] = `flag-${i.level}`;
+    }
+    renderCards();
     const status = view.querySelector('#status');
     status.textContent = v.ok ? '✓ legal' : '✗ not legal yet';
     status.className = `status ${v.ok ? 'ok' : 'bad'}`;
-    view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level}">${esc(i.message)}</li>`).join('')
+    view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}</li>`).join('')
       || '<li class="info">No problems found.</li>';
     view.querySelector('#suggestions').innerHTML = v.suggestions.length ? `<h3>From your collection</h3>${v.suggestions.map((s) => `
       <div class="deck-line"><span class="name" data-show="${esc(s.card_id)}">${esc(s.name)} <span class="muted">${esc(s.reason)} · own ${s.owned}</span></span>
-      <button class="small" data-inc="${esc(s.card_id)}">+</button></div>`).join('')}` : '';
+      <button class="small" data-inc="${esc(s.card_id)}" title="Add to deck">+</button></div>`).join('')}` : '';
   }
 
   async function search() {
@@ -163,26 +186,41 @@ async function renderDeck(id) {
   }
 
   view.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-show],.card img');
+    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-show],[data-card],.card img');
     if (!t) return;
     if (t.dataset.action === 'add' || t.dataset.inc) { const cid = t.dataset.id || t.dataset.inc; setQty(cid, qtyOf(cid) + 1); }
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);
     else if (t.dataset.show) showCard(deck.game, t.dataset.show);
+    else if (t.dataset.card) showCard(deck.game, t.dataset.card);
     else if (t.matches('.card img')) showCard(deck.game, t.closest('.card').dataset.id);
   });
+  // Hovering a check highlights the cards it is about
+  const issues = view.querySelector('#issues');
+  issues.addEventListener('mouseover', (e) => {
+    const li = e.target.closest('li[data-cards]');
+    view.querySelectorAll('.deck-card-thumb.hl').forEach((el) => el.classList.remove('hl'));
+    for (const cid of (li?.dataset.cards || '').split(' ').filter(Boolean)) {
+      view.querySelector(`.deck-card-thumb[data-card="${CSS.escape(cid)}"]`)?.classList.add('hl');
+    }
+  });
+  issues.addEventListener('mouseleave', () => view.querySelectorAll('.deck-card-thumb.hl').forEach((el) => el.classList.remove('hl')));
+
+  view.querySelector('#edit').onclick = () => setEditing(!editing);
   view.querySelector('#go').onclick = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
-  const saveMeta = async () => {
-    await api(`/api/decks/${id}`, { method: 'PUT', body: { name: view.querySelector('#deckName').value, notes: deck.notes } });
-    await revalidate();
+  view.querySelector('#rename').onclick = async () => {
+    const name = prompt('Deck name', deck.name);
+    if (!name || name === deck.name) return;
+    await api(`/api/decks/${id}`, { method: 'PUT', body: { name, notes: deck.notes } });
+    await refresh();
   };
-  view.querySelector('#deckName').onchange = saveMeta;
   view.querySelector('#delete').onclick = async () => {
     if (!confirm(`Delete "${deck.name}"?`)) return;
     await api(`/api/decks/${id}`, { method: 'DELETE' });
     location.hash = '#/decks';
   };
   await refresh();
+  if (!deck.cards.length) setEditing(true);   // a new, empty deck opens ready to add cards
 }
 
 // --- Collection ----------------------------------------------------------------------
