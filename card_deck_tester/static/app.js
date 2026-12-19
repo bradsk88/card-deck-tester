@@ -81,11 +81,13 @@ async function renderDeck(id) {
           <h2 id="deckTitle"></h2>
           <span class="muted" id="deckMeta"></span>
           <span class="spacer"></span>
+          <button id="sync" data-label="Sync from card-hub" title="Sync cards and decks from card-hub, then reload this deck">Sync from card-hub</button>
           <button class="primary" id="edit">Edit deck</button>
           <button id="rename">Rename</button>
           <a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
           <button id="delete">Delete</button>
         </div>
+        <p id="syncStatus"></p>
         <p id="importNote" class="import-note" hidden></p>
         <div class="panel add-panel" id="addPanel" hidden>
           <div class="row">
@@ -220,6 +222,7 @@ async function renderDeck(id) {
     location.hash = '#/decks';
   };
   await refresh();
+  await wireSync(refresh);   // reload this deck (not the whole page) when a sync finishes
   if (!deck.cards.length) setEditing(true);   // a new, empty deck opens ready to add cards
 }
 
@@ -248,6 +251,7 @@ async function renderCollection() {
 }
 
 // The card-hub sync bar (cards and decks in one sync), shown on the Decks and Collection pages.
+// The deck page has its own #sync button (with a shorter data-label) and #syncStatus.
 const syncBar = () => `<div class="row sync-bar"><button class="primary" id="sync">Sync cards and decks from card-hub</button>
   <span id="syncStatus"></span></div>`;
 
@@ -260,9 +264,9 @@ async function wireSync(onDone) {
 // Shows sync progress, or the last sync's result, and polls while a sync runs.
 function showSync(st) {
   const btn = view.querySelector('#sync'), el = view.querySelector('#syncStatus');
-  if (!btn || !el) return;              // left the collection page
+  if (!btn || !el) return;              // left a page with a sync button
   btn.disabled = st.running;
-  btn.textContent = st.running ? 'Syncing…' : 'Sync cards and decks from card-hub';
+  btn.textContent = st.running ? 'Syncing…' : (btn.dataset.label || 'Sync cards and decks from card-hub');
   clearTimeout(showSync.timer);
   if (st.running) {
     el.className = 'sync-status';

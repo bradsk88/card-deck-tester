@@ -86,3 +86,7 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
   .deck-card-grid { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }
   .deck-card-thumb img, .deck-card-thumb .noimg { height: 130px; }
 }
+.deck-page #syncStatus { margin: 6px 0 0; font-size: 12px; }
+.deck-page #syncStatus:empty { display: none; }
+.deck-page:not(.editing) #rename, .deck-page:not(.editing) #delete { display: none; }   /* editing actions live behind Edit deck */
+.deck-page.editing #sync { display: none; }   /* a sync would overwrite edits to a card-hub deck */
