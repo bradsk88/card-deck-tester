@@ -1,5 +1,6 @@
-"""The owned-card collection: synced from card-hub's read-only /api/v1, or added by hand.
-Each card-hub row goes to the game plugin that claims its `sport_or_game` value."""
+"""The owned-card collection: synced from card-hub's /api/v1, or added by hand. Each card-hub row
+goes to the game plugin that claims its `sport_or_game` value. card-hub's wanted rows are kept too
+(decks pushed from here use them for cards you don't own) but never count as owned."""
 
 import os
 import re
@@ -8,9 +9,14 @@ import uuid
 
 import httpx
 
-from . import db, game as games
+from . import db, game as games, versions
 
-KEEP_STATUSES = {"owned", "listed"}   # card-hub statuses where the card is still in hand
+KEEP_STATUSES = {"owned", "listed", "wanted"}   # card-hub statuses synced: in hand, or wanted for a deck
+OWNED = "COALESCE(status, 'owned') != 'wanted'"   # SQL: a collection row the user has in hand
+
+
+class PushConflict(Exception):
+    """The card-hub deck changed since this deck was last synced or pushed."""
 
 
 def game_name_key(name):
@@ -56,17 +62,24 @@ async def fetch_cardhub_decks(url, token):
 
 
 def import_cardhub_decks(decks, claims, remote_names):
-    """Copy card-hub decks into local decks (one-way: each sync replaces an imported deck's name,
-    notes and cards). Deck cards map through the synced collection rows. remote_names:
-    {card-hub card id: name} for naming cards that couldn't be mapped."""
+    """Copy card-hub decks into local decks. A sync replaces an imported deck's name, notes and cards
+    when the card-hub deck changed since the last sync or push (a copy is saved in its history first);
+    an unchanged card-hub deck leaves local edits alone. Deck cards map through the synced collection
+    rows. remote_names: {card-hub card id: name} for naming cards that couldn't be mapped."""
     with db.connect() as conn:
         mapped = {r["source_id"]: (r["game"], r["card_id"]) for r in conn.execute(
             "SELECT source_id, game, card_id FROM collection WHERE source = 'cardhub' AND card_id IS NOT NULL")}
         existing = {r["source_id"]: r["id"] for r in conn.execute("SELECT id, source_id FROM decks WHERE source = 'cardhub'")}
+        seen_at = {r["id"]: r["source_updated_at"] for r in conn.execute("SELECT id, source_updated_at FROM decks WHERE source = 'cardhub'")}
     by_key = {g.key: g for g in claims.values()}
-    added = updated = 0
+    added = updated = unchanged = 0
     skipped = []
     for d in decks:
+        deck_id = existing.get(str(d["id"]))
+        if deck_id and d.get("updated_at") and seen_at.get(deck_id) == d["updated_at"]:
+            existing.pop(str(d["id"]))
+            unchanged += 1
+            continue
         g = claims.get(game_name_key(d.get("sport_or_game")))
         if not g:
             # The deck's game text is optional free text in card-hub; fall back to its cards' game
@@ -88,14 +101,17 @@ def import_cardhub_decks(decks, claims, remote_names):
         with db.connect() as conn:
             deck_id = existing.pop(sid, None)
             if deck_id:
-                conn.execute("UPDATE decks SET game = ?, name = ?, notes = ?, import_note = ?, updated_at = datetime('now') WHERE id = ?",
-                             (g.key, d.get("name") or "Untitled", d.get("notes"), note, deck_id))
+                versions.snapshot(conn, deck_id, "sync")
+                conn.execute("UPDATE decks SET game = ?, name = ?, notes = ?, import_note = ?, source_updated_at = ?, "
+                             "updated_at = datetime('now') WHERE id = ?",
+                             (g.key, d.get("name") or "Untitled", d.get("notes"), note, d.get("updated_at"), deck_id))
                 conn.execute("DELETE FROM deck_cards WHERE deck_id = ?", (deck_id,))
                 updated += 1
             else:
                 deck_id = conn.execute(
-                    "INSERT INTO decks (game, name, notes, source, source_id, import_note) VALUES (?, ?, ?, 'cardhub', ?, ?)",
-                    (g.key, d.get("name") or "Untitled", d.get("notes"), sid, note)).lastrowid
+                    "INSERT INTO decks (game, name, notes, source, source_id, import_note, source_updated_at) "
+                    "VALUES (?, ?, ?, 'cardhub', ?, ?, ?)",
+                    (g.key, d.get("name") or "Untitled", d.get("notes"), sid, note, d.get("updated_at"))).lastrowid
                 added += 1
             conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
                              [(deck_id, cid, q) for cid, q in qty.items()])
@@ -103,7 +119,7 @@ def import_cardhub_decks(decks, claims, remote_names):
     with db.connect() as conn:
         conn.executemany("UPDATE decks SET source = NULL, source_id = NULL, import_note = 'No longer in card-hub; now a local deck.' "
                          "WHERE id = ?", [(i,) for i in existing.values()])
-    return {"decks_added": added, "decks_updated": updated, "decks_detached": len(existing),
+    return {"decks_added": added, "decks_updated": updated, "decks_unchanged": unchanged, "decks_detached": len(existing),
             "decks_skipped": len(skipped), "decks_skipped_names": skipped}
 
 
@@ -156,12 +172,15 @@ async def sync_cardhub(progress=lambda **kw: None):
             card_id = await g.resolve(name, set_name, number)
         with db.connect() as conn:
             conn.execute(
-                """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity, synced_at)
-                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+                """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
+                     status, synced_at)
+                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
                    ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
                      card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
-                     card_number = excluded.card_number, quantity = excluded.quantity, synced_at = excluded.synced_at""",
-                (key, sid, c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1),
+                     card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
+                     synced_at = excluded.synced_at""",
+                (key, sid, c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1,
+                 c.get("status", "owned")),
             )
         if prev:
             updated += 1
@@ -203,7 +222,7 @@ def set_mapping(row_id, card_id):
 
 def unresolved_count():
     with db.connect() as conn:
-        return conn.execute("SELECT COUNT(*) FROM collection WHERE card_id IS NULL AND game != ''").fetchone()[0]
+        return conn.execute(f"SELECT COUNT(*) FROM collection WHERE card_id IS NULL AND game != '' AND {OWNED}").fetchone()[0]
 
 
 def unclaimed_games():
@@ -211,14 +230,14 @@ def unclaimed_games():
     with db.connect() as conn:
         return [dict(r) for r in conn.execute(
             """SELECT COALESCE(NULLIF(source_game, ''), '(no game set)') AS name, SUM(quantity) AS cards
-               FROM collection WHERE game = '' GROUP BY 1 ORDER BY 1""")]
+               FROM collection WHERE game = '' AND {OWNED} GROUP BY 1 ORDER BY 1""".format(OWNED=OWNED))]
 
 
 def owned_counts(game_key):
     """{card id: total quantity owned}"""
     with db.connect() as conn:
         rows = conn.execute(
-            "SELECT card_id, SUM(quantity) AS qty FROM collection WHERE game = ? AND card_id IS NOT NULL GROUP BY card_id",
+            f"SELECT card_id, SUM(quantity) AS qty FROM collection WHERE game = ? AND card_id IS NOT NULL AND {OWNED} GROUP BY card_id",
             (game_key,),
         ).fetchall()
     return {r["card_id"]: r["qty"] for r in rows}
@@ -226,4 +245,75 @@ def owned_counts(game_key):
 
 def rows():
     with db.connect() as conn:
-        return [dict(r) for r in conn.execute("SELECT * FROM collection ORDER BY game = '', game, card_id IS NOT NULL, name")]
+        return [dict(r) for r in conn.execute(
+            f"SELECT * FROM collection WHERE {OWNED} ORDER BY game = '', game, card_id IS NOT NULL, name")]
+
+
+async def push_deck(game, deck_id, force=False):
+    """Write a deck to card-hub (making the card-hub deck if it came from here). Cards covered by
+    synced card-hub rows go as those rows; the rest go as wanted cards, which card-hub adds to the
+    user's want list. Raises PushConflict if the card-hub deck changed since the last sync or push,
+    unless `force`."""
+    url, token = cardhub_config()
+    if not url or not token:
+        raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
+    with db.connect() as conn:
+        d = dict(conn.execute("SELECT * FROM decks WHERE id = ?", (deck_id,)).fetchone())
+        deck_cards = versions.entries(conn, deck_id)
+        rows = conn.execute(f"SELECT source_id, card_id, quantity FROM collection WHERE source = 'cardhub' AND game = ? "
+                            f"AND card_id IS NOT NULL AND {OWNED} ORDER BY quantity DESC", (game.key,)).fetchall()
+    held = {}
+    for r in rows:
+        held.setdefault(r["card_id"], []).append(r)
+    cards, wanted = [], []
+    for cid, qty in deck_cards:
+        for r in held.get(cid, []):
+            if qty <= 0:
+                break
+            take = min(qty, r["quantity"])
+            cards.append({"card_id": int(r["source_id"]), "quantity": take})
+            qty -= take
+        if qty > 0:
+            name, set_name, number = await game.external_row(cid)
+            wanted.append({"name": name, "set_name": set_name, "card_number": number,
+                           "sport_or_game": game.cardhub_game, "quantity": qty})
+    headers = {"Authorization": f"Bearer {token}"}
+    async with httpx.AsyncClient(timeout=30) as http:
+        remote_id = d["source_id"] if d["source"] == "cardhub" else None
+        if remote_id is None:
+            res = await http.post(f"{url}/api/v1/decks", headers=headers,
+                                  json={"name": d["name"], "notes": d["notes"], "sport_or_game": game.cardhub_game})
+            _raise_for(res)
+            remote_id = str(res.json()["id"])
+        body = {"name": d["name"], "notes": d["notes"], "cards": cards, "wanted": wanted}
+        if not force and d["source"] == "cardhub" and d["source_updated_at"]:
+            body["expected_updated_at"] = d["source_updated_at"]
+        res = await http.put(f"{url}/api/v1/decks/{remote_id}", headers=headers, json=body)
+        if res.status_code == 409:
+            raise PushConflict("This deck was changed in card-hub since it was last synced.")
+        _raise_for(res)
+        out = res.json()
+    with db.connect() as conn:
+        conn.execute("UPDATE decks SET source = 'cardhub', source_id = ?, source_updated_at = ?, import_note = NULL WHERE id = ?",
+                     (remote_id, out.get("updated_at"), deck_id))
+        versions.snapshot(conn, deck_id, "push")
+    return {"cardhub_deck_id": remote_id, "owned_cards": sum(c["quantity"] for c in cards),
+            "wanted_cards": sum(w["quantity"] for w in wanted), "wanted_added": out.get("wanted_added", 0)}
+
+
+def _raise_for(res):
+    if res.status_code == 401:
+        raise PermissionError("card-hub rejected the API token")
+    if res.status_code == 403:
+        raise PermissionError(_error(res) or "This card-hub API token can't edit decks")
+    if res.status_code == 404:
+        raise LookupError("card-hub has no deck write API yet (update card-hub), or the deck was deleted there")
+    if res.status_code >= 400:
+        raise ValueError(f"card-hub said: {_error(res) or res.status_code}")
+
+
+def _error(res):
+    try:
+        return res.json().get("error")
+    except ValueError:
+        return None

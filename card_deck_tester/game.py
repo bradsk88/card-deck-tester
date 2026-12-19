@@ -67,6 +67,12 @@ class Game:
         """Match an external collection row to a card id, or None."""
         return None
 
+    async def external_row(self, card_id):
+        """How a collection app would write this card down: (name, set name, card number). The
+        reverse of `resolve`; used when pushing a deck's unowned cards to card-hub as wanted rows."""
+        card = await self.get_card(card_id)
+        return (card.name if card else card_id), None, None
+
     async def simulate_turns(self, hand, set_aside, draws):
         """Play out a test draw's turn draws: hand [Card], set_aside [(label, [Card])], draws [Card] (one per turn).
         -> TurnNotes with one line per draw (e.g. what could be done that turn), or None to show the draws bare."""

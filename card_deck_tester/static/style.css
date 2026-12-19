@@ -112,3 +112,10 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .hand-debug-toggle .link:hover { opacity: 1; text-decoration: underline; }
 .hand-set-aside .deck-card-grid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
 .hand-set-aside .deck-card-thumb img, .hand-set-aside .deck-card-thumb .noimg { height: 110px; }
+.history-dialog { width: min(720px, 92vw); max-width: none; }
+.history-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.history { list-style: none; padding: 0; margin: 0 0 12px; max-height: 60vh; overflow: auto; }
+.history li { border-left: 3px solid var(--line); padding: 6px 10px; margin-bottom: 8px; }
+.history-changes { font-size: 13px; margin: 2px 0 4px; }
+.chg-add { color: var(--ok); }
+.chg-del { color: var(--error); }

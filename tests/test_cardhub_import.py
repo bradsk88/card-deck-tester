@@ -36,7 +36,7 @@ def test_import_update_and_detach(conn):
               {"id": 2, "name": "Other", "sport_or_game": "Unknown game", "cards": []}]
 
     r = collection.import_cardhub_decks(remote, claims, names)
-    assert r == {"decks_added": 1, "decks_updated": 0, "decks_detached": 0, "decks_skipped": 1,
+    assert r == {"decks_added": 1, "decks_updated": 0, "decks_unchanged": 0, "decks_detached": 0, "decks_skipped": 1,
                  "decks_skipped_names": ["Other"]}
     [d] = decks(conn)
     assert (d["name"], d["game"], d["source"], d["cards"]) == ("Moss deck", "gardens", "cardhub", {"g-1": 3})

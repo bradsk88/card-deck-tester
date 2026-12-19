@@ -3,12 +3,13 @@ import json
 import os
 from datetime import datetime, timezone
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import collection, db, game as games
+from . import collection, db, game as games, versions
 from .checks import check_deck
 from .export import export_text
 from .hand import draw_opening_hand
@@ -243,6 +244,7 @@ async def get_deck(deck_id: int):
 def update_deck(deck_id: int, d: DeckIn):
     deck_row(deck_id)
     with db.connect() as conn:
+        versions.snapshot(conn, deck_id, "edit")
         conn.execute("UPDATE decks SET name = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
                      (d.name, d.notes, deck_id))
     return {"ok": True}
@@ -261,6 +263,7 @@ async def set_deck_card(deck_id: int, dc: DeckCard):
     if dc.quantity > 0 and not await game_or_404(d["game"]).get_card(dc.card_id):
         raise HTTPException(404, "unknown card")
     with db.connect() as conn:
+        versions.snapshot(conn, deck_id, "edit")
         if dc.quantity <= 0:
             conn.execute("DELETE FROM deck_cards WHERE deck_id = ? AND card_id = ?", (deck_id, dc.card_id))
         else:
@@ -270,6 +273,53 @@ async def set_deck_card(deck_id: int, dc: DeckCard):
                 (deck_id, dc.card_id, dc.quantity))
         conn.execute("UPDATE decks SET updated_at = datetime('now') WHERE id = ?", (deck_id,))
     return {"ok": True}
+
+
+@app.get("/api/decks/{deck_id}/versions")
+async def deck_versions(deck_id: int):
+    """Earlier versions, newest first, each with what changed from it to the next one (the
+    newest: to the deck as it is now)."""
+    d, entries = deck_row(deck_id)
+    g = game_or_404(d["game"])
+    hist = versions.history(deck_id)
+    ids = {cid for v in hist for cid, _ in v["cards"]} | {cid for cid, _ in entries}
+    cards = await g.get_cards(list(ids))
+    name = lambda cid: cards[cid].name if cid in cards else cid
+    newer = [list(e) for e in entries]
+    for v in hist:
+        v["changes"] = [{"card_id": cid, "name": name(cid), "change": n} for cid, n in versions.diff(v["cards"], newer)]
+        v["card_count"] = sum(q for _, q in v["cards"])
+        newer = v.pop("cards")
+    return hist
+
+
+@app.post("/api/decks/{deck_id}/versions/{version_id}/restore")
+def restore_version(deck_id: int, version_id: int):
+    deck_row(deck_id)
+    try:
+        versions.restore(deck_id, version_id)
+    except LookupError as e:
+        raise HTTPException(404, str(e))
+    return {"ok": True}
+
+
+class Push(BaseModel):
+    force: bool = False
+
+
+@app.post("/api/decks/{deck_id}/push")
+async def push_deck(deck_id: int, p: Push):
+    d, _ = deck_row(deck_id)
+    try:
+        return await collection.push_deck(game_or_404(d["game"]), deck_id, p.force)
+    except collection.PushConflict as e:
+        raise HTTPException(409, str(e))
+    except PermissionError as e:
+        raise HTTPException(403, str(e))
+    except (LookupError, ValueError) as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Couldn't reach card-hub: {e}")
 
 
 @app.get("/api/decks/{deck_id}/validate")

@@ -11,7 +11,7 @@ async function api(path, opts = {}) {
   if (!res.ok) {
     let msg = res.statusText;
     try { msg = (await res.json()).detail || msg; } catch {}
-    throw new Error(msg);
+    throw Object.assign(new Error(msg), { status: res.status });
   }
   const type = res.headers.get('content-type') || '';
   return type.includes('json') ? res.json() : res.text();
@@ -35,6 +35,38 @@ function cardTile(c, action) {
     <div>${esc(c.name)}</div><div class="muted">${esc(c.id)}</div>
     ${action ? `<button class="small" data-action="${action}" data-id="${esc(c.id)}">${action === 'add' ? '+ Add' : 'Pick'}</button>` : ''}
   </div>`;
+}
+
+// Earlier versions of a deck, newest first, each with what changed after it; Restore puts one back
+// (the current deck is saved in the history first, so a restore can be undone).
+async function showHistory(deckId, onRestore) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'history-dialog';
+  const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const changes = (v) => v.changes.length
+    ? v.changes.map((c) => `<span class="${c.change > 0 ? 'chg-add' : 'chg-del'}">${c.change > 0 ? '+' : '−'}${Math.abs(c.change)} ${esc(c.name)}</span>`).join(', ')
+    : '<span class="muted">no card changes</span>';
+  const render = (hist) => {
+    dlg.innerHTML = `<h2>History</h2>
+      ${hist.length ? `<p class="muted">A copy is saved before each change. The changes listed are what happened after that copy.</p>
+      <ul class="history">${hist.map((v) => `<li><div><b>${esc(when(v.created_at))}</b> · ${esc(v.label)} · ${v.card_count} cards${v.name ? ` · “${esc(v.name)}”` : ''}</div>
+        <div class="history-changes">Then: ${changes(v)}</div>
+        <button class="small" data-restore="${v.id}">Restore this version</button></li>`).join('')}</ul>`
+      : '<p class="muted">No earlier versions yet. One is saved before each change to this deck.</p>'}
+      <form method="dialog"><button>Close</button></form>`;
+  };
+  render(await api(`/api/decks/${deckId}/versions`));
+  dlg.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-restore]');
+    if (!b) return;
+    await api(`/api/decks/${deckId}/versions/${b.dataset.restore}/restore`, { method: 'POST' });
+    toast('Restored. The deck as it was before is saved in History.');
+    dlg.close();
+    onRestore();
+  });
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
 }
 
 async function showCard(game, id) {
@@ -154,9 +186,11 @@ async function renderDeck(id) {
           <span class="muted" id="deckMeta"></span>
           <span class="spacer"></span>
           <button id="sync" data-label="Sync from card-hub" title="Sync cards and decks from card-hub, then reload this deck">Sync from card-hub</button>
+          <button id="push" title="Write this deck to card-hub. Cards you don't own go on your card-hub want list.">Push to card-hub</button>
           <button id="drawHand" title="Shuffle and draw a random opening hand">Draw hand</button>
           <button class="primary" id="edit">Edit deck</button>
           <button id="rename">Rename</button>
+          <button id="history" title="Earlier versions of this deck, saved before each change">History</button>
           <a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
           <button id="delete">Delete</button>
         </div>
@@ -290,6 +324,27 @@ async function renderDeck(id) {
 
   view.querySelector('#edit').onclick = () => setEditing(!editing);
   view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name);
+  view.querySelector('#history').onclick = () => showHistory(id, refresh);
+  view.querySelector('#push').onclick = async (e) => {
+    const btn = e.currentTarget, el = view.querySelector('#syncStatus');
+    const push = async (force) => {
+      btn.disabled = true; btn.textContent = 'Pushing…';
+      try {
+        const r = await api(`/api/decks/${id}/push`, { method: 'POST', body: { force } });
+        el.textContent = `Pushed to card-hub: ${r.owned_cards} cards from your collection` +
+          (r.wanted_cards ? `, ${r.wanted_cards} you don't own on your want list${r.wanted_added ? ` (${r.wanted_added} new)` : ''}.` : '.');
+        el.className = 'sync-status ok';
+        await refresh();
+      } catch (err) {
+        if (err.status === 409 && !force) {
+          if (confirm(`${err.message}\n\nPush anyway and replace the card-hub version? (Sync first to see its changes.)`)) return push(true);
+          el.textContent = 'Not pushed: the deck changed in card-hub. Sync from card-hub to get its version (yours stays in History).';
+        } else el.textContent = `Not pushed: ${err.message}`;
+        el.className = 'sync-status bad';
+      } finally { btn.disabled = false; btn.textContent = 'Push to card-hub'; }
+    };
+    push(false);
+  };
   view.querySelector('#go').onclick = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
   view.querySelector('#rename').onclick = async () => {
@@ -363,7 +418,7 @@ function showSync(st) {
   el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
   el.textContent = r.ok
     ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} with no plugin for their game. `
-      + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (game not recognised and no matched cards to tell from: ${(r.decks_skipped_names || []).join(', ')})` : ''}.`)
+      + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_unchanged ? `, ${r.decks_unchanged} unchanged in card-hub (local edits kept)` : ''}${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (game not recognised and no matched cards to tell from: ${(r.decks_skipped_names || []).join(', ')})` : ''}.`)
     : `Last sync ${when} failed: ${r.error}`;
   if (showSync.wasRunning) { showSync.wasRunning = false; showSync.onDone?.(); }
 }

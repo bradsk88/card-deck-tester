@@ -42,6 +42,16 @@ CREATE TABLE IF NOT EXISTS deck_cards (
   PRIMARY KEY (deck_id, card_id)
 );
 
+CREATE TABLE IF NOT EXISTS deck_versions (  -- a deck as it was, before a change (see versions.py)
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL,                       -- edit | sync | restore | push
+  name TEXT NOT NULL,
+  notes TEXT,
+  cards TEXT NOT NULL,                        -- JSON [[card id, quantity], ...]
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
@@ -71,6 +81,8 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
     ("decks", "source_id", "TEXT"),       # deck id in the source
     ("decks", "import_note", "TEXT"),     # what the last import couldn't bring over
     ("collection", "source_game", "TEXT"),  # the source's own game name (card-hub sport_or_game)
+    ("collection", "status", "TEXT"),       # the source's status: owned | listed | wanted (NULL = owned)
+    ("decks", "source_updated_at", "TEXT"),  # the source deck's updated_at when last imported or pushed
 ]
 
 
