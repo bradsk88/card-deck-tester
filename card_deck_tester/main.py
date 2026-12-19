@@ -10,6 +10,7 @@ from pydantic import BaseModel
 
 from . import collection, db, game as games
 from .checks import check_deck
+from .export import export_text
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
@@ -277,19 +278,13 @@ async def validate(deck_id: int):
 
 
 @app.get("/api/decks/{deck_id}/export", response_class=PlainTextResponse)
-async def export_deck(deck_id: int):
+async def export_deck(deck_id: int, checks: bool = True):
     d, entries = deck_row(deck_id)
     g = game_or_404(d["game"])
     cards = await g.get_cards([cid for cid, _ in entries])
     rows = [(cards[cid], q) for cid, q in entries if cid in cards]
-    lines = [f"# {d['name']} ({g.label})"]
-    known = {s.key for s in g.sections}
-    for key, label in [(s.key, s.label) for s in g.sections] + [("other", "Other")]:
-        part = [(c, q) for c, q in rows if (c.section if c.section in known else "other") == key]
-        if part:
-            lines.append(f"\n{label}: {sum(q for _, q in part)}")
-            lines += [f"{q} {c.name} ({c.id})" for c, q in sorted(part, key=lambda r: r[0].name)]
-    return "\n".join(lines) + "\n"
+    result = await check_deck(g, entries) if checks else None
+    return export_text(d["name"], g.label, [(s.key, s.label) for s in g.sections], rows, result)
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
