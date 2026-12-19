@@ -269,8 +269,19 @@ async function pickMapping(rowId, name, game) {
 // --- Settings ------------------------------------------------------------------------
 
 async function renderSettings() {
-  const s = await api('/api/settings');
-  view.innerHTML = `<div class="panel" style="max-width:560px">
+  const [s, plugins] = await Promise.all([api('/api/settings'), api('/api/plugins')]);
+  view.innerHTML = `<div class="panel" style="max-width:560px;margin-bottom:12px">
+    <h2>Games</h2>
+    ${plugins.length ? `<table><thead><tr><th>Game</th><th>Plugin</th><th>card-hub game</th></tr></thead><tbody>
+      ${plugins.map((p) => `<tr>
+        <td>${p.error ? `<span class="bad-text">Failed to load</span><br><span class="muted">${esc(p.error)}</span>` : esc(p.label)}</td>
+        <td>${esc(p.package || p.entry_point)}${p.version ? ` <span class="muted">${esc(p.version)}</span>` : ''}</td>
+        <td>${p.cardhub_game ? esc(p.cardhub_game) : '<span class="muted">—</span>'}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="muted">Each plugin takes the card-hub cards and decks for its card-hub game.</p>`
+    : '<p class="unresolved">No game plugins are installed. See the README for how to add one.</p>'}
+  </div>
+  <div class="panel" style="max-width:560px">
     <h2>card-hub connection</h2>
     <p class="muted">In card-hub, open Settings → Personal API Token and create a token. The URL is how this container reaches card-hub (e.g. <code>http://card-hub:8080</code> on a shared Docker network).</p>
     <p><label>card-hub URL<br><input id="url" size="40" value="${esc(s.cardhub_url)}"></label></p>

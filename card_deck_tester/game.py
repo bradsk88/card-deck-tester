@@ -77,6 +77,7 @@ class Game:
 
 
 _games = None
+_plugins = []   # [{"entry_point", "package", "version", "game" (key) or "error"}] for the UI
 
 
 def games():
@@ -85,12 +86,23 @@ def games():
     if _games is None:
         _games = {}
         for ep in entry_points(group="card_deck_tester.games"):
+            info = {"entry_point": ep.name, "package": ep.dist.name if ep.dist else None,
+                    "version": ep.dist.version if ep.dist else None}
             try:
                 game = ep.load()()
                 _games[game.key] = game
-            except Exception:
+                info["game"] = game.key
+            except Exception as e:
                 log.exception("Failed to load game plugin %s", ep.name)
+                info["error"] = f"{type(e).__name__}: {e}"
+            _plugins.append(info)
     return _games
+
+
+def plugins():
+    """What was found under the entry point group, including plugins that failed to load."""
+    games()
+    return _plugins
 
 
 def register(game):

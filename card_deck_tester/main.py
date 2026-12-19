@@ -40,6 +40,15 @@ def list_games():
             for g in games.games().values()]
 
 
+@app.get("/api/plugins")
+def list_plugins():
+    out = []
+    for p in games.plugins():
+        g = games.get(p.get("game"))
+        out.append({**p, "label": g.label if g else None, "cardhub_game": g.cardhub_game if g else None})
+    return out
+
+
 @app.get("/api/games/{game_key}/search")
 async def search(game_key: str, q: str = "", owned_only: bool = False):
     g = game_or_404(game_key)

@@ -42,6 +42,9 @@ collection rows to card ids, and returns each card's `CardRules` (see `card_deck
 
 Known plugins: `card-deck-tester-ptcg` (Pokémon TCG).
 
+**Settings → Games** lists the installed plugins, their versions and card-hub games, and any
+plugin that failed to load with its error.
+
 ## Running
 
 ```sh
