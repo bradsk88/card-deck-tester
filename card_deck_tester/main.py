@@ -280,7 +280,8 @@ async def validate(deck_id: int):
 
 @app.get("/api/decks/{deck_id}/hand")
 async def draw_hand(deck_id: int):
-    """A random opening hand, redrawn per the game's mulligan rule, plus any set-aside cards."""
+    """A random opening hand, redrawn per the game's rule, plus any set-aside cards and turn draws (with the
+    game's notes on each)."""
     d, entries = deck_row(deck_id)
     g = game_or_404(d["game"])
     cards = await g.get_cards([cid for cid, _ in entries])
@@ -288,9 +289,12 @@ async def draw_hand(deck_id: int):
     o = g.opening_hand
     r = draw_opening_hand(rows, o)
     brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
-    return {"hand": [brief(c) for c in r["hand"]], "mulligans": r["mulligans"], "needs_label": o.needs_label,
+    turns = await g.simulate_turns(r["hand"], r["set_aside"], r["draws"]) if r["draws"] else None
+    lines = turns.lines if turns else []
+    return {"hand": [brief(c) for c in r["hand"]], "redraws": r["redraws"], "needs_label": o.needs_label,
             "set_aside": [{"label": label, "cards": [brief(c) for c in cs]} for label, cs in r["set_aside"]],
-            "deck_size": sum(q for _, q in rows), "note": r["note"]}
+            "draws": [{**brief(c), "line": lines[i] if i < len(lines) else ""} for i, c in enumerate(r["draws"])],
+            "draws_note": turns.note if turns else "", "deck_size": sum(q for _, q in rows), "note": r["note"]}
 
 
 @app.get("/api/decks/{deck_id}/export", response_class=PlainTextResponse)

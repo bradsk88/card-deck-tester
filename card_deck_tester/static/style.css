@@ -100,7 +100,12 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .hand-body > .deck-card-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }   /* 7 cards fit one row */
 .hand-dialog img { float: none; max-width: none; margin: 0; border-radius: 0; }
 .hand-dialog h3 { margin: 12px 0 0; }
-.hand-mulligan { color: var(--warning); }
+.hand-redrew { color: var(--warning); }
+.hand-draws { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.hand-draw .deck-card-grid { display: block; }
+.hand-draw .deck-card-thumb img, .hand-draw .deck-card-thumb .noimg { height: 140px; width: 100%; object-fit: contain; }
+.hand-draw-line { font-size: 12px; margin-top: 4px; }
+.hand-draws-note { font-size: 12px; margin-top: 8px; }
 .hand-debug textarea { width: 100%; margin-top: 12px; font-family: monospace; font-size: 12px; }
 .hand-debug-toggle { text-align: right; margin-top: 8px; }
 .hand-debug-toggle .link { background: none; border: none; padding: 0; font-size: 11px; color: var(--muted); opacity: 0.5; cursor: pointer; }

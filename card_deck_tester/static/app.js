@@ -60,11 +60,14 @@ async function showHand(deckId, game, deckName) {
     </div>`).join('')}</div>`;
   let report = '';
   const lines = (cards) => cards.map((c) => `  ${c.name} (${c.id})`);
-  function debugText(h, summary, mull) {
+  function debugText(h, summary, redrew) {
     return [`Opening hand debug · ${new Date().toISOString()}`, `Deck: ${deckName || ''} (id ${deckId}, game ${game})`, summary,
-      ...(mull ? [`Warning: ${mull}`] : []), ...(h.note ? [`Warning: ${h.note}`] : []),
+      ...(redrew ? [`Note: ${redrew}`] : []), ...(h.note ? [`Warning: ${h.note}`] : []),
       `Hand (${h.hand.length}):`, ...lines(h.hand),
-      ...h.set_aside.flatMap((s) => [`${s.label} (${s.cards.length}):`, ...lines(s.cards)])].join('\n');
+      ...h.set_aside.flatMap((s) => [`${s.label} (${s.cards.length}):`, ...lines(s.cards)]),
+      ...(h.draws.length ? [`Next ${h.draws.length} draws:`,
+        ...h.draws.map((c, i) => `  Turn ${i + 1}: ${c.name} (${c.id})${c.line ? ` -> ${c.line}` : ''}`)] : []),
+      ...(h.draws_note ? [`Assumes: ${h.draws_note}`] : [])].join('\n');
   }
   async function draw() {
     const body = dlg.querySelector('.hand-body');
@@ -75,13 +78,18 @@ async function showHand(deckId, game, deckName) {
       showDebug(false);
       return;
     }
-    const mull = h.mulligans ? `${h.mulligans} mulligan${h.mulligans > 1 ? 's' : ''} first (no ${h.needs_label} in hand)` : '';
-    report = debugText(h, `${h.hand.length} cards from a ${h.deck_size}-card deck`, mull);
+    // Plain words for a mulligan: the hand was shuffled back and redrawn
+    const redrew = h.redraws ? `Redrew ${h.redraws === 1 ? 'once' : `${h.redraws} times`}: ${h.redraws === 1 ? 'the first hand' : 'earlier hands'} had no ${h.needs_label}.` : '';
+    report = debugText(h, `${h.hand.length} cards from a ${h.deck_size}-card deck`, redrew);
     showDebug(false);
-    body.innerHTML = `<p class="muted">${h.hand.length} cards from a ${h.deck_size}-card deck${mull ? ` · <span class="hand-mulligan">${esc(mull)}</span>` : ''}</p>
+    body.innerHTML = `<p class="muted">${h.hand.length} cards from a ${h.deck_size}-card deck${redrew ? ` · <span class="hand-redrew">${esc(redrew)}</span>` : ''}</p>
       ${h.note ? `<p class="import-note">${esc(h.note)}</p>` : ''}
       ${thumbs(h.hand)}
-      ${h.set_aside.map((s) => `<h3>${esc(s.label)} (${s.cards.length})</h3><div class="hand-set-aside">${thumbs(s.cards)}</div>`).join('')}`;
+      ${h.set_aside.map((s) => `<h3>${esc(s.label)} (${s.cards.length})</h3><div class="hand-set-aside">${thumbs(s.cards)}</div>`).join('')}
+      ${h.draws.length ? `<h3>Next ${h.draws.length} draws, one per turn</h3>
+        <div class="hand-draws">${h.draws.map((c, i) => `<div class="hand-draw"><div class="muted">Turn ${i + 1}</div>${thumbs([c])}
+          ${c.line ? `<div class="hand-draw-line">${esc(c.line)}</div>` : ''}</div>`).join('')}</div>
+        ${h.draws_note ? `<p class="muted hand-draws-note">${esc(h.draws_note)}</p>` : ''}` : ''}`;
   }
   dlg.innerHTML = `<div class="row"><h2 style="margin:0">Opening hand</h2><span class="spacer"></span>
       <button class="primary" id="again">Draw again</button><form method="dialog"><button>Close</button></form></div>

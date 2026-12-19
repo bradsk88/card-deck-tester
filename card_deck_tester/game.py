@@ -42,7 +42,7 @@ class Game:
     cardhub_game = None       # card-hub `sport_or_game` value this plugin claims, if any
     sections = []             # [Section], in display order
     limits = []               # [Limit], deck construction rules
-    opening_hand = OpeningHand()   # hand size, mulligan rule and set-aside cards for a test draw
+    opening_hand = OpeningHand()   # hand size, redraw rule, set-aside cards and turn draws for a test draw
 
     def __init__(self):
         self.cache = Cache(self.key)
@@ -65,6 +65,11 @@ class Game:
 
     async def resolve(self, name, set_name, number):
         """Match an external collection row to a card id, or None."""
+        return None
+
+    async def simulate_turns(self, hand, set_aside, draws):
+        """Play out a test draw's turn draws: hand [Card], set_aside [(label, [Card])], draws [Card] (one per turn).
+        -> TurnNotes with one line per draw (e.g. what could be done that turn), or None to show the draws bare."""
         return None
 
     async def card_rules(self, card):

@@ -141,9 +141,18 @@ class Section:
 @dataclass
 class OpeningHand:
     """How a game starts. Draw `size` cards; if `needs` is set and no card in the hand matches it,
-    shuffle back and redraw (a mulligan). `needs_label` names those cards in messages. `set_aside`:
-    [(label, count)] dealt from the rest of the deck after the hand, e.g. ("Prize cards", 6)."""
+    shuffle back and redraw. `needs_label` names those cards in messages. `set_aside`:
+    [(label, count)] dealt from the rest of the deck after the hand, e.g. ("Prize cards", 6).
+    `turn_draws`: how many more cards to deal after that, one per turn, for `Game.simulate_turns`."""
     size: int = 7
     needs: Selector | None = None
     needs_label: str = ""
     set_aside: list = field(default_factory=list)
+    turn_draws: int = 0
+
+
+@dataclass
+class TurnNotes:
+    """What a game makes of a test draw's turn draws: one line per draw, plus a note on what it assumed."""
+    lines: list
+    note: str = ""
