@@ -13,7 +13,7 @@ import logging
 from importlib.metadata import entry_points
 
 from . import db
-from .model import CardRules
+from .model import CardRules, OpeningHand
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ class Game:
     cardhub_game = None       # card-hub `sport_or_game` value this plugin claims, if any
     sections = []             # [Section], in display order
     limits = []               # [Limit], deck construction rules
+    opening_hand = OpeningHand()   # hand size, mulligan rule and set-aside cards for a test draw
 
     def __init__(self):
         self.cache = Cache(self.key)

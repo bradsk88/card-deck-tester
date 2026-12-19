@@ -89,4 +89,15 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .deck-page #syncStatus { margin: 6px 0 0; font-size: 12px; }
 .deck-page #syncStatus:empty { display: none; }
 .deck-page:not(.editing) #rename, .deck-page:not(.editing) #delete { display: none; }   /* editing actions live behind Edit deck */
-.deck-page.editing #sync { display: none; }   /* a sync would overwrite edits to a card-hub deck */
+.deck-page.editing #sync, .deck-page.editing #drawHand { display: none; }   /* while editing: a sync would overwrite edits to a card-hub deck */
+
+/* Opening-hand dialog */
+.hand-dialog { width: min(960px, 92vw); max-width: none; }
+.hand-dialog .spacer { flex: 1; }
+.hand-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.hand-body > .deck-card-grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); }   /* 7 cards fit one row */
+.hand-dialog img { float: none; max-width: none; margin: 0; border-radius: 0; }
+.hand-dialog h3 { margin: 12px 0 0; }
+.hand-mulligan { color: var(--warning); }
+.hand-set-aside .deck-card-grid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+.hand-set-aside .deck-card-thumb img, .hand-set-aside .deck-card-thumb .noimg { height: 110px; }

@@ -49,6 +49,35 @@ async function showCard(game, id) {
   dlg.showModal();
 }
 
+// A random opening hand for a deck, in a dialog; Draw again reshuffles in place.
+async function showHand(deckId, game) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'hand-dialog';
+  const thumbs = (cards) => `<div class="deck-card-grid">${cards.map((c) => `
+    <div class="deck-card-thumb" data-card="${esc(c.id)}" title="${esc(c.name)}">
+      ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg">${esc(c.name)}</div>`}
+    </div>`).join('')}</div>`;
+  async function draw() {
+    const body = dlg.querySelector('.hand-body');
+    let h;
+    try { h = await api(`/api/decks/${deckId}/hand`); } catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+    const mull = h.mulligans ? `${h.mulligans} mulligan${h.mulligans > 1 ? 's' : ''} first (no ${esc(h.needs_label)} in hand)` : '';
+    body.innerHTML = `<p class="muted">${h.hand.length} cards from a ${h.deck_size}-card deck${mull ? ` · <span class="hand-mulligan">${mull}</span>` : ''}</p>
+      ${h.note ? `<p class="import-note">${esc(h.note)}</p>` : ''}
+      ${thumbs(h.hand)}
+      ${h.set_aside.map((s) => `<h3>${esc(s.label)} (${s.cards.length})</h3><div class="hand-set-aside">${thumbs(s.cards)}</div>`).join('')}`;
+  }
+  dlg.innerHTML = `<div class="row"><h2 style="margin:0">Opening hand</h2><span class="spacer"></span>
+      <button class="primary" id="again">Draw again</button><form method="dialog"><button>Close</button></form></div>
+    <div class="hand-body"><p class="muted">Shuffling…</p></div>`;
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.querySelector('#again').onclick = draw;
+  dlg.querySelector('.hand-body').onclick = (e) => { const t = e.target.closest('[data-card]'); if (t) showCard(game, t.dataset.card); };
+  dlg.showModal();
+  await draw();
+}
+
 // --- Decks list ----------------------------------------------------------------------
 
 async function renderDecks() {
@@ -82,6 +111,7 @@ async function renderDeck(id) {
           <span class="muted" id="deckMeta"></span>
           <span class="spacer"></span>
           <button id="sync" data-label="Sync from card-hub" title="Sync cards and decks from card-hub, then reload this deck">Sync from card-hub</button>
+          <button id="drawHand" title="Shuffle and draw a random opening hand">Draw hand</button>
           <button class="primary" id="edit">Edit deck</button>
           <button id="rename">Rename</button>
           <a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
@@ -208,6 +238,7 @@ async function renderDeck(id) {
   issues.addEventListener('mouseleave', () => view.querySelectorAll('.deck-card-thumb.hl').forEach((el) => el.classList.remove('hl')));
 
   view.querySelector('#edit').onclick = () => setEditing(!editing);
+  view.querySelector('#drawHand').onclick = () => showHand(id, deck.game);
   view.querySelector('#go').onclick = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
   view.querySelector('#rename').onclick = async () => {

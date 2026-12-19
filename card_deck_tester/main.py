@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from . import collection, db, game as games
 from .checks import check_deck
 from .export import export_text
+from .hand import draw_opening_hand
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
@@ -275,6 +276,21 @@ async def set_deck_card(deck_id: int, dc: DeckCard):
 async def validate(deck_id: int):
     d, entries = deck_row(deck_id)
     return await check_deck(game_or_404(d["game"]), entries)
+
+
+@app.get("/api/decks/{deck_id}/hand")
+async def draw_hand(deck_id: int):
+    """A random opening hand, redrawn per the game's mulligan rule, plus any set-aside cards."""
+    d, entries = deck_row(deck_id)
+    g = game_or_404(d["game"])
+    cards = await g.get_cards([cid for cid, _ in entries])
+    rows = [(cards[cid], q) for cid, q in entries if cid in cards]
+    o = g.opening_hand
+    r = draw_opening_hand(rows, o)
+    brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
+    return {"hand": [brief(c) for c in r["hand"]], "mulligans": r["mulligans"], "needs_label": o.needs_label,
+            "set_aside": [{"label": label, "cards": [brief(c) for c in cs]} for label, cs in r["set_aside"]],
+            "deck_size": sum(q for _, q in rows), "note": r["note"]}
 
 
 @app.get("/api/decks/{deck_id}/export", response_class=PlainTextResponse)
