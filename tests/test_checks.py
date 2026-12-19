@@ -177,3 +177,14 @@ def test_needed_pieces_are_suggested_whatever_they_cost():
     rain_sprout = creature("s-9", "Sproutling", cost=["rain"])
     r = run(deck((THORN, 1)), owned=[rain_sprout], owned_qty={"s-9": 1})
     assert [s["card_id"] for s in r["suggestions"]] == ["s-9"]
+
+
+def test_suggests_whole_lines_the_resources_can_power():
+    rain_sprout = creature("w-1", "Dewling", cost=["rain"])
+    rain_top = grown(creature("w-2", "Stormtail", grows_from=True, cost=["rain"]), Route([needs("Dewling")]))
+    plain = creature("x-1", "Pebblet", cost=())
+    plain_top = grown(creature("x-2", "Boulderon", grows_from=True, cost=()), Route([needs("Pebblet")]))
+    owned = [SPROUT, THORN, QUEEN, rain_sprout, rain_top, plain, plain_top]
+    r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
+    assert [(s["name"], s["reason"]) for s in r["suggestions"]] == [
+        ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can power")]

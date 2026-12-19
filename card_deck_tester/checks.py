@@ -30,6 +30,11 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         have = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(card)))
         return not rules.costs or any(cost.resources <= have for cost in rules.costs)
 
+    def typed_pay(card, rules):
+        """The resources a payable, non-generic cost of the card uses (empty if none)."""
+        have = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(card)))
+        return set().union(*(c.resources for c in rules.costs if c.resources and c.resources <= have))
+
     def line(card, rules, seen=()):
         """Owned cards that get `card` into the deck, prerequisites first and `card` last. None if
         neither the deck nor the collection can meet one of its requirements."""
@@ -136,6 +141,14 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     for oc, orules in owned:             # owned cards whose wants overlap the deck, even partly
         if any(count(w.selector) > 0 for w in orules.wants):
             suggest(oc, "Works with cards in the deck")
+    # Whole owned lines (starter -> ... -> top) the deck's resources can power, longest first so the
+    # shorter lines inside them drop out below. A line whose costs are all generic fits any deck,
+    # so it isn't listed.
+    runs = [(oc, r, line(oc, r)) for oc, r in owned if r.requirements and oc.id not in deck_ids]
+    for oc, r, cards in sorted((x for x in runs if x[2]), key=lambda x: -len(x[2])):
+        uses = typed_pay(oc, r)
+        if uses:
+            suggest(oc, f"Full line the deck's {', '.join(resource_label(u) for u in sorted(uses))} can power")
 
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
