@@ -92,7 +92,9 @@ class Game:
 
     async def play_battle(self, table):
         """Play one test battle on `table` (a battle.Table holding both decks, unshuffled, in "deck") until
-        someone wins: shuffle, deal, take turns (`table.next_turn`), move pieces, and finish with `table.end`."""
+        someone wins: shuffle, deal, take turns (`table.next_turn`), move pieces, and finish with `table.end`.
+        Call `table.played(piece)` for each card a player plays (puts into play, or uses), so a trial can tell a
+        card that is never played."""
         raise NotImplementedError
 
     def solo_opponent(self):

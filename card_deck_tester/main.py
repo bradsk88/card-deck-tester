@@ -519,6 +519,7 @@ class TrialRequest(BaseModel):
     opponents: list[int] | None = None   # with opponent None: these decks in turn (a baseline's `opponents`)
     n: int = 10                # games per swap (1-200)
     out: str | None = None     # the deck card one copy of which it replaces; None = the deck as it is
+    seed: int = 0              # games use seeds seed..seed+n-1 (a recheck of the best swaps uses fresh ones)
 
 
 @app.post("/api/decks/{deck_id}/trial")
@@ -526,7 +527,7 @@ async def trial(deck_id: int, req: TrialRequest):
     """Trial a card in a deck: `n` test battles with one copy of `out` swapped for the card (or, with no `out`, the
     deck as it is, to compare with). Against `opponent`, or with none, against every other deck of the game whose
     checks pass, one per game in turn, starting over as needed (`opponents`, returned, then fixes that list for
-    the swaps). Every swap plays the same seeds, 0..n-1. -> wins, draws, average game length, `by_turn` (the
+    the swaps). Every swap uses seeds seed..seed+n-1 (not the same games: one card changed changes every shuffle). `played_in`: the games in which the card was played. -> wins, draws, average game length, `by_turn` (the
     deck's average score on each of its first TRIAL_TURNS turns, the game's `measure`), the `card`, `swaps`: the
     deck's other cards, each a swap to try, and with several opponents `opponents` [{id, name}] and
     `per_opponent` [[wins, games]] in the same order."""
@@ -550,7 +551,8 @@ async def trial(deck_id: int, req: TrialRequest):
             raise HTTPException(400, "both decks must be for the same game")
         o = deck_row(req.opponent)[0]
         names = [d["name"], o["name"] if req.opponent != deck_id else f"{o['name']} (copy)"]
-        out = await battle.play_many(g, [deck, [c for c, q in opp_rows for _ in range(q)]], names, n, by_turn=TRIAL_TURNS)
+        out = await battle.play_many(g, [deck, [c for c, q in opp_rows for _ in range(q)]], names, n, req.seed,
+                                     by_turn=TRIAL_TURNS, watch=card.id)
     else:
         ids = req.opponents if req.opponents is not None else await legal_opponents(deck_id, d["game"])
         if not ids:
@@ -562,7 +564,8 @@ async def trial(deck_id: int, req: TrialRequest):
                 raise HTTPException(400, "both decks must be for the same game")
             rotation.append(([c for c, q in (await deck_rows(i))[1] for _ in range(q)], o["name"]))
             listed.append({"id": i, "name": o["name"]})
-        out = await battle.play_many(g, [deck, None], [d["name"], None], n, by_turn=TRIAL_TURNS, rotation=rotation)
+        out = await battle.play_many(g, [deck, None], [d["name"], None], n, req.seed, by_turn=TRIAL_TURNS,
+                                     rotation=rotation, watch=card.id)
         out["opponents"] = listed
     brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
     out["measure"], out["card"] = g.measure, brief(card)

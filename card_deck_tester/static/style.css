@@ -343,9 +343,10 @@ button.link:hover { text-decoration: underline; }
 .trial-verdict { font-weight: 600; margin: 14px 0 4px; }
 .trial-verdict.good { color: var(--ok); }
 .trial-verdict.bad { color: var(--error); }
+.trial-warn { font-weight: 600; color: var(--warning); margin: 14px 0 4px; }
 .trial-all > summary { cursor: pointer; margin-top: 8px; }
 .trial-list { max-height: 260px; overflow-y: auto; padding-left: 24px; margin: 6px 0 0; }
-.trial-list li span:first-child { display: inline-block; min-width: 60%; }
+.trial-list li span:first-child { display: inline-block; min-width: 50%; }
 .trial-list li span + span { display: inline-block; min-width: 70px; text-align: right; }
 .trial-up { color: var(--ok); }
 .trial-down { color: var(--error); }

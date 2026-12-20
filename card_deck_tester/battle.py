@@ -61,6 +61,7 @@ class Table:
         self.stacked = False        # the decks are already in the order to deal (don't shuffle them)
         self.turn_players = [None]  # whose turn each turn number was
         self.scores = {}            # {turn number: what was scored that turn} (see `score`)
+        self.played_ids = [set() for _ in decks]   # per player: ids of the cards it played (see `played`)
         self.pieces = {}
         self.players = [{z.key: [] for z in zones} for _ in decks]
         for p, cards in enumerate(decks):
@@ -111,6 +112,11 @@ class Table:
         """Count `n` towards this turn's score (what `Game.measure` names: what an attack achieves). Solo games
         average it per turn."""
         self.scores[self.turn] = self.scores.get(self.turn, 0) + n
+
+    def played(self, piece):
+        """Note that `piece`'s owner played it (put it into play, or used it), as opposed to drawing, searching for
+        or discarding it. A trial warns about a card that is never played."""
+        self.played_ids[piece.owner].add(piece.card.id)
 
     def own_turns(self, player=0):
         """The turn numbers that were `player`'s, in order."""
@@ -264,12 +270,13 @@ def solo_turns(table):
     return [(card, " ".join(lines)) for card, lines in out.values()][:table.solo_turns]
 
 
-async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None):
+async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None, watch=None):
     """`n` games with seeds seed, seed+1, ... -> wins per player, draws, and the average game length in turns.
     With `by_turn`, also "by_turn": player 0's average score (`Table.score`) on each of its first `by_turn` turns,
     over the games that lasted to that turn. With `rotation` ([(cards, name)]), player 1 is each of those in turn,
     starting over as needed (decks[1] and names[1] unused), and "per_opponent" gives player 0's [wins, games]
-    against each."""
+    against each. With `watch` (a card id), "played_in": the games in which player 0 played it."""
+    played_in = 0
     wins, draws, turns = [0, 0], 0, 0
     scored, reached = [0] * by_turn, [0] * by_turn
     per = [[0, 0] for _ in rotation or []]
@@ -282,6 +289,7 @@ async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None):
         else:
             t = await play(game, decks, names, seed + i)
         turns += t.turn
+        played_in += watch in t.played_ids[0]
         if t.winner is None:
             draws += 1
         else:
@@ -292,6 +300,8 @@ async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None):
     out = {"n": n, "wins": wins, "draws": draws, "avg_turns": round(turns / n, 1) if n else 0}
     if rotation:
         out["per_opponent"] = per
+    if watch is not None:
+        out["played_in"] = played_in
     if by_turn:
         out["by_turn"] = [round(s / r, 1) for s, r in zip(scored, reached) if r]
     return out

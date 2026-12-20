@@ -437,6 +437,8 @@ async function showHand(deckId, game, deckName) {
 // the chart. At the end: the best swap, and whether it beat the deck as it is (a good addition) or not. The deck
 // starts as the one whose page is open, the opponent as the last one used.
 const TRIAL_PAIR_MS = 350, TRIAL_OUTCOME_MS = 800;   // a pair's least time on stage before and after its result
+// The verdict: the best few swaps of the pass and the deck as it is, replayed on games none of them has played
+const TRIAL_RECHECK = 3, TRIAL_RECHECK_GAMES = 200, TRIAL_RECHECK_SEED = 100000;
 
 // The trial's per-turn chart: the deck as it is (dashed), every finished swap faintly (green better, red worse),
 // and `cur` drawn on top
@@ -521,8 +523,8 @@ async function showTrial(game, card) {
       </div>
       <div class="row tr-tally"><span class="tr-status muted">Playing the deck as it is…</span><span class="spacer"></span><button type="button" id="trSkip" hidden>Skip to result</button></div>
       <div class="tr-tiles"></div><div class="tr-result"></div>`;
-    const go = (outId) => api(`/api/decks/${deck}/trial`, { method: 'POST',
-      body: { card_id: card.id, opponent: all ? null : opponent, opponents: oppIds, n, out: outId } });
+    const go = (outId, games = n, seed = 0) => api(`/api/decks/${deck}/trial`, { method: 'POST',
+      body: { card_id: card.id, opponent: all ? null : opponent, opponents: oppIds, n: games, out: outId, seed } });
     const chart = (past, cur) => { out.querySelector('.tr-chart-slot').innerHTML = trialChart(base.by_turn, past, cur); };
     let base, skip = false;
     try {
@@ -586,31 +588,62 @@ async function showTrial(game, card) {
       if (!live()) return;
       skipBtn.hidden = true;
       results.sort((a, b) => score(b.r) - score(a.r) || a.r.avg_turns - b.r.avg_turns);
-      const best = results[0], diff = score(best.r) - score(base);
+      // The best of many swaps is partly the luckiest: the verdict replays the best few on fresh games
+      const top = results.slice(0, TRIAL_RECHECK);
+      const rechecks = top.length + 1;
+      const recheck = (k) => {
+        status.textContent = `Rechecking the ${top.length === 1 ? 'swap' : `${top.length} best swaps`} and the deck as it is on ${TRIAL_RECHECK_GAMES} new games each · ${k} of ${rechecks}…`;
+      };
+      inCard.className = 'tr-card tr-in';
+      outCard.className = 'tr-card tr-out';
+      outCard.innerHTML = `<div class="noimg tr-asis">Rechecking<br>the best ${top.length === 1 ? 'swap' : top.length}</div><div class="tr-label">&nbsp;</div>`;
+      vs.classList.add('busy');
+      badge.className = 'tr-badge'; badge.textContent = '';
+      out.querySelector('.tr-cur-label').textContent = 'This swap';
+      const fresh = (id) => go(id, TRIAL_RECHECK_GAMES, TRIAL_RECHECK_SEED);
+      recheck(1);
+      const base2 = await fresh(null);
+      for (const [k, x] of top.entries()) { if (!live()) return; recheck(k + 2); x.r2 = await fresh(x.id); }
+      if (!live()) return;
+      top.sort((a, b) => score(b.r2) - score(a.r2) || a.r2.avg_turns - b.r2.avg_turns);
+      const best = top[0], diff = score(best.r2) - score(base2), N = TRIAL_RECHECK_GAMES;
+      // About two standard deviations of the gap between two runs of N even games: closer than that can be luck
+      const band = Math.round(1.4 * Math.sqrt(N));
+      const call = diff > band ? 'good' : diff < -band ? 'bad' : 'even';
       // The stage ends on the best swap
       vs.classList.remove('busy');
-      outCard.className = `tr-card tr-out ${diff > 0 ? 'lose' : diff < 0 ? 'win' : 'tie'}`;
+      outCard.className = `tr-card tr-out ${call === 'good' ? 'lose' : call === 'bad' ? 'win' : 'tie'}`;
       outCard.innerHTML = `${img(best)}<div class="tr-label">Best swap: out <b>${esc(best.name)}</b></div>`;
-      inCard.className = `tr-card tr-in ${diff > 0 ? 'win' : diff < 0 ? 'lose' : ''}`;
-      badge.className = `tr-badge ${diff > 0 ? 'good' : diff < 0 ? 'bad' : 'even'}`;
+      inCard.className = `tr-card tr-in ${call === 'good' ? 'win' : call === 'bad' ? 'lose' : 'tie'}`;
+      badge.className = `tr-badge ${call}`;
       badge.textContent = `${signed(diff)} win${Math.abs(diff) === 1 ? '' : 's'}`;
+      badge.title = `Out of ${N} new games each`;
       out.querySelector('.tr-cur-label').textContent = `Best: in ${card.name}, out ${best.name}`;
-      chart(past, { values: best.r.by_turn, cls: 'best' });
+      chart(past, { values: best.r2.by_turn, cls: 'best' });
       status.textContent = `${swaps.length} swaps · ${better} better · ${worse} worse than the deck as it is (${record(base)})`;
-      const verdict = diff > 0
-        ? `<p class="trial-verdict good">✔ Good addition: in place of one ${esc(best.name)}, ${esc(card.name)} ${record(best.r)}; the deck as it is ${record(base)}.</p>`
-        : diff === 0
-          ? `<p class="trial-verdict even">No better: the best swap, in place of one ${esc(best.name)}, ${record(best.r)}, the same as the deck as it is.</p>`
-          : `<p class="trial-verdict bad">✖ Bad addition: every swap did worse than the deck as it is (${record(base)}). The best, in place of one ${esc(best.name)}, ${record(best.r)}.</p>`;
-      // About two standard deviations of the gap between two runs of n even games: closer than that can be luck
-      const luck = Math.abs(diff) <= Math.round(1.4 * Math.sqrt(n))
-        ? `<p class="muted">With ${n} games a swap, a gap of ${Math.round(1.4 * Math.sqrt(n))} wins or fewer can be luck; more games per swap gives a surer answer.</p>` : '';
-      const row = (x) => `<li><span>Out ${esc(x.name)}</span><span>${x.r.wins[0]}/${x.r.n}${x.r.draws ? ` +${x.r.draws} drawn` : ''}</span>
+      const verdict = call === 'good'
+        ? `<p class="trial-verdict good">✔ Good addition: in place of one ${esc(best.name)}, ${esc(card.name)} ${record(best.r2)} new games; the deck as it is ${record(base2)}.</p>`
+        : call === 'bad'
+          ? `<p class="trial-verdict bad">✖ Bad addition: even the best swap, in place of one ${esc(best.name)}, ${record(best.r2)} new games; the deck as it is ${record(base2)}.</p>`
+          : `<p class="trial-verdict even">Inconclusive: the best swap, in place of one ${esc(best.name)}, ${record(best.r2)} new games and the deck as it is ${record(base2)}: a gap of ${band} or fewer in ${N} games can be luck.</p>`;
+      const rechecked = top.length > 1
+        ? `<p class="muted">Rechecked on ${N} new games each: ${top.map((x) => `out ${esc(x.name)} ${x.r2.wins[0]}`).join(' · ')} · as it is ${base2.wins[0]}.</p>` : '';
+      // The pass as a whole: what a swap of this card does to the deck on average, whichever card it replaces
+      const mean = results.reduce((t, x) => t + score(x.r), 0) / results.length;
+      const avg = `<p class="muted">Averaged over all ${results.length} swaps, the deck won ${mean.toFixed(1)} of ${n} (${signed(Math.round((mean - score(base)) * 10) / 10)} against the deck as it is).</p>`;
+      // A card that never gets played can only take a slot: its "wins" are the rest of the deck's
+      const playedAll = results.reduce((t, x) => t + (x.r.played_in || 0), 0), gamesAll = results.length * n;
+      const played = best.r2.played_in || 0;
+      const warn = !playedAll
+        ? `<p class="trial-warn">⚠ ${esc(card.name)} was never played in any of the ${gamesAll} games: it never came into play or was used, so any gain is the rest of the deck's luck.</p>`
+        : played < N / 10
+          ? `<p class="trial-warn">⚠ ${esc(card.name)} was played in only ${played} of the ${N} new games of the best swap.</p>` : '';
+      const row = (x) => `<li><span>Out ${esc(x.name)}</span><span>${x.r.wins[0]}/${x.r.n}${x.r.draws ? ` +${x.r.draws} drawn` : ''}</span><span class="muted">played ${x.r.played_in || 0}</span>
         <span class="${score(x.r) > score(base) ? 'trial-up' : score(x.r) < score(base) ? 'trial-down' : 'muted'}">${signed(score(x.r) - score(base))}</span></li>`;
       // With several opponents: how the best swap did against each, next to the deck as it is
       const each = base.opponents && base.opponents.length > 1
-        ? `<p class="muted tr-each">Against each: ${base.opponents.map((o, k) => `${esc(o.name)} ${best.r.per_opponent[k][0]}/${best.r.per_opponent[k][1]} <span class="${best.r.per_opponent[k][0] > base.per_opponent[k][0] ? 'trial-up' : best.r.per_opponent[k][0] < base.per_opponent[k][0] ? 'trial-down' : ''}">(as it is ${base.per_opponent[k][0]})</span>`).join(' · ')}</p>` : '';
-      out.querySelector('.tr-result').innerHTML = `${verdict}${each}${luck}
+        ? `<p class="muted tr-each">Against each: ${base.opponents.map((o, k) => `${esc(o.name)} ${best.r2.per_opponent[k][0]}/${best.r2.per_opponent[k][1]} <span class="${best.r2.per_opponent[k][0] > base2.per_opponent[k][0] ? 'trial-up' : best.r2.per_opponent[k][0] < base2.per_opponent[k][0] ? 'trial-down' : ''}">(as it is ${base2.per_opponent[k][0]})</span>`).join(' · ')}</p>` : '';
+      out.querySelector('.tr-result').innerHTML = `${warn}${verdict}${each}${rechecked}${avg}
         <details class="trial-all"><summary>Every swap, best first</summary><ol class="trial-list">${results.map(row).join('')}</ol></details>
         <div class="dialog-actions"><button type="button" id="trAgain">Change and run again</button></div>`;
       out.querySelector('#trAgain').onclick = () => { run++; out.innerHTML = ''; $('.trial-setup').hidden = false; };
