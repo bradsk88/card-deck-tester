@@ -34,8 +34,10 @@ button.small { padding: 2px 8px; }
 .deck-row-checks { width: 110px; display: flex; gap: 10px; font-size: 13px; white-space: nowrap; }
 .check-count.error { color: var(--error); }
 .check-count.warning { color: var(--warning); }
-.deck-row-more { border: none; background: none; color: var(--muted); font-size: 18px; padding: 2px 8px; cursor: pointer; }
-.deck-row-more:hover { color: var(--text); }
+/* ⋯ fills the row's full height (out to its edges); squareRowMenus() makes it square */
+.deck-row-more { align-self: stretch; margin: -10px -14px -10px 0; min-width: 40px; flex: none; border: none; border-left: 1px solid transparent;
+  background: none; color: var(--muted); font-size: 18px; padding: 0; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.deck-row-more:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); border-left-color: var(--line); }
 .row-menu { position: absolute; right: 12px; top: calc(100% - 8px); z-index: 5; display: flex; flex-direction: column; min-width: 120px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); padding: 4px; }
 .row-menu button { border: none; background: none; text-align: left; padding: 6px 10px; cursor: pointer; color: var(--text); }

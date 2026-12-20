@@ -301,6 +301,15 @@ function analysisCell(a) {
   </div>`;
 }
 
+// The ⋯ button fills its row's height; CSS aspect-ratio doesn't size a stretched flex item, so match the width here
+// (capped, so a row wrapped tall on a narrow screen doesn't give up its width to the button)
+function squareRowMenus() {
+  const buttons = [...document.querySelectorAll('.deck-row-more')];
+  buttons.forEach((b) => { b.style.width = ''; });
+  buttons.map((b) => [b, Math.min(b.offsetHeight, 64)]).forEach(([b, w]) => { b.style.width = `${w}px`; });
+}
+window.addEventListener('resize', squareRowMenus);
+
 async function renderDecks() {
   const decks = await api('/api/decks');
   view.innerHTML = `
@@ -321,6 +330,7 @@ async function renderDecks() {
     location.hash = `#/deck/${id}`;
   };
   view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => { if (!e.target.closest('.deck-row-more, .row-menu') && !document.querySelector('.row-menu')) location.hash = `#/deck/${p.dataset.id}`; }; });
+  squareRowMenus();
   // Each row's error and warning counts from its checks, filled in as they come back
   view.querySelectorAll('.deck-list .deck-row').forEach(async (row) => {
     try {
@@ -350,7 +360,7 @@ async function renderDecks() {
         menu.remove();
         if (what === 'sync') return openSyncDialog(id, renderDecks);
         if (what === 'status') {
-          try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: JSON.stringify({ status: draft ? 'active' : 'draft' }) }); }
+          try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: { status: draft ? 'active' : 'draft' } }); }
           catch (err) { toast(err.message); }
           return renderDecks();
         }
@@ -545,7 +555,7 @@ async function renderDeck(id) {
   view.querySelector('#ownedOnly').onchange = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
   view.querySelector('#deckStatus').onchange = async (e) => {
-    try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: JSON.stringify({ status: e.target.value }) }); deck.status = e.target.value === 'draft' ? 'draft' : null; }
+    try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: { status: e.target.value } }); deck.status = e.target.value === 'draft' ? 'draft' : null; }
     catch (err) { toast(err.message); e.target.value = deck.status === 'draft' ? 'draft' : 'active'; }
   };
   view.querySelector('#rename').onclick = async () => {
