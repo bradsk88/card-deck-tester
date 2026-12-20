@@ -3,7 +3,8 @@
 // Each card copy is one absolutely placed piece on the board: the zones draw empty slots, each
 // render puts the pieces on their slots, and a CSS transition slides them there.
 
-const BT_SIZE = { slot: 76, row: 62, hand: 54, pile: 54, spread: 34 };   // card width by zone kind
+// Card width by zone kind: the seat you watch from is full size, the other side a compact strip
+const BT_SIZE = { full: { slot: 96, row: 74, hand: 62, pile: 60, spread: 38 }, compact: { slot: 46, row: 40, hand: 30, pile: 32, spread: 22 } };
 const BT_SPEEDS = [0.5, 1, 2, 4];
 const btHeight = (w) => Math.round(w * 88 / 63);
 
@@ -81,6 +82,7 @@ async function renderBattle() {
             <button class="small" id="btNext" title="Step">▶|</button>
             <select id="btSpeed" title="Speed">${BT_SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>${x}×</option>`).join('')}</select>
           </div>
+          <select id="btSeat" title="Whose side is shown full size, hand face up"></select>
           <input type="range" id="btScrub" min="0" max="0" value="0">
           <p class="muted bt-status" id="btStatus">&nbsp;</p>
           <ol class="bt-log" id="btLog"></ol>
@@ -93,6 +95,8 @@ async function renderBattle() {
   const gameKey = () => decks.find((d) => d.id === chosen()[0])?.game;
 
   let b = null, states = [], at = 0, timer = null, speed = 1, els = {}, zoneEls = {}, mid = null;
+  let seat = Number(localStorage.getItem('battleSeat') || 0);   // the side watched from: full size, at the bottom, hand face up
+  const sizeOf = (p, kind) => BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40;
   const dur = () => Math.round(450 / speed);
 
   // --- Drawing ---
@@ -106,10 +110,10 @@ async function renderBattle() {
             <div class="bt-slots"></div>
           </div>`).join('')}</div>`;
       }).join('');
-      return `<div class="bt-player ${p ? 'top' : 'bottom'}" data-p="${p}">
+      return `<div class="bt-player ${p === seat ? 'bottom' : 'top compact'}" data-p="${p}">
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
-    board.innerHTML = `${side(1)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-coin"></span></div>${side(0)}
+    board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-coin"></span></div>${side(seat)}
       <div class="bt-banner" hidden></div>`;
     zoneEls = {};
     board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
@@ -134,8 +138,12 @@ async function renderBattle() {
     const kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
     // Empty slots, one per top-level card (a "slot" zone always keeps one)
     for (const [key, zel] of Object.entries(zoneEls)) {
-      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = BT_SIZE[z.kind] || 54, h = btHeight(w);
+      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = sizeOf(p, z.kind), h = btHeight(w);
       const slots = zel.querySelector('.bt-slots');
+      // a card's height, plus room below for what is tucked under cards in a slot or row
+      const tuck = ['slot', 'row'].includes(z.kind) ? Math.round(h * 0.3) : 0;
+      Object.assign(slots.style, { minHeight: `${h + tuck}px`, paddingBottom: `${tuck}px` });
+      if (z.kind === 'spread') slots.style.gridTemplateColumns = `repeat(2, ${w}px)`;
       const n = ['pile'].includes(z.kind) ? 1 : z.kind === 'slot' ? 1 : list.length;
       if (slots.children.length !== n) slots.innerHTML = Array(n).fill(`<div class="bt-slot" style="width:${w}px;height:${h}px"></div>`).join('');
       if (z.kind === 'hand' && n > 1) {     // a big hand overlaps to fit
@@ -157,12 +165,13 @@ async function renderBattle() {
       att.forEach((u, i) => putTree(u, x + 2 + Math.round(i * gap), y + h - Math.round(btHeight(aw) * 0.55), aw, z - 1 - i, hidden));
     };
     for (const [key, zel] of Object.entries(zoneEls)) {
-      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = BT_SIZE[z.kind] || 54;
+      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = sizeOf(p, z.kind);
+      const hidden = z.hidden || (z.kind === 'hand' && Number(p) !== seat);   // the other seat's hand stays face down
       const slots = [...zel.querySelectorAll('.bt-slot')];
       list.forEach((uid, i) => {
         const pos = at_(slots[Math.min(i, slots.length - 1)]);
         const pile = z.kind === 'pile';
-        putTree(uid, pos.x - (pile ? Math.min(i, 6) * 0.5 : 0), pos.y - (pile ? Math.min(i, 6) * 0.5 : 0), w, 100 + i * 10, z.hidden);
+        putTree(uid, pos.x - (pile ? Math.min(i, 6) * 0.5 : 0), pos.y - (pile ? Math.min(i, 6) * 0.5 : 0), w, 100 + i * 10, hidden);
       });
     }
     for (const [uid, el] of Object.entries(els)) {
@@ -182,6 +191,7 @@ async function renderBattle() {
     board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';
     const banner = board.querySelector('.bt-banner');
     banner.hidden = s.winner === undefined;
+    banner.style.top = `${mid.offsetTop + mid.offsetHeight / 2}px`;   // on the middle line, clear of both sides' cards
     if (!banner.hidden) banner.textContent = s.winner === null ? 'Draw' : `${b.names[s.winner]} wins`;
   }
 
@@ -250,6 +260,7 @@ async function renderBattle() {
     states = btStates(b);
     scrub.max = states.length - 1;
     logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
+    $('btSeat').innerHTML = b.names.map((n, p) => `<option value="${p}"${p === seat ? ' selected' : ''}>Watch from ${esc(n)}</option>`).join('');
     buildBoard();
     goTo(0);
     if (autoplay) play();
@@ -260,6 +271,12 @@ async function renderBattle() {
   $('btNext').addEventListener('click', () => { pause(); goTo(at + 1, true); });
   $('btBack').addEventListener('click', () => { pause(); goTo(at - 1); });
   $('btStart').addEventListener('click', () => { pause(); goTo(0); });
+  $('btSeat').addEventListener('change', (e) => {
+    seat = Number(e.target.value);
+    localStorage.setItem('battleSeat', seat);
+    buildBoard();
+    draw(states[at], false);
+  });
   $('btSpeed').addEventListener('change', (e) => { speed = Number(e.target.value); });
   scrub.addEventListener('input', () => { pause(); goTo(Number(scrub.value)); });
   logEl.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) { pause(); goTo(Number(li.dataset.i) + 1); } });

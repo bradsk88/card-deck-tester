@@ -258,17 +258,17 @@ button.link:hover { text-decoration: underline; }
 .bt-player.current .bt-name { color: var(--accent); }
 .bt-player.top { display: flex; flex-direction: column-reverse; }
 .bt-grid { display: grid; grid-template-columns: 130px minmax(0, 1fr) 130px; gap: 8px; }   /* minmax: a big hand overlaps instead of widening the board */
-.bt-area { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.bt-area { display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.bt-player.compact .bt-area { gap: 4px; }
+.bt-player.compact .bt-zlabel { font-size: 10px; }
 .bt-player.top .bt-area { flex-direction: column-reverse; }
 .bt-zone { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
 .bt-zlabel { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.bt-slots { display: flex; justify-content: center; gap: 6px; min-height: 76px; width: 100%; }
+.bt-slots { display: flex; justify-content: center; gap: 6px; width: 100%; }   /* min-height and room for tucked cards set per side in battle.js */
 .bt-slot { flex: none; border-radius: 5px; }
 .bt-zone.bt-k-slot .bt-slot, .bt-zone.bt-k-pile .bt-slot { outline: 1px dashed rgba(255, 255, 255, 0.15); }
-.bt-zone.bt-k-slot .bt-slots, .bt-zone.bt-k-row .bt-slots { min-height: 128px; padding-bottom: 22px; }   /* room for tucked attachments */
-.bt-zone.bt-k-row .bt-slots { min-height: 108px; }
 .bt-zone.bt-k-hand .bt-slots { gap: 0; }
-.bt-zone.bt-k-spread .bt-slots { display: grid; grid-template-columns: repeat(2, 34px); gap: 4px; justify-content: center; min-height: 0; }
+.bt-zone.bt-k-spread .bt-slots { display: grid; gap: 4px; justify-content: center; }
 .bt-mid { height: 34px; display: flex; align-items: center; justify-content: center; gap: 24px; color: var(--muted); border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); margin: 4px 0; }
 .bt-coin { color: var(--accent); font-weight: 700; }
 .bt-card { position: absolute; border-radius: 5px; cursor: pointer;
@@ -283,10 +283,11 @@ button.link:hover { text-decoration: underline; }
 .bt-card.down .bt-face { display: none; }
 .bt-marks { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); background: var(--error); color: #fff; font-weight: 700; font-size: 12px;
   border-radius: 10px; padding: 0 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
-.bt-banner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9999; background: rgba(0, 0, 0, 0.8); color: var(--accent);
-  font-size: 28px; font-weight: 700; padding: 16px 32px; border-radius: 10px; border: 2px solid var(--accent); pointer-events: none; }
+.bt-banner { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 9999; background: rgba(0, 0, 0, 0.85); color: var(--accent);
+  font-size: 20px; font-weight: 700; padding: 6px 24px; white-space: nowrap; border-radius: 10px; border: 2px solid var(--accent); pointer-events: none; }
 .bt-side-panel { width: 300px; flex: none; display: flex; flex-direction: column; gap: 6px; }
-.bt-side-panel input[type=range] { width: 100%; padding: 0; }
+.bt-side-panel input[type=range], .bt-side-panel #btSeat { width: 100%; }
+.bt-side-panel input[type=range] { padding: 0; }
 .bt-status { margin: 0; font-size: 12px; }
 .bt-log { height: 560px; overflow-y: auto; margin: 0; padding: 6px 6px 6px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .bt-log li { cursor: pointer; padding: 1px 2px; border-radius: 3px; }
