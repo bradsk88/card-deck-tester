@@ -14,7 +14,7 @@ def creature(id, name, *costs, grows_from=None):
     rules = CardRules(costs=[Cost(f"Attack {i}", set(c)) for i, c in enumerate(costs)])
     if grows_from:
         rules.requirements.append(Requirement("grows from", [Route([Condition(Selector.of(name=grows_from),
-                                                                             grows_from)])]))
+                                                                             grows_from)])], ratio=True))
     return Card(id, name, "creature", tags={"creature"}), rules
 
 
@@ -55,8 +55,8 @@ class Garden(game.Game):
 OWNED = {"c5": 2, "c1": 3, "c2": 2, "c3": 3, "c4": 2, "p1": 3, "k1": 2, "k2": 4}
 
 
-def build(monkeypatch, others=None, include_in_use=True, seen=()):
-    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(OWNED))
+def build(monkeypatch, others=None, include_in_use=True, seen=(), owned=OWNED):
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(owned))
     g = Garden()
     return asyncio.run(build_deck(g, CARDS["c2"][0], others or {}, include_in_use, True, .25, seen))
 
@@ -86,6 +86,11 @@ def test_build_without_cards_in_use_takes_only_free_copies(monkeypatch):
     have = counts(build(monkeypatch, others, include_in_use=False))
     assert have["Sproutling"] == 1 and "Grow Potion" not in have
     assert counts(build(monkeypatch, others))["Sproutling"] == 3   # default: copies in other decks count
+
+
+def test_build_never_puts_more_of_a_card_than_what_it_grows_from(monkeypatch):
+    have = counts(build(monkeypatch, owned={**OWNED, "c1": 1, "c2": 3}))
+    assert have["Sproutling"] == 1 and have["Thornback"] == 1   # was 3 Thornback over 1 Sproutling
 
 
 def test_copy_cap_and_resource_share():
