@@ -112,6 +112,19 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .hand-debug-toggle .link:hover { opacity: 1; text-decoration: underline; }
 .hand-set-aside .deck-card-grid { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
 .hand-set-aside .deck-card-thumb img, .hand-set-aside .deck-card-thumb .noimg { height: 110px; }
+/* The last set-aside group (Prize cards) keeps card-width columns; the chart takes the rest of the row */
+.hand-aside-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.hand-aside-row > .hand-set-aside { flex: 0 0 auto; }
+.hand-aside-row > .hand-set-aside .deck-card-grid { grid-template-columns: repeat(var(--n), 90px); }
+.hand-chart { flex: 1 1 260px; min-width: 260px; font-size: 12px; }
+.hand-chart-wide { max-width: 640px; margin-top: 8px; }
+.line-chart { display: block; width: 100%; height: auto; }
+.line-chart .grid { stroke: var(--line); stroke-width: 1; }
+.line-chart .axis { fill: var(--muted); font-size: 10px; }
+.line-chart .line { fill: none; stroke: #3987e5; stroke-width: 2; stroke-linejoin: round; }
+.line-chart .dot { fill: #3987e5; }
+.line-chart .value { fill: var(--text); font-size: 10px; }
+.hand-dialog input[type=number] { width: 64px; }
 .history-dialog { width: min(720px, 92vw); max-width: none; }
 .history-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .history { list-style: none; padding: 0; margin: 0 0 12px; max-height: 60vh; overflow: auto; }

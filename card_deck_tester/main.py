@@ -339,10 +339,7 @@ async def validate(deck_id: int):
 async def draw_hand(deck_id: int):
     """A random opening hand, redrawn per the game's rule, plus any set-aside cards and turn draws (with the
     game's notes on each)."""
-    d, entries = deck_row(deck_id)
-    g = game_or_404(d["game"])
-    cards = await g.get_cards([cid for cid, _ in entries])
-    rows = [(cards[cid], q) for cid, q in entries if cid in cards]
+    g, rows = await deck_rows(deck_id)
     o = g.opening_hand
     r = draw_opening_hand(rows, o)
     brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
@@ -351,7 +348,33 @@ async def draw_hand(deck_id: int):
     return {"hand": [brief(c) for c in r["hand"]], "redraws": r["redraws"], "needs_label": o.needs_label,
             "set_aside": [{"label": label, "cards": [brief(c) for c in cs]} for label, cs in r["set_aside"]],
             "draws": [{**brief(c), "line": lines[i] if i < len(lines) else ""} for i, c in enumerate(r["draws"])],
-            "draws_note": turns.note if turns else "", "deck_size": sum(q for _, q in rows), "note": r["note"]}
+            "draws_note": turns.note if turns else "", "deck_size": sum(q for _, q in rows), "note": r["note"],
+            "damage": turns.damage if turns else None, "measure": turns.measure if turns else ""}
+
+
+async def deck_rows(deck_id):
+    d, entries = deck_row(deck_id)
+    g = game_or_404(d["game"])
+    cards = await g.get_cards([cid for cid, _ in entries])
+    return g, [(cards[cid], q) for cid, q in entries if cid in cards]
+
+
+@app.get("/api/decks/{deck_id}/analyze")
+async def analyze(deck_id: int, n: int = 100):
+    """Draw `n` test hands (1-1000) and average what each turn achieves (the game's per-draw numbers)."""
+    n = max(1, min(n, 1000))
+    g, rows = await deck_rows(deck_id)
+    totals, measure, note = [], "", ""
+    for _ in range(n):
+        r = draw_opening_hand(rows, g.opening_hand)
+        turns = await g.simulate_turns(r["hand"], r["set_aside"], r["draws"]) if r["draws"] else None
+        if not turns or turns.damage is None:
+            return {"n": 0, "average": [], "measure": "", "note": "This game doesn't simulate turns, so there is nothing to average."}
+        measure, note = turns.measure, turns.note
+        totals += [0] * (len(turns.damage) - len(totals))
+        for i, v in enumerate(turns.damage):
+            totals[i] += v
+    return {"n": n, "average": [round(t / n, 1) for t in totals], "measure": measure, "note": note}
 
 
 @app.get("/api/decks/{deck_id}/export", response_class=PlainTextResponse)

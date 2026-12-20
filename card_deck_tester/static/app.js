@@ -154,6 +154,27 @@ async function showCard(game, id, opts = {}) {
   dlg.showModal();
 }
 
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
+// An SVG line chart of one number per turn (Turn 1..n), from 0 up to a round maximum, each point labelled.
+function lineChart(values, W = 360) {
+  const H = 170, L = 34, R = 10, T = 16, B = 24;
+  const peak = Math.max(...values, 0);
+  const step = [10, 20, 50, 100, 200, 500].find((s) => peak <= s * 4) || 1000;
+  const top = Math.max(step, Math.ceil(peak / step) * step);
+  const x = (i) => L + (values.length > 1 ? i * (W - L - R) / (values.length - 1) : (W - L - R) / 2);
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+  const fmt = (v) => (Number.isInteger(v) ? v : v.toFixed(1));
+  return `<svg class="line-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${values.map((v, i) => `Turn ${i + 1}: ${fmt(v)}`).join(', ')}">
+    ${ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+    ${values.map((_, i) => `<text class="axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">T${i + 1}</text>`).join('')}
+    <polyline class="line" points="${values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
+    ${values.map((v, i) => `<circle class="dot" cx="${x(i)}" cy="${y(v)}" r="3"><title>Turn ${i + 1}: ${fmt(v)}</title></circle>
+      <text class="value" x="${x(i)}" y="${y(v) - 7}" text-anchor="middle">${fmt(v)}</text>`).join('')}
+  </svg>`;
+}
+
 // A random opening hand for a deck, in a dialog; Draw again reshuffles in place. The faint "debug" link
 // shows the drawn hand and its warnings as plain text, to paste into a bug report.
 async function showHand(deckId, game, deckName) {
@@ -185,18 +206,25 @@ async function showHand(deckId, game, deckName) {
     }
     // Plain words for a mulligan: the hand was shuffled back and redrawn
     const redrew = h.redraws ? `Redrew ${h.redraws === 1 ? 'once' : `${h.redraws} times`}: ${h.redraws === 1 ? 'the first hand' : 'earlier hands'} had no ${h.needs_label}.` : '';
+    // The game's number per turn (damage), charted in the room beside the last set-aside group (Prize cards)
+    const chart = h.damage && h.damage.length ? `<div class="hand-chart"><div class="muted">${esc(cap(h.measure || 'score'))} per turn</div>${lineChart(h.damage)}</div>` : '';
     report = debugText(h, `${h.hand.length} cards from a ${h.deck_size}-card deck`, redrew);
     showDebug(false);
     body.innerHTML = `<p class="muted">${h.hand.length} cards from a ${h.deck_size}-card deck${redrew ? ` · <span class="hand-redrew">${esc(redrew)}</span>` : ''}</p>
       ${h.note ? `<p class="import-note">${esc(h.note)}</p>` : ''}
       ${thumbs(h.hand)}
-      ${h.set_aside.map((s) => `<h3>${esc(s.label)} (${s.cards.length})</h3><div class="hand-set-aside">${thumbs(s.cards)}</div>`).join('')}
+      ${h.set_aside.map((s, i) => `<h3>${esc(s.label)} (${s.cards.length})</h3>${i === h.set_aside.length - 1 && chart
+        ? `<div class="hand-aside-row"><div class="hand-set-aside" style="--n:${s.cards.length}">${thumbs(s.cards)}</div>${chart}</div>`
+        : `<div class="hand-set-aside">${thumbs(s.cards)}</div>`}`).join('')}
+      ${chart && !h.set_aside.length ? chart : ''}
       ${h.draws.length ? `<h3>Next ${h.draws.length} draws, one per turn</h3>
         <div class="hand-draws">${h.draws.map((c, i) => `<div class="hand-draw"><div class="muted">Turn ${i + 1}</div>${thumbs([c])}
           ${c.line ? `<div class="hand-draw-line">${esc(c.line)}</div>` : ''}</div>`).join('')}</div>
         ${h.draws_note ? `<p class="muted hand-draws-note">${esc(h.draws_note)}</p>` : ''}` : ''}`;
   }
   dlg.innerHTML = `<div class="row"><h2 style="margin:0">Opening hand</h2><span class="spacer"></span>
+      <label class="muted">Hands <input id="handsN" type="number" value="100" min="1" max="1000"></label>
+      <button id="analyze" title="Draw this many hands and chart the average per turn">Analyze</button>
       <button class="primary" id="again">Draw again</button><form method="dialog"><button>Close</button></form></div>
     <div class="hand-body"><p class="muted">Shuffling…</p></div>
     <div class="hand-debug" hidden><textarea readonly rows="12"></textarea>
@@ -220,6 +248,21 @@ async function showHand(deckId, game, deckName) {
   };
   dlg.addEventListener('close', () => dlg.remove());
   dlg.querySelector('#again').onclick = draw;
+  // Many hands, no listing: only the average per turn
+  dlg.querySelector('#analyze').onclick = async () => {
+    const body = dlg.querySelector('.hand-body'), n = dlg.querySelector('#handsN').value || 100;
+    body.innerHTML = `<p class="muted">Drawing ${esc(String(n))} hands…</p>`;
+    let a;
+    try { a = await api(`/api/decks/${deckId}/analyze?n=${encodeURIComponent(n)}`); } catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+    if (!a.n) { body.innerHTML = `<p class="muted">${esc(a.note)}</p>`; return; }
+    report = [`Analyze debug · ${new Date().toISOString()}`, `Deck: ${deckName || ''} (id ${deckId}, game ${game})`,
+      `Average ${a.measure} per turn over ${a.n} hands:`, ...a.average.map((v, i) => `  Turn ${i + 1}: ${v}`),
+      ...(a.note ? [`Assumes: ${a.note}`] : [])].join('\n');
+    showDebug(false);
+    body.innerHTML = `<h3>Average ${esc(a.measure)} per turn over ${a.n} hands</h3>
+      <div class="hand-chart hand-chart-wide">${lineChart(a.average, 640)}</div>
+      ${a.note ? `<p class="muted hand-draws-note">${esc(a.note)}</p>` : ''}`;
+  };
   dlg.querySelector('.hand-body').onclick = (e) => { const t = e.target.closest('[data-card]'); if (t) showCard(game, t.dataset.card); };
   dlg.showModal();
   await draw();

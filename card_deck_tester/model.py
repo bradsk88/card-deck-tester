@@ -154,6 +154,10 @@ class OpeningHand:
 
 @dataclass
 class TurnNotes:
-    """What a game makes of a test draw's turn draws: one line per draw, plus a note on what it assumed."""
+    """What a game makes of a test draw's turn draws: one line per draw, plus a note on what it assumed.
+    `damage`, if given, is a number per draw (what the turn achieves, e.g. damage dealt) that the hand
+    dialog charts and Analyze averages; `measure` names it ("damage")."""
     lines: list
     note: str = ""
+    damage: list | None = None
+    measure: str = ""
