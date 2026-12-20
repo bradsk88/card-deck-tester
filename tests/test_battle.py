@@ -130,3 +130,31 @@ def test_battle_api_plays_two_saved_decks(tmp_path, monkeypatch):
     assert same["names"] == ["Apples", "Apples (copy)"]
     many = run(main.play_battles(main.BattleRequest(decks=ids, n=5)))
     assert many["wins"] == [5, 0] and many["names"] == ["Apples", "Pears"]
+
+
+class TrialOrchard(Orchard):
+    async def get_card(self, card_id):
+        return {c.id: c for c in (SAPLING, OAK, RAIN)}.get(card_id)
+
+
+def test_trial_swaps_one_copy_of_each_deck_card(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from card_deck_tester import db, main
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    with db.connect() as c:
+        mine = c.execute("INSERT INTO decks (game, name) VALUES ('orchard', 'Apples')").lastrowid
+        opp = c.execute("INSERT INTO decks (game, name) VALUES ('orchard', 'Pears')").lastrowid
+        c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 9), (?, 'o-2', 1)", (mine, mine))
+        c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (opp,))
+    monkeypatch.setattr(main, "game_or_404", lambda key: TrialOrchard())
+    base = run(main.trial(mine, main.TrialRequest(card_id="o-3", opponent=opp, n=4)))
+    assert base["n"] == 4 and sum(base["wins"]) + base["draws"] == 4
+    assert [s["id"] for s in base["swaps"]] == ["o-1", "o-2"] and base["swaps"][0]["qty"] == 9
+    swap = run(main.trial(mine, main.TrialRequest(card_id="o-3", opponent=opp, n=4, out="o-2")))
+    assert swap["n"] == 4
+    on_trial = run(main.trial(mine, main.TrialRequest(card_id="o-1", opponent=opp, n=2)))
+    assert [s["id"] for s in on_trial["swaps"]] == ["o-2"]     # the card on trial isn't a swap for itself
+    with pytest.raises(HTTPException):
+        run(main.trial(mine, main.TrialRequest(card_id="o-3", opponent=opp, out="o-9")))

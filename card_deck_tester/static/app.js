@@ -190,7 +190,8 @@ async function showCard(game, id, opts = {}) {
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd
         ? `<span class="add-pair"><button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
            <button type="button" id="cardAddClose" title="Add a copy to the deck and close">Add and close</button></span>
-           <div class="muted card-add-status">${inDeckText(c.id)}</div>` : ''}</div>
+           <div class="muted card-add-status">${inDeckText(c.id)}</div>` : ''}${gameOf(list[at].game).battles
+        ? `<div class="card-trial"><button type="button" id="cardTrial" title="Swap it into one of your decks in place of each card in turn, and see which swap wins the most test battles">Trial in a deck</button></div>` : ''}</div>
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
     if (list.length > 1) preload(i);
   }
@@ -229,6 +230,7 @@ async function showCard(game, id, opts = {}) {
       }
       return;
     }
+    if (ev.target.closest('#cardTrial')) return showTrial(list[at].game, c).catch((err) => toast(err.message));
     const build = ev.target.closest('#buildAround');
     if (!build) return;
     build.disabled = true;
@@ -427,6 +429,82 @@ async function showHand(deckId, game, deckName) {
   };
   dlg.showModal();
   await draw();
+}
+
+// Trial a card in a deck: for each card in the deck, one copy is swapped out for this card and the deck plays N test
+// battles against an opponent; the deck as it is plays the same N first. The best swap is shown, and whether it beat
+// the deck as it is (a good addition) or not. The deck starts as the one whose page is open, the opponent as the
+// last one used on Battle.
+async function showTrial(game, card) {
+  const decks = (await api('/api/decks')).filter((d) => d.game === game && d.card_count);
+  if (!decks.length) throw new Error('Make a deck first: a trial swaps this card into one of your decks.');
+  const here = Number(location.hash.match(/^#\/deck\/(\d+)/)?.[1]);
+  const saved = JSON.parse(localStorage.getItem('battleDecks') || '[]');
+  const first = (ids, not) => ids.find((x) => x !== not && decks.some((d) => d.id === x));
+  const mine = first([here, saved[0], ...decks.map((d) => d.id)]);
+  const opp = first([Number(localStorage.getItem('trialOpponent')), saved[1], saved[0], ...decks.map((d) => d.id)], mine) ?? mine;
+  const options = (sel) => decks.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+  const n0 = Number(localStorage.getItem('trialGames')) || 10;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'trial-dialog';
+  dlg.innerHTML = `<h2>Trial ${esc(card.name)}</h2>
+    <p class="muted">Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.</p>
+    <div class="trial-form">
+      <label>Deck <select id="trDeck">${options(mine)}</select></label>
+      <label>Opponent <select id="trOpp">${options(opp)}</select></label>
+      <label>Games per swap <input type="range" id="trN" min="2" max="50" value="${n0}"> <b id="trNOut">${n0}</b>
+        <span class="muted">(more games: surer, but slower)</span></label>
+    </div>
+    <div class="dialog-actions"><button type="button" class="primary" id="trRun">Run trial</button></div>
+    <div class="trial-out"></div>
+    <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
+  document.body.appendChild(dlg);
+  const $ = (sel) => dlg.querySelector(sel);
+  let run = 0;     // the running trial; closing or rerunning stops the older one
+  dlg.addEventListener('close', () => { run++; dlg.remove(); });
+  $('.dialog-x').onclick = () => dlg.close();
+  $('#trN').oninput = () => { $('#trNOut').textContent = $('#trN').value; };
+  const score = (r) => r.wins[0] + r.draws / 2;
+  const record = (r) => `won ${r.wins[0]} of ${r.n}${r.draws ? ` (${r.draws} drawn)` : ''}`;
+  $('#trRun').onclick = async () => {
+    const mineRun = ++run, deck = Number($('#trDeck').value), opponent = Number($('#trOpp').value), n = Number($('#trN').value);
+    localStorage.setItem('trialGames', n);
+    localStorage.setItem('trialOpponent', opponent);
+    const out = $('.trial-out'), btn = $('#trRun');
+    btn.disabled = true;
+    const go = (outId) => api(`/api/decks/${deck}/trial`, { method: 'POST', body: { card_id: card.id, opponent, n, out: outId } });
+    try {
+      out.innerHTML = '<p class="muted">Playing the deck as it is…</p>';
+      const t0 = performance.now(), base = await go(null), results = [];
+      const each = performance.now() - t0;
+      for (const [i, sw] of base.swaps.entries()) {
+        if (mineRun !== run) return;
+        const left = Math.ceil((base.swaps.length - i) * each / 1000);
+        out.innerHTML = `<p class="muted">Swap ${i + 1} of ${base.swaps.length}: out ${esc(sw.name)}… about ${left} s left</p>`;
+        results.push({ ...sw, r: await go(sw.id) });
+      }
+      if (mineRun !== run) return;
+      results.sort((a, b) => score(b.r) - score(a.r) || a.r.avg_turns - b.r.avg_turns);
+      const best = results[0];
+      if (!best) { out.innerHTML = '<p class="muted">The deck has no other cards to swap out.</p>'; return; }
+      const diff = score(best.r) - score(base);
+      const verdict = diff > 0
+        ? `<p class="trial-verdict good">✔ Good addition: in place of one ${esc(best.name)}, ${esc(card.name)} ${record(best.r)}; the deck as it is ${record(base)}.</p>`
+        : diff === 0
+          ? `<p class="trial-verdict even">No better: the best swap, in place of one ${esc(best.name)}, ${record(best.r)}, the same as the deck as it is.</p>`
+          : `<p class="trial-verdict bad">✖ Bad addition: every swap did worse than the deck as it is (${record(base)}). The best, in place of one ${esc(best.name)}, ${record(best.r)}.</p>`;
+      // About two standard deviations of the gap between two runs of n even games: closer than that can be luck
+      const luck = Math.abs(diff) <= Math.round(1.4 * Math.sqrt(n))
+        ? `<p class="muted">With ${n} games a swap, a gap of ${Math.round(1.4 * Math.sqrt(n))} wins or fewer can be luck; more games per swap gives a surer answer.</p>` : '';
+      const row = (x) => `<li><span>Out ${esc(x.name)}</span><span>${x.r.wins[0]}/${x.r.n}${x.r.draws ? ` +${x.r.draws} drawn` : ''}</span>
+        <span class="${score(x.r) > score(base) ? 'trial-up' : score(x.r) < score(base) ? 'trial-down' : 'muted'}">${(d => d > 0 ? `+${d}` : d === 0 ? '±0' : `${d}`)(score(x.r) - score(base))}</span></li>`;
+      out.innerHTML = `${verdict}${luck}
+        <h3>Every swap, best first <span class="muted">(wins of ${n} against ${esc(decks.find((d) => d.id === opponent).name)}; the deck as it is: ${base.wins[0]})</span></h3>
+        <ol class="trial-list">${results.map(row).join('')}</ol>`;
+    } catch (err) { out.innerHTML = `<p class="muted">${esc(err.message)}</p>`; }
+    finally { if (mineRun === run) btn.disabled = false; }
+  };
+  dlg.showModal();
 }
 
 // --- Decks list ----------------------------------------------------------------------

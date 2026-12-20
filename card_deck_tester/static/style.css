@@ -295,3 +295,17 @@ button.link:hover { text-decoration: underline; }
 .bt-log li { cursor: pointer; padding: 1px 2px; border-radius: 3px; }
 .bt-log li.turn { margin-top: 6px; font-weight: 600; color: var(--muted); }
 .bt-log li.now { background: rgba(224, 180, 58, 0.22); color: var(--text); }
+
+/* Trial a card in a deck */
+.card-trial { margin-top: 10px; }
+.trial-dialog { width: min(640px, 92vw); }
+.trial-form { display: grid; gap: 10px; margin-top: 8px; }
+.trial-form input[type=range] { vertical-align: middle; width: 200px; }
+.trial-verdict { font-weight: 600; margin: 16px 0 4px; }
+.trial-verdict.good { color: var(--ok, #5fb760); }
+.trial-verdict.bad { color: var(--error, #e5534b); }
+.trial-list { max-height: 320px; overflow-y: auto; padding-left: 24px; margin: 6px 0 0; }
+.trial-list li span:first-child { display: inline-block; min-width: 60%; }
+.trial-list li span + span { display: inline-block; min-width: 70px; text-align: right; }
+.trial-up { color: var(--ok, #5fb760); }
+.trial-down { color: var(--error, #e5534b); }

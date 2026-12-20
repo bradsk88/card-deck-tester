@@ -510,6 +510,41 @@ async def play_battles(req: BattleRequest):
     return {"names": names, **await battle.play_many(g, decks, names, max(1, min(req.n, 500)), req.seed or 0)}
 
 
+class TrialRequest(BaseModel):
+    card_id: str               # the card on trial
+    opponent: int              # the deck it battles
+    n: int = 10                # games per swap (1-200)
+    out: str | None = None     # the deck card one copy of which it replaces; None = the deck as it is
+
+
+@app.post("/api/decks/{deck_id}/trial")
+async def trial(deck_id: int, req: TrialRequest):
+    """Trial a card in a deck: `n` test battles against `opponent` with one copy of `out` swapped for the card (or,
+    with no `out`, the deck as it is, to compare with). Every swap plays the same seeds, 0..n-1. -> wins, draws and
+    average game length, plus `swaps`: the deck's other cards, each a swap to try."""
+    g, rows = await deck_rows(deck_id)
+    g2, opp_rows = await deck_rows(req.opponent)
+    if g.key != g2.key:
+        raise HTTPException(400, "both decks must be for the same game")
+    if not g.battle_zones:
+        raise HTTPException(400, f"{g.label} has no test battles yet")
+    card = (await g.get_cards([req.card_id])).get(req.card_id)
+    if not card:
+        raise HTTPException(404, "card not found")
+    deck = [c for c, q in rows for _ in range(q)]
+    if req.out is not None:
+        k = next((i for i, c in enumerate(deck) if c.id == req.out), None)
+        if k is None:
+            raise HTTPException(400, "that card isn't in the deck")
+        deck[k] = card
+    opp = [c for c, q in opp_rows for _ in range(q)]
+    d, o = deck_row(deck_id)[0], deck_row(req.opponent)[0]
+    names = [d["name"], o["name"] if req.opponent != deck_id else f"{o['name']} (copy)"]
+    out = await battle.play_many(g, [deck, opp], names, max(1, min(req.n, 200)))
+    out["swaps"] = [{"id": c.id, "name": c.name, "qty": q} for c, q in rows if c.id != card.id]
+    return out
+
+
 @app.get("/api/decks/{deck_id}/analysis")
 def get_analysis(deck_id: int):
     """The deck's latest saved Analyze run (null if none), with `changed`: the deck's cards differ from then."""
