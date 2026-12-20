@@ -212,7 +212,7 @@ dialog .card-img img.loaded { opacity: 1; }
 .card-issue .issue-uses a { color: inherit; font-weight: 700; text-decoration: underline; }
 .card .gap { position: absolute; top: 4px; left: 4px; background: var(--warning); color: #111; border-radius: 10px; padding: 0 6px; font-weight: 700; cursor: help; }
 /* Suggestions from the collection: one row of cards under the search box (expandable), reason on hover */
-.suggestions:empty { display: none; }
+.suggestions:empty, .deck-page:not(.editing) .suggestions { display: none; }   /* only while editing, under the search box */
 .suggest-head { display: flex; align-items: baseline; gap: 12px; margin-top: 12px; }
 .suggest-head h3 { margin: 0; }
 button.link { background: none; border: none; color: var(--accent); padding: 0; cursor: pointer; font: inherit; }

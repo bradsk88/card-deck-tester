@@ -520,6 +520,7 @@ async function renderDeck(id, openCard) {
     editing = on;
     view.querySelector('.deck-page').classList.toggle('editing', on);
     view.querySelector('#addPanel').hidden = !on;
+    fitSuggestions();   // its row is measured once it shows
     view.querySelector('#edit').textContent = on ? 'Done' : 'Edit deck';
     if (on) view.querySelector('#q').focus();
   }
@@ -598,7 +599,7 @@ async function renderDeck(id, openCard) {
   // Suggestions as cards: hover for the reason, click for the card with the reason as a bar
   function renderSuggestions(list) {
     const box = view.querySelector('#suggestions');
-    box.innerHTML = list.length ? `<div class="suggest-head"><h3>From your collection (${list.length})</h3>
+    box.innerHTML = list.length ? `<div class="suggest-head"><h3>Recommendations (${list.length})</h3>
         <button type="button" class="link" id="suggestToggle" hidden></button></div>
       <div class="deck-card-grid suggest-grid">${list.map((x) => `
         <div class="deck-card-thumb" data-suggest="${esc(x.card_id)}" data-tip="${esc(x.card_id)}">
