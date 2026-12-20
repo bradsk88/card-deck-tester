@@ -276,6 +276,19 @@ async function showHand(deckId, game, deckName, onAnalyzed) {
 
 // --- Decks list ----------------------------------------------------------------------
 
+// A deck's saved analysis in its list row: a small line of the average per turn and its last turn's value.
+function analysisCell(a) {
+  const W = 140, H = 32, top = Math.max(...a.average, 1);
+  const x = (i) => 3 + (a.average.length > 1 ? i * (W - 6) / (a.average.length - 1) : (W - 6) / 2);
+  const y = (v) => 3 + (H - 6) * (1 - v / top);
+  const last = a.average[a.average.length - 1] ?? 0;
+  return `<div class="deck-row-analysis" title="Average ${esc(a.measure)} per turn over ${a.n} hands: ${a.average.map((v, i) => `T${i + 1} ${v}`).join(', ')}">
+    <svg class="line-chart spark" viewBox="0 0 ${W} ${H}"><polyline class="line" points="${a.average.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
+      <circle class="dot" cx="${x(a.average.length - 1)}" cy="${y(last)}" r="2.5"/></svg>
+    <div class="muted"><b class="spark-value">${last}</b> ${esc(a.measure)} by T${a.average.length}<br>avg of ${a.n} hands${a.changed ? ' · <span class="hand-redrew">deck changed</span>' : ''}</div>
+  </div>`;
+}
+
 async function renderDecks() {
   const decks = await api('/api/decks');
   view.innerHTML = `
@@ -285,8 +298,8 @@ async function renderDecks() {
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="panel" data-id="${d.id}"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} cards`, ...(d.source === 'cardhub' ? ['from card-hub'] : [])]
-        .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div>`).join('')
+      <div class="deck-row" data-id="${d.id}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : [])]
+        .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div>${d.analysis ? analysisCell(d.analysis) : ''}</div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
   await wireSync(renderDecks);
   view.querySelector('#create').onclick = async () => {
@@ -294,7 +307,7 @@ async function renderDecks() {
     const { id } = await api('/api/decks', { method: 'POST', body: { name, game: view.querySelector('#newGame').value } });
     location.hash = `#/deck/${id}`;
   };
-  view.querySelectorAll('.deck-list .panel').forEach((p) => { p.onclick = () => { location.hash = `#/deck/${p.dataset.id}`; }; });
+  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = () => { location.hash = `#/deck/${p.dataset.id}`; }; });
 }
 
 // --- Deck page ---------------------------------------------------------------------

@@ -219,10 +219,12 @@ def deck_row(deck_id):
 
 @app.get("/api/decks")
 def list_decks():
+    """Each deck with its card count and latest saved analysis (null if none)."""
     with db.connect() as conn:
-        return [dict(r) for r in conn.execute(
+        rows = [dict(r) for r in conn.execute(
             """SELECT d.*, COALESCE(SUM(dc.quantity), 0) AS card_count FROM decks d
                LEFT JOIN deck_cards dc ON dc.deck_id = d.id GROUP BY d.id ORDER BY d.updated_at DESC""")]
+    return [{**d, "analysis": latest_analysis(d["id"])} for d in rows]
 
 
 @app.post("/api/decks")

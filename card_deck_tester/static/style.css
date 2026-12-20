@@ -21,8 +21,15 @@ button.small { padding: 2px 8px; }
 .muted { color: var(--muted); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 
-.deck-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
-.deck-list .panel { cursor: pointer; }
+.deck-list { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.deck-row { display: flex; align-items: center; gap: 16px; padding: 10px 14px; cursor: pointer; min-height: 40px; }
+.deck-row + .deck-row { border-top: 1px solid var(--line); }
+.deck-row:hover { background: var(--line); }
+.deck-row-name { flex: 1; min-width: 0; }
+.deck-row-analysis { display: flex; align-items: center; gap: 10px; font-size: 12px; line-height: 1.3; }
+.deck-row-analysis .spark { width: 140px; height: 32px; }
+.deck-row-analysis .muted { width: 150px; }
+.spark-value { color: var(--text); }
 .deck-meta span { white-space: nowrap; }   /* wrap between parts, never inside "card-hub" */
 .sync-bar { margin-bottom: 16px; }
 
