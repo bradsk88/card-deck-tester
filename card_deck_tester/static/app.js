@@ -487,7 +487,10 @@ async function renderDeck(id) {
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);
     else if (t.dataset.show) showCard(deck.game, t.dataset.show);
-    else if (t.dataset.card) showCard(deck.game, t.dataset.card);
+    else if (t.dataset.card) {           // step through the deck's cards in the order shown, as in Browse
+      const list = [...view.querySelectorAll('#deckCards [data-card]')].map((x) => ({ game: deck.game, id: x.dataset.card }));
+      showCard(deck.game, t.dataset.card, list.length > 1 && t.closest('#deckCards') ? { list } : {});
+    }
     else if (t.matches('.card img')) showCard(deck.game, t.closest('.card').dataset.id);
   });
   // Hovering a check highlights the cards it is about
