@@ -210,6 +210,35 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     }
 
 
+def unmet_in_collection(card, rules, owned):
+    """Messages for each of `card`'s requirements that no owned cards can meet (owned: [(Card, qty)]),
+    e.g. a card that evolves from one you don't have. Worded like the deck check's."""
+    def count(selector):
+        return sum(q for oc, q in owned if selector.matches(oc))
+    out = []
+    for req in rules.requirements:
+        if any(all(count(cond.selector) >= cond.min for cond in route.conditions) for route in req.routes):
+            continue
+        first = " + ".join(cond.label for cond in req.routes[0].conditions)
+        msg = f"{card.name} {req.verb} {first}, which isn't in your collection."
+        alts = []
+        for route in req.routes[1:]:
+            missing = [cond.label for cond in route.conditions if count(cond.selector) < cond.min]
+            alts.append(" + ".join(cond.label for cond in route.conditions) + f" (missing {', '.join(missing)})")
+        if alts:
+            msg += " Or: " + "; ".join(alts) + "."
+        out.append(msg)
+    return out
+
+
+async def collection_gaps(game, cards):
+    """{card id: [unmet requirement messages]} for `cards`, against what the collection owns."""
+    owned_qty = collection.owned_counts(game.key)
+    owned_cards = await game.get_cards(list(owned_qty))
+    owned = [(c, owned_qty[cid]) for cid, c in owned_cards.items()]
+    return {c.id: unmet_in_collection(c, await game.rules_for(c), owned) for c in cards}
+
+
 async def check_deck(game, entries):
     """entries: [(card id, qty)]"""
     cards = await game.get_cards([cid for cid, _ in entries])

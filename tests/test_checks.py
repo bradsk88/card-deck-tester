@@ -2,7 +2,7 @@
 Thornback -> Bramblequeen), a Grow Potion skips a stage, the Moss Clan rewards an all-clan
 deck, and creatures pay costs with Sun or Rain crystals."""
 
-from card_deck_tester.checks import check
+from card_deck_tester.checks import check, unmet_in_collection
 from card_deck_tester.model import (AllMust, Card, CardRules, Condition, Cost, Limit, Provides, Requirement,
                                     Route, Section, Selector, Want)
 
@@ -205,3 +205,14 @@ def test_suggests_other_printings_with_new_costs():
 
     r = run(deck((SPROUT, 3), (THORN, 2)), owned=owned, owned_qty=qty)   # the copy limit (3) is reached
     assert r["suggestions"] == []
+
+
+def test_unmet_in_collection():
+    queen, queen_rules = QUEEN
+    owned = lambda *crs: [(c, 1) for c, _ in crs]
+    assert unmet_in_collection(queen, queen_rules, owned(SPROUT)) == [
+        "Bramblequeen grows from Thornback, which isn't in your collection. "
+        "Or: Sproutling + a stage-skip spell (missing a stage-skip spell)."]
+    assert unmet_in_collection(queen, queen_rules, owned(THORN)) == []
+    assert unmet_in_collection(queen, queen_rules, owned(SPROUT, POTION)) == []   # the other route
+    assert unmet_in_collection(*SPROUT, owned()) == []                            # needs nothing

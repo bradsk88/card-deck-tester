@@ -116,6 +116,7 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
+      ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}</div>
@@ -500,7 +501,8 @@ async function renderBrowse(rows, unresolved, tabs) {
     const shown = cards.filter((e) => (!sec.value || sec.value === `${e.game}|${e.card.section}`)
       && words.every((w) => e.card.name.toLowerCase().includes(w)));
     view.querySelector('#bcount').textContent = `${shown.length} of ${cards.length} cards`;
-    grid.innerHTML = shown.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)).join('')
+    grid.innerHTML = shown.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)
+      .replace('<div>', (e.card.collection_gaps || []).length ? `<span class="gap" title="${esc(e.card.collection_gaps.join('\n'))}">⚠</span><div>` : '<div>')).join('')
       || `<p class="muted">${cards.length ? 'No cards match.' : 'No matched cards in your collection yet. Sync from card-hub, or match rows on the Rows tab.'}</p>`;
   };
   q.oninput = draw;
