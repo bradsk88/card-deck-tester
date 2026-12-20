@@ -341,7 +341,17 @@ async def push_deck(deck_id: int, p: Push):
 @app.get("/api/decks/{deck_id}/validate")
 async def validate(deck_id: int):
     d, entries = deck_row(deck_id)
-    return await check_deck(game_or_404(d["game"]), entries)
+    return await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]))
+
+
+def other_decks_cards(deck_id, game):
+    """{card id: [(deck name, qty)]} over the game's other decks."""
+    others = {}
+    with db.connect() as conn:
+        for r in conn.execute("""SELECT dc.card_id, dc.quantity, d.name FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
+                                 WHERE d.game = ? AND d.id != ? ORDER BY d.name""", (game, deck_id)):
+            others.setdefault(r["card_id"], []).append((r["name"], r["quantity"]))
+    return others
 
 
 @app.get("/api/decks/{deck_id}/hand")

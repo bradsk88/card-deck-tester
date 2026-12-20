@@ -256,14 +256,31 @@ async def collection_gaps(game, cards):
     return {c.id: unmet_in_collection(c, await game.rules_for(c), owned) for c in cards}
 
 
-async def check_deck(game, entries):
-    """entries: [(card id, qty)]"""
+def shared_copies(deck, owned_qty, others):
+    """Warnings for cards the deck shares with other decks when, together, they use more copies than owned.
+    deck: [(Card, qty)]. others: {card id: [(other deck name, qty)]}."""
+    out = []
+    for c, q in deck:
+        elsewhere = others.get(c.id, [])
+        total, owned = q + sum(n for _, n in elsewhere), owned_qty.get(c.id, 0)
+        if elsewhere and total > owned and q <= owned:     # q > owned: the ownership warning already says so
+            where = ", ".join(f"{n} in “{name}”" for name, n in elsewhere)
+            out.append(issue("warning", "shared_copies", f"You own {owned} {c.name}, but your decks use {total}: {q} here, {where}.", [c.id]))
+    return out
+
+
+async def check_deck(game, entries, others=None):
+    """entries: [(card id, qty)]. others: {card id: [(other deck name, qty)]}, the game's other decks, for
+    cards shared beyond what is owned."""
     cards = await game.get_cards([cid for cid, _ in entries])
     deck = [(cards[cid], q, await game.rules_for(cards[cid])) for cid, q in entries if cid in cards]
     owned_qty = collection.owned_counts(game.key)
     owned_cards = await game.get_cards(list(owned_qty))
     owned = [(c, await game.rules_for(c)) for c in owned_cards.values()]
     result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections)
+    result["issues"] += shared_copies([(c, q) for c, q, _ in deck], owned_qty, others or {})
+    order = {"error": 0, "warning": 1, "info": 2}
+    result["issues"].sort(key=lambda i: order[i["level"]])
     unknown = [cid for cid, _ in entries if cid not in cards]
     if unknown:
         result["issues"].insert(0, issue("error", "unknown_card", f"Unknown card ids: {', '.join(unknown)}", unknown))
