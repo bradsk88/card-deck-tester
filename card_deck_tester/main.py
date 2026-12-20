@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import collection, db, game as games, versions
+from . import battle, collection, db, game as games, versions
 from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text
 from .hand import draw_opening_hand
@@ -40,7 +40,7 @@ def card_json(card, owned_qty=None, full=False):
 @app.get("/api/games")
 def list_games():
     return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
-             "unpaid_label": g.unpaid_label, "variant_word": g.variant_word}
+             "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones)}
             for g in games.games().values()]
 
 
@@ -436,6 +436,40 @@ async def analyze(deck_id: int, n: int = 100):
         conn.execute("INSERT INTO deck_analyses (deck_id, n, measure, average, note, cards) VALUES (?, ?, ?, ?, ?, ?)",
                      (deck_id, n, measure, json.dumps(average), note, json.dumps(versions.entries(conn, deck_id))))
     return latest_analysis(deck_id)
+
+
+class BattleRequest(BaseModel):
+    decks: list[int]           # [your deck, the opponent's]
+    seed: int | None = None
+    n: int = 100               # games, for /api/battles/many
+
+
+async def battle_decks(req):
+    """-> (Game, [[Card] per copy] for both decks, [names])."""
+    if len(req.decks) != 2:
+        raise HTTPException(400, "pick two decks")
+    loaded = [(deck_row(i)[0], await deck_rows(i)) for i in req.decks]
+    (d0, (g, rows0)), (d1, (g1, rows1)) = loaded
+    if g.key != g1.key:
+        raise HTTPException(400, "both decks must be for the same game")
+    if not g.battle_zones:
+        raise HTTPException(400, f"{g.label} has no test battles yet")
+    names = [d0["name"], d1["name"] if req.decks[0] != req.decks[1] else f"{d1['name']} (copy)"]
+    return g, [[c for c, q in rows for _ in range(q)] for rows in (rows0, rows1)], names
+
+
+@app.post("/api/battles")
+async def play_battle(req: BattleRequest):
+    """One test battle between two decks, every step recorded for the page to replay."""
+    g, decks, names = await battle_decks(req)
+    return (await battle.play(g, decks, names, req.seed)).to_dict()
+
+
+@app.post("/api/battles/many")
+async def play_battles(req: BattleRequest):
+    """`n` test battles (1-500) between two decks: wins, draws and the average game length."""
+    g, decks, names = await battle_decks(req)
+    return {"names": names, **await battle.play_many(g, decks, names, max(1, min(req.n, 500)), req.seed or 0)}
 
 
 @app.get("/api/decks/{deck_id}/analysis")

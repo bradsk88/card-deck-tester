@@ -245,3 +245,50 @@ button.link:hover { text-decoration: underline; }
 .variants-dialog .results .card { width: 150px; }
 .variants-dialog h2 { margin: 0; }
 .card-leads a { color: var(--accent); }
+
+/* Battle: the opponent's side on top, yours below, both upright; cards are placed pieces that slide */
+.bt-setup label { display: flex; gap: 6px; align-items: center; }
+.bt-many { min-height: 1.4em; margin: 8px 0; }
+.bt-main { display: flex; gap: 16px; align-items: flex-start; }
+.bt-board { position: relative; flex: 1; min-width: 720px; max-width: 1000px; background: #1a2a22; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; --bt-dur: 450ms; }
+.bt-wait { padding: 40px; text-align: center; }
+.bt-player { padding: 4px 6px; border-radius: 8px; border: 2px solid transparent; }
+.bt-player.current { border-color: rgba(224, 180, 58, 0.5); }
+.bt-name { font-weight: 600; font-size: 13px; color: var(--muted); }
+.bt-player.current .bt-name { color: var(--accent); }
+.bt-player.top { display: flex; flex-direction: column-reverse; }
+.bt-grid { display: grid; grid-template-columns: 130px minmax(0, 1fr) 130px; gap: 8px; }   /* minmax: a big hand overlaps instead of widening the board */
+.bt-area { display: flex; flex-direction: column; gap: 10px; align-items: center; }
+.bt-player.top .bt-area { flex-direction: column-reverse; }
+.bt-zone { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
+.bt-zlabel { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.bt-slots { display: flex; justify-content: center; gap: 6px; min-height: 76px; width: 100%; }
+.bt-slot { flex: none; border-radius: 5px; }
+.bt-zone.bt-k-slot .bt-slot, .bt-zone.bt-k-pile .bt-slot { outline: 1px dashed rgba(255, 255, 255, 0.15); }
+.bt-zone.bt-k-slot .bt-slots, .bt-zone.bt-k-row .bt-slots { min-height: 128px; padding-bottom: 22px; }   /* room for tucked attachments */
+.bt-zone.bt-k-row .bt-slots { min-height: 108px; }
+.bt-zone.bt-k-hand .bt-slots { gap: 0; }
+.bt-zone.bt-k-spread .bt-slots { display: grid; grid-template-columns: repeat(2, 34px); gap: 4px; justify-content: center; min-height: 0; }
+.bt-mid { height: 34px; display: flex; align-items: center; justify-content: center; gap: 24px; color: var(--muted); border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); margin: 4px 0; }
+.bt-coin { color: var(--accent); font-weight: 700; }
+.bt-card { position: absolute; border-radius: 5px; cursor: pointer;
+  transition: left var(--bt-dur) ease, top var(--bt-dur) ease, width var(--bt-dur) ease, height var(--bt-dur) ease; }
+.bt-still .bt-card { transition: none; }
+.bt-face, .bt-back { position: absolute; inset: 0; border-radius: 5px; overflow: hidden; }
+.bt-face img { width: 100%; height: 100%; display: block; }
+.bt-face span { display: flex; height: 100%; align-items: flex-end; text-align: left; font-size: 10px; line-height: 1.1; background: #3a3f4b; border: 1px solid #555b68; border-radius: 5px; padding: 3px; overflow: hidden; }   /* no image: the name, low and left, so a tucked card still shows it */
+.bt-back { display: none; background: repeating-linear-gradient(45deg, #2b3a66, #2b3a66 4px, #23305a 4px, #23305a 8px); border: 2px solid #c9ccd6; }
+.bt-card.down { cursor: default; }
+.bt-card.down .bt-back { display: block; }
+.bt-card.down .bt-face { display: none; }
+.bt-marks { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); background: var(--error); color: #fff; font-weight: 700; font-size: 12px;
+  border-radius: 10px; padding: 0 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+.bt-banner { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9999; background: rgba(0, 0, 0, 0.8); color: var(--accent);
+  font-size: 28px; font-weight: 700; padding: 16px 32px; border-radius: 10px; border: 2px solid var(--accent); pointer-events: none; }
+.bt-side-panel { width: 300px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+.bt-side-panel input[type=range] { width: 100%; padding: 0; }
+.bt-status { margin: 0; font-size: 12px; }
+.bt-log { height: 560px; overflow-y: auto; margin: 0; padding: 6px 6px 6px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.bt-log li { cursor: pointer; padding: 1px 2px; border-radius: 3px; }
+.bt-log li.turn { margin-top: 6px; font-weight: 600; color: var(--muted); }
+.bt-log li.now { background: rgba(224, 180, 58, 0.22); color: var(--text); }

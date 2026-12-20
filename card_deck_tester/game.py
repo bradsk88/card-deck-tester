@@ -45,6 +45,7 @@ class Game:
     tallies = []              # [Tally], counts shown above a deck's checks
     opening_hand = OpeningHand()   # hand size, redraw rule, set-aside cards and turn draws for a test draw
     any_resource = "any resource pays"   # how a suggestion words a cost any resource pays
+    battle_zones = []   # [battle.BattleZone] for one player's side; empty = the game has no test battles
     variant_word = "version"   # one of several cards sharing a name (another set's version of it)
     unpaid_label = "can't pay"   # tag on a recommendation with a cost the deck's resources can't pay
 
@@ -86,6 +87,11 @@ class Game:
         """Play out a test draw's turn draws: hand [Card], set_aside [(label, [Card])], draws [Card] (one per turn).
         -> TurnNotes with one line per draw (e.g. what could be done that turn), or None to show the draws bare."""
         return None
+
+    async def play_battle(self, table):
+        """Play one test battle on `table` (a battle.Table holding both decks, unshuffled, in "deck") until
+        someone wins: shuffle, deal, take turns (`table.next_turn`), move pieces, and finish with `table.end`."""
+        raise NotImplementedError
 
     async def card_rules(self, card):
         """-> CardRules for one card. Override to describe requirements, wants, costs, resources."""

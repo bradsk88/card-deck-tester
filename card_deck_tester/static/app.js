@@ -1124,6 +1124,7 @@ async function route() {
     const m = hash.match(/^#\/deck\/(\d+)(?:\/card\/(.+))?/);
     if (m) await renderDeck(m[1], m[2] && decodeURIComponent(m[2]));
     else if (hash.startsWith('#/collection')) await renderCollection();
+    else if (hash.startsWith('#/battle')) await renderBattle();
     else if (hash.startsWith('#/sync')) await renderSync();
     else if (hash.startsWith('#/settings')) {
       const g = hash.match(/^#\/settings\/game\/(.*)$/);

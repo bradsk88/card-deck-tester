@@ -1,0 +1,221 @@
+"""Test battles: two decks played against each other by a game plugin, recorded step by step so the
+page can replay the game with animation.
+
+The core owns the table: each player's zones (named by the plugin), the pieces in them (one per card
+copy), and the steps. A plugin's `Game.play_battle(table)` plays the rules and choices, moving pieces
+with the methods below; every change lands in the current step. Steps are what the page animates."""
+
+import random
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+
+MAX_TURNS = 80   # a game still going after this many turns is a draw
+
+
+@dataclass
+class BattleZone:
+    """Where cards sit on one player's side. `kind`: "pile" (stacked: a deck, a discard pile), "spread"
+    (a small face-down grid, e.g. cards set aside to win), "slot" (one card), "row" (cards side by side) or
+    "hand". `hidden`: shown face down. `area` ("left", "center", "right") and `line` (0 = next to the
+    middle of the table, then outwards) place it on the board."""
+    key: str
+    label: str
+    kind: str = "row"
+    hidden: bool = False
+    area: str = "center"
+    line: int = 0
+
+
+@dataclass
+class Piece:
+    """One card copy on the table. `attached`: pieces put on it (they move with it); `under`: pieces it was
+    stacked on (e.g. what it grew from). `marks`: a number shown on it (e.g. hits taken). `state`: the
+    plugin's own notes (e.g. the turn it came into play)."""
+    uid: int
+    card: object
+    owner: int
+    zone: str = ""
+    attached: list = field(default_factory=list)
+    under: list = field(default_factory=list)
+    marks: int = 0
+    state: dict = field(default_factory=dict)
+
+
+class TurnLimit(Exception):
+    pass
+
+
+class Table:
+    def __init__(self, zones, decks, names, seed=None, deck_zone="deck"):
+        """zones: [BattleZone]; decks: [[Card], [Card]] (one entry per copy), placed unshuffled in `deck_zone`."""
+        self.zones = zones
+        self.names = names
+        self.seed = random.randrange(1 << 30) if seed is None else seed
+        self.rng = random.Random(self.seed)
+        self.turn = 0
+        self.winner = None          # 0, 1, or None for a draw
+        self.reason = ""
+        self.steps = []
+        self._open = None
+        self.pieces = {}
+        self.players = [{z.key: [] for z in zones} for _ in decks]
+        for p, cards in enumerate(decks):
+            for card in cards:
+                piece = Piece(len(self.pieces) + 1, card, p, deck_zone)
+                self.pieces[piece.uid] = piece
+                self.players[p][deck_zone].append(piece)
+        self.start = {p: {k: [x.uid for x in v] for k, v in zones_.items()} for p, zones_ in enumerate(self.players)}
+
+    # --- Steps ---------------------------------------------------------------------------
+
+    @contextmanager
+    def step(self, log="", player=None):
+        """Everything done inside is one animated step, with `log` as its line in the game log."""
+        if self._open is not None:          # nested: joins the outer step
+            if log:
+                self._open["log"] = f"{self._open['log']} {log}".strip()
+            yield
+            return
+        self._open = {"log": log, "p": player, "turn": self.turn, "ops": []}
+        try:
+            yield
+        finally:
+            s, self._open = self._open, None
+            if s["ops"] or s["log"]:
+                self.steps.append(s)
+
+    def _op(self, op):
+        if self._open is None:
+            with self.step():
+                self._open["ops"].append(op)
+        else:
+            self._open["ops"].append(op)
+
+    def say(self, log, player=None):
+        with self.step(log, player):
+            pass
+
+    def next_turn(self, player):
+        self.turn += 1
+        if self.turn > MAX_TURNS:
+            raise TurnLimit()
+        with self.step(f"Turn {self.turn}: {self.names[player]}", player):
+            self._op({"op": "turn", "n": self.turn, "p": player})
+
+    def flip(self, label=""):
+        """A coin flip, shown on the table. -> True for heads."""
+        heads = self.rng.random() < 0.5
+        self._op({"op": "flip", "heads": heads, "label": label})
+        return heads
+
+    # --- Moving pieces ------------------------------------------------------------------
+
+    def zone(self, player, key):
+        return self.players[player][key]
+
+    def _lift(self, piece):
+        if piece.zone:
+            self.players[piece.owner][piece.zone].remove(piece)
+        else:
+            for other in self.pieces.values():
+                if piece in other.attached:
+                    other.attached.remove(piece)
+        piece.zone = ""
+
+    def move(self, piece, key, top=False, spill=False):
+        """Put `piece` in its owner's zone `key` (at the end, or the front with `top`). What is attached to it or
+        under it, and its marks, go with it; with `spill` (e.g. to a discard pile) they come off into that zone too."""
+        self._lift(piece)
+        z = self.players[piece.owner][key]
+        z.insert(0, piece) if top else z.append(piece)
+        piece.zone = key
+        self._op({"op": "move", "uid": piece.uid, "zone": key, "top": top, "spill": spill})
+        if spill:
+            carried = piece.attached + piece.under
+            piece.attached, piece.under, piece.marks = [], [], 0
+            for c in carried:
+                self.move(c, key)
+
+    def draw(self, player, n=1, src="deck", dst="hand"):
+        """Move the first `n` pieces of `src` to `dst`. -> the pieces moved (fewer if `src` ran out)."""
+        moved = self.players[player][src][:n]
+        for piece in moved:
+            self.move(piece, dst)
+        return moved
+
+    def shuffle(self, player, key="deck"):
+        self.rng.shuffle(self.players[player][key])
+        self._op({"op": "shuffle", "p": player, "zone": key, "order": [x.uid for x in self.players[player][key]]})
+
+    def attach(self, piece, onto):
+        self._lift(piece)
+        onto.attached.append(piece)
+        self._op({"op": "attach", "uid": piece.uid, "on": onto.uid})
+
+    def stack(self, piece, onto):
+        """`piece` takes `onto`'s place, keeping what was attached and its marks; `onto` goes under it."""
+        self._lift(piece)
+        z = self.players[onto.owner][onto.zone]
+        z[z.index(onto)] = piece
+        piece.zone, onto.zone = onto.zone, ""
+        piece.under = onto.under + [onto]
+        piece.attached, piece.marks = onto.attached, onto.marks
+        onto.under, onto.attached, onto.marks = [], [], 0
+        self._op({"op": "stack", "uid": piece.uid, "on": onto.uid})
+
+    def swap(self, a, b):
+        """Two pieces trade places (e.g. the front card and one behind it)."""
+        za, zb = self.players[a.owner][a.zone], self.players[b.owner][b.zone]
+        ia, ib = za.index(a), zb.index(b)
+        za[ia], zb[ib] = b, a
+        a.zone, b.zone = b.zone, a.zone
+        self._op({"op": "swap", "a": a.uid, "b": b.uid})
+
+    def mark(self, piece, n):
+        piece.marks = n
+        self._op({"op": "marks", "uid": piece.uid, "n": n})
+
+    def hit(self, piece, target):
+        """`piece` acts on `target` (shown as a lunge towards it)."""
+        self._op({"op": "hit", "uid": piece.uid, "on": target.uid})
+
+    def end(self, winner, reason):
+        self.winner, self.reason = winner, reason
+        with self.step(reason, winner):
+            self._op({"op": "end", "winner": winner})
+
+    def to_dict(self):
+        cards = {}
+        for piece in self.pieces.values():
+            c = piece.card
+            cards.setdefault(c.id, {"id": c.id, "name": c.name, "image": c.image, "image_large": c.image_large})
+        return {"seed": self.seed, "names": self.names, "winner": self.winner, "reason": self.reason, "turns": self.turn,
+                "zones": [vars(z) for z in self.zones], "cards": cards,
+                "pieces": {x.uid: {"card": x.card.id, "owner": x.owner} for x in self.pieces.values()},
+                "start": self.start, "steps": self.steps}
+
+
+async def play(game, decks, names, seed=None):
+    """One game between decks [[Card], [Card]]. -> the finished Table."""
+    table = Table(game.battle_zones, decks, names, seed)
+    try:
+        await game.play_battle(table)
+    except TurnLimit:
+        table.turn = MAX_TURNS
+        table.end(None, f"Still going after {MAX_TURNS} turns: a draw.")
+    if table.winner is None and not table.reason:
+        table.end(None, "The game stopped without a winner.")
+    return table
+
+
+async def play_many(game, decks, names, n, seed=0):
+    """`n` games with seeds seed, seed+1, ... -> wins per player, draws, and the average game length in turns."""
+    wins, draws, turns = [0, 0], 0, 0
+    for i in range(n):
+        t = await play(game, decks, names, seed + i)
+        turns += t.turn
+        if t.winner is None:
+            draws += 1
+        else:
+            wins[t.winner] += 1
+    return {"n": n, "wins": wins, "draws": draws, "avg_turns": round(turns / n, 1) if n else 0}

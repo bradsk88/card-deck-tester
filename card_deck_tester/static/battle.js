@@ -1,0 +1,285 @@
+// --- Battle ----------------------------------------------------------------------------
+// Two decks played by the game's AI; the server records every step and this page replays them.
+// Each card copy is one absolutely placed piece on the board: the zones draw empty slots, each
+// render puts the pieces on their slots, and a CSS transition slides them there.
+
+const BT_SIZE = { slot: 76, row: 62, hand: 54, pile: 54, spread: 34 };   // card width by zone kind
+const BT_SPEEDS = [0.5, 1, 2, 4];
+const btHeight = (w) => Math.round(w * 88 / 63);
+
+// The table after each step, from the start (all in the deck) through every op
+function btStates(b) {
+  let s = { z: [0, 1].map((p) => structuredClone(b.start[p])), att: {}, und: {}, marks: {}, turn: 0, p: null, winner: undefined };
+  const states = [s];
+  const owner = (uid) => b.pieces[uid].owner;
+  const lift = (uid) => {
+    for (const side of s.z) for (const k in side) { const i = side[k].indexOf(uid); if (i >= 0) return side[k].splice(i, 1); }
+    for (const m of [s.att, s.und]) for (const k in m) { const i = m[k].indexOf(uid); if (i >= 0) return m[k].splice(i, 1); }
+  };
+  const where = (uid) => {
+    for (const side of s.z) for (const k in side) { const i = side[k].indexOf(uid); if (i >= 0) return [side[k], i]; }
+    return [null, -1];
+  };
+  for (const step of b.steps) {
+    s = structuredClone(s);
+    for (const op of step.ops) {
+      if (op.op === 'move') {
+        lift(op.uid);
+        const z = s.z[owner(op.uid)][op.zone];
+        op.top ? z.unshift(op.uid) : z.push(op.uid);
+        if (op.spill) { s.att[op.uid] = []; s.und[op.uid] = []; s.marks[op.uid] = 0; }
+      } else if (op.op === 'attach') {
+        lift(op.uid);
+        (s.att[op.on] ||= []).push(op.uid);
+      } else if (op.op === 'stack') {
+        lift(op.uid);
+        const [z, i] = where(op.on);
+        if (z) z[i] = op.uid;
+        s.und[op.uid] = [...(s.und[op.on] || []), op.on];
+        s.att[op.uid] = s.att[op.on] || [];
+        s.marks[op.uid] = s.marks[op.on] || 0;
+        s.und[op.on] = []; s.att[op.on] = []; s.marks[op.on] = 0;
+      } else if (op.op === 'swap') {
+        const [za, ia] = where(op.a), [zb, ib] = where(op.b);
+        if (za && zb) { za[ia] = op.b; zb[ib] = op.a; }
+      } else if (op.op === 'marks') s.marks[op.uid] = op.n;
+      else if (op.op === 'shuffle') s.z[op.p][op.zone] = [...op.order];
+      else if (op.op === 'turn') { s.turn = op.n; s.p = op.p; }
+      else if (op.op === 'end') s.winner = op.winner;
+    }
+    states.push(s);
+  }
+  return states;
+}
+
+async function renderBattle() {
+  const games = GAMES.filter((g) => g.battles);
+  if (!games.length) { view.innerHTML = '<p class="muted">No game here has test battles yet.</p>'; return; }
+  const decks = (await api('/api/decks')).filter((d) => games.some((g) => g.key === d.game));
+  if (decks.length < 1) { view.innerHTML = '<p class="muted">Make a deck first: a battle plays two decks against each other.</p>'; return; }
+  const saved = JSON.parse(localStorage.getItem('battleDecks') || '[]');
+  const pick = (i) => (decks.find((d) => d.id === saved[i]) || decks[Math.min(i, decks.length - 1)]).id;
+  const options = (sel) => decks.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+
+  view.innerHTML = `
+    <div class="bt-page">
+      <div class="row bt-setup">
+        <label>You <select id="btA">${options(pick(0))}</select></label>
+        <label>Opponent <select id="btB">${options(pick(1))}</select></label>
+        <label>Seed <input id="btSeed" type="number" placeholder="random" style="width:110px"></label>
+        <button class="primary" id="btPlay">Play</button>
+        <button id="btMany">Run 100 games</button>
+      </div>
+      <p class="bt-many muted" id="btManyOut"></p>
+      <div class="bt-main">
+        <div class="bt-board" id="btBoard"><p class="muted bt-wait">Dealing…</p></div>
+        <div class="bt-side-panel">
+          <div class="row bt-controls">
+            <button class="small" id="btStart" title="Back to the start">|◀</button>
+            <button class="small" id="btBack" title="Step back">◀</button>
+            <button class="small bt-playpause" id="btToggle" title="Play / pause">▶</button>
+            <button class="small" id="btNext" title="Step">▶|</button>
+            <select id="btSpeed" title="Speed">${BT_SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>${x}×</option>`).join('')}</select>
+          </div>
+          <input type="range" id="btScrub" min="0" max="0" value="0">
+          <p class="muted bt-status" id="btStatus">&nbsp;</p>
+          <ol class="bt-log" id="btLog"></ol>
+        </div>
+      </div>
+    </div>`;
+  const $ = (id) => view.querySelector('#' + id);
+  const board = $('btBoard'), logEl = $('btLog'), scrub = $('btScrub');
+  const chosen = () => [Number($('btA').value), Number($('btB').value)];
+  const gameKey = () => decks.find((d) => d.id === chosen()[0])?.game;
+
+  let b = null, states = [], at = 0, timer = null, speed = 1, els = {}, zoneEls = {}, mid = null;
+  const dur = () => Math.round(450 / speed);
+
+  // --- Drawing ---
+  function buildBoard() {
+    const side = (p) => {
+      const areas = ['left', 'center', 'right'].map((area) => {
+        const zs = b.zones.filter((z) => z.area === area).sort((x, y) => x.line - y.line);
+        return `<div class="bt-area bt-${area}">${zs.map((z) => `
+          <div class="bt-zone bt-k-${z.kind}" data-p="${p}" data-z="${esc(z.key)}">
+            ${['pile', 'spread'].includes(z.kind) ? `<div class="bt-zlabel">${esc(z.label)} <b></b></div>` : ''}
+            <div class="bt-slots"></div>
+          </div>`).join('')}</div>`;
+      }).join('');
+      return `<div class="bt-player ${p ? 'top' : 'bottom'}" data-p="${p}">
+        <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
+    };
+    board.innerHTML = `${side(1)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-coin"></span></div>${side(0)}
+      <div class="bt-banner" hidden></div>`;
+    zoneEls = {};
+    board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
+    mid = board.querySelector('.bt-mid');
+    els = {};
+    for (const uid in b.pieces) {
+      const card = b.cards[b.pieces[uid].card];
+      const el = document.createElement('div');
+      el.className = 'bt-card';
+      el.dataset.uid = uid;
+      el.innerHTML = `<div class="bt-face">${card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}" loading="eager">` : `<span>${esc(card.name)}</span>`}</div>
+        <div class="bt-back"></div><span class="bt-marks" hidden></span>`;
+      el.title = card.name;
+      board.appendChild(el);
+      els[uid] = el;
+    }
+  }
+
+  function draw(s, animate) {
+    board.classList.toggle('bt-still', !animate);
+    board.style.setProperty('--bt-dur', `${dur()}ms`);
+    const kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
+    // Empty slots, one per top-level card (a "slot" zone always keeps one)
+    for (const [key, zel] of Object.entries(zoneEls)) {
+      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = BT_SIZE[z.kind] || 54, h = btHeight(w);
+      const slots = zel.querySelector('.bt-slots');
+      const n = ['pile'].includes(z.kind) ? 1 : z.kind === 'slot' ? 1 : list.length;
+      if (slots.children.length !== n) slots.innerHTML = Array(n).fill(`<div class="bt-slot" style="width:${w}px;height:${h}px"></div>`).join('');
+      if (z.kind === 'hand' && n > 1) {     // a big hand overlaps to fit
+        const room = zel.clientWidth - w, step = Math.min(w + 6, room / (n - 1));
+        [...slots.children].forEach((c, i) => { c.style.width = `${i < n - 1 ? Math.max(8, step) : w}px`; });
+      }
+      zel.querySelector('.bt-zlabel b')?.replaceChildren(String(list.length));
+      zel.classList.toggle('empty', !list.length);
+    }
+    const bb = board.getBoundingClientRect();
+    const place = {};
+    const at_ = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - bb.left, y: r.top - bb.top }; };
+    const putTree = (uid, x, y, w, z, hidden) => {
+      const h = btHeight(w);
+      place[uid] = { x, y, w, z, hidden };
+      (s.und[uid] || []).slice().reverse().forEach((u, k) => putTree(u, x - 4 * (k + 1), y - 4 * (k + 1), w, z - 2 - k, hidden));
+      // tucked under its bottom edge, side by side; many overlap, each showing its left edge
+      const att = s.att[uid] || [], aw = Math.round(w * 0.5), gap = Math.min(aw + 2, Math.max(22, (w * 1.4) / att.length));
+      att.forEach((u, i) => putTree(u, x + 2 + Math.round(i * gap), y + h - Math.round(btHeight(aw) * 0.55), aw, z - 1 - i, hidden));
+    };
+    for (const [key, zel] of Object.entries(zoneEls)) {
+      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = BT_SIZE[z.kind] || 54;
+      const slots = [...zel.querySelectorAll('.bt-slot')];
+      list.forEach((uid, i) => {
+        const pos = at_(slots[Math.min(i, slots.length - 1)]);
+        const pile = z.kind === 'pile';
+        putTree(uid, pos.x - (pile ? Math.min(i, 6) * 0.5 : 0), pos.y - (pile ? Math.min(i, 6) * 0.5 : 0), w, 100 + i * 10, z.hidden);
+      });
+    }
+    for (const [uid, el] of Object.entries(els)) {
+      const pl = place[uid];
+      if (!pl) { el.hidden = true; continue; }
+      el.hidden = false;
+      const moved = el.style.left !== `${pl.x}px` || el.style.top !== `${pl.y}px`;
+      Object.assign(el.style, { left: `${pl.x}px`, top: `${pl.y}px`, width: `${pl.w}px`, height: `${btHeight(pl.w)}px` });
+      el.style.zIndex = animate && moved ? pl.z + 5000 : pl.z;
+      if (animate && moved) setTimeout(() => { el.style.zIndex = pl.z; }, dur());
+      el.classList.toggle('down', pl.hidden);
+      const m = s.marks[uid] || 0, badge = el.querySelector('.bt-marks');
+      badge.hidden = !m;
+      badge.textContent = m;
+    }
+    board.querySelectorAll('.bt-player').forEach((side) => side.classList.toggle('current', Number(side.dataset.p) === s.p));
+    board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';
+    const banner = board.querySelector('.bt-banner');
+    banner.hidden = s.winner === undefined;
+    if (!banner.hidden) banner.textContent = s.winner === null ? 'Draw' : `${b.names[s.winner]} wins`;
+  }
+
+  // One-off effects for a step played forwards: lunges, coin flips, shuffles
+  function effects(step) {
+    const coin = board.querySelector('.bt-coin');
+    coin.textContent = '';
+    for (const op of step.ops) {
+      if (op.op === 'hit') {
+        const a = els[op.uid], t = els[op.on];
+        const dx = (parseFloat(t.style.left) - parseFloat(a.style.left)) * 0.3, dy = (parseFloat(t.style.top) - parseFloat(a.style.top)) * 0.3;
+        a.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: dur() * 1.2 });
+        setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
+      } else if (op.op === 'flip') {
+        coin.textContent = `${op.label ? op.label + ': ' : ''}${op.heads ? 'Heads' : 'Tails'}`;
+        coin.animate([{ transform: 'rotateX(0)' }, { transform: 'rotateX(720deg)' }], { duration: dur() * 1.5 });
+      } else if (op.op === 'shuffle') {
+        for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
+          els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });
+        }
+      }
+    }
+  }
+
+  // --- Moving through the game ---
+  function goTo(i, play) {
+    at = Math.max(0, Math.min(states.length - 1, i));
+    draw(states[at], true);
+    if (play && at > 0) effects(b.steps[at - 1]);
+    scrub.value = at;
+    logEl.querySelectorAll('li.now').forEach((li) => li.classList.remove('now'));
+    const li = logEl.querySelector(`li[data-i="${at - 1}"]`) || [...logEl.querySelectorAll('li')].filter((x) => Number(x.dataset.i) < at).pop();
+    if (li) {
+      li.classList.add('now');
+      const top = li.offsetTop - logEl.offsetTop, bottom = top + li.offsetHeight;
+      if (top < logEl.scrollTop || bottom > logEl.scrollTop + logEl.clientHeight) logEl.scrollTop = top - logEl.clientHeight / 2;
+    }
+    $('btStatus').textContent = `Step ${at} of ${states.length - 1} · seed ${b.seed}`;
+  }
+  function pause() { clearTimeout(timer); timer = null; $('btToggle').textContent = '▶'; }
+  function tick() {
+    if (at >= states.length - 1) return pause();
+    goTo(at + 1, true);
+    const step = b.steps[at - 1], slow = step.ops.some((o) => ['turn', 'hit', 'flip', 'end'].includes(o.op));
+    timer = setTimeout(tick, (slow ? 1100 : 650) / speed);
+  }
+  function play() {
+    if (at >= states.length - 1) goTo(0);
+    $('btToggle').textContent = '⏸';
+    clearTimeout(timer);
+    timer = setTimeout(tick, 300 / speed);
+  }
+
+  async function newGame(autoplay) {
+    pause();
+    const d = chosen();
+    localStorage.setItem('battleDecks', JSON.stringify(d));
+    const seedText = $('btSeed').value.trim();
+    $('btPlay').disabled = true;
+    try {
+      b = await api('/api/battles', { method: 'POST', body: { decks: d, seed: seedText === '' ? null : Number(seedText) } });
+    } catch (e) {
+      board.innerHTML = `<p class="unresolved bt-wait">${esc(e.message)}</p>`;
+      return;
+    } finally { $('btPlay').disabled = false; }
+    states = btStates(b);
+    scrub.max = states.length - 1;
+    logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
+    buildBoard();
+    goTo(0);
+    if (autoplay) play();
+  }
+
+  $('btPlay').addEventListener('click', () => newGame(true));
+  $('btToggle').addEventListener('click', () => (timer ? pause() : play()));
+  $('btNext').addEventListener('click', () => { pause(); goTo(at + 1, true); });
+  $('btBack').addEventListener('click', () => { pause(); goTo(at - 1); });
+  $('btStart').addEventListener('click', () => { pause(); goTo(0); });
+  $('btSpeed').addEventListener('change', (e) => { speed = Number(e.target.value); });
+  scrub.addEventListener('input', () => { pause(); goTo(Number(scrub.value)); });
+  logEl.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) { pause(); goTo(Number(li.dataset.i) + 1); } });
+  board.addEventListener('click', (e) => {
+    const el = e.target.closest('.bt-card');
+    if (!el || el.classList.contains('down')) return;
+    pause();
+    showCard(gameKey(), b.pieces[el.dataset.uid].card);
+  });
+  const onResize = () => { if (b && document.body.contains(board)) draw(states[at], false); };
+  window.addEventListener('resize', onResize);
+  $('btMany').addEventListener('click', async () => {
+    const out = $('btManyOut'), btn = $('btMany');
+    btn.disabled = true;
+    out.textContent = 'Playing 100 games…';
+    try {
+      const r = await api('/api/battles/many', { method: 'POST', body: { decks: chosen(), n: 100 } });
+      out.textContent = `${r.names[0]} won ${r.wins[0]}, ${r.names[1]} won ${r.wins[1]}${r.draws ? `, ${r.draws} drawn` : ''} · ${r.avg_turns} turns a game on average`;
+    } catch (e) { out.textContent = e.message; }
+    btn.disabled = false;
+  });
+  await newGame(false);
+}
