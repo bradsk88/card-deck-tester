@@ -647,7 +647,7 @@ async function renderDeck(id, openCard) {
   new ResizeObserver(() => fitSuggestions()).observe(view.querySelector('#suggestions'));
   const suggestionBar = (cid) => {
     const x = suggestions[cid];
-    return x ? [{ level: 'suggest', rule: 'suggestion', message: x.line.length > 1 ? `Suggested: ${x.reason}. Line: ${x.name}` : `Suggested: ${x.reason}` }] : [];
+    return x ? [{ level: 'suggest', rule: 'suggestion', message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason }] : [];
   };
   attachTip(view.querySelector('#suggestions'), (cid) => {
     const x = suggestions[cid];
