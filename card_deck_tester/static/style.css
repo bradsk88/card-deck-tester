@@ -22,7 +22,7 @@ button.small { padding: 2px 8px; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
 
 .deck-list { margin-top: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-.deck-row { display: flex; align-items: center; gap: 16px; padding: 10px 14px; cursor: pointer; min-height: 40px; }
+.deck-row { position: relative; display: flex; align-items: center; gap: 16px; padding: 10px 14px; cursor: pointer; min-height: 40px; }
 .deck-row + .deck-row { border-top: 1px solid var(--line); }
 .deck-row:hover { background: var(--line); }
 .deck-row-name { flex: 1; min-width: 0; }
@@ -30,6 +30,16 @@ button.small { padding: 2px 8px; }
 .deck-row-analysis .spark { width: 140px; height: 32px; }
 .deck-row-analysis .muted { width: 150px; }
 .spark-value { color: var(--text); }
+.deck-row-cell { width: 300px; font-size: 12px; }   /* reserved even when empty, so the counts line up */
+.deck-row-checks { width: 110px; display: flex; gap: 10px; font-size: 13px; white-space: nowrap; }
+.check-count.error { color: var(--error); }
+.check-count.warning { color: var(--warning); }
+.deck-row-more { border: none; background: none; color: var(--muted); font-size: 18px; padding: 2px 8px; cursor: pointer; }
+.deck-row-more:hover { color: var(--text); }
+.row-menu { position: absolute; right: 12px; top: calc(100% - 8px); z-index: 5; display: flex; flex-direction: column; min-width: 120px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); padding: 4px; }
+.row-menu button { border: none; background: none; text-align: left; padding: 6px 10px; cursor: pointer; color: var(--text); }
+.row-menu button:hover { background: var(--line); }
 .deck-meta span { white-space: nowrap; }   /* wrap between parts, never inside "card-hub" */
 .sync-bar { margin-bottom: 16px; }
 
@@ -100,7 +110,7 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .sync-dialog h2 { margin: 0 0 12px; }
 .sync-action { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; margin-top: 10px; }
 .sync-action button { width: 100%; }
-.sync-dialog #syncStatus { margin-top: 14px; }
+.sync-dialog .sd-status { margin-top: 14px; font-size: 12px; }
 .deck-page #syncStatus:empty { display: none; }
 .deck-page:not(.editing) #rename { display: none; }   /* renaming lives behind Edit deck */
 .deck-page.editing #syncMenu, .deck-page.editing #drawHand { display: none; }   /* while editing: a sync would overwrite edits to a card-hub deck */

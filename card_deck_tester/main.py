@@ -370,7 +370,9 @@ async def analyze(deck_id: int, n: int = 100):
     totals, measure, note = [], "", ""
     for _ in range(n):
         r = draw_opening_hand(rows, g.opening_hand)
-        turns = await g.simulate_turns(r["hand"], r["set_aside"], r["draws"]) if r["draws"] else None
+        if not r["draws"]:
+            return {"n": 0, "average": [], "measure": "", "note": "The deck has no cards left to draw after the opening hand, so there are no turns to average."}
+        turns = await g.simulate_turns(r["hand"], r["set_aside"], r["draws"])
         if not turns or turns.damage is None:
             return {"n": 0, "average": [], "measure": "", "note": "This game doesn't simulate turns, so there is nothing to average."}
         measure, note = turns.measure, turns.note

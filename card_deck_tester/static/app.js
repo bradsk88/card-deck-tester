@@ -72,6 +72,7 @@ async function showHistory(deckId, onRestore) {
 // A click outside an open dialog (on its backdrop) closes it. The backdrop counts as the dialog
 // itself, so only a click whose point lies outside the dialog's box closes it.
 document.addEventListener('click', (e) => {
+  if (!e.target.closest('.row-menu, .deck-row-more')) document.querySelectorAll('.row-menu').forEach((m) => m.remove());
   const d = e.target;
   if (!(d instanceof HTMLDialogElement) || !d.open) return;
   const r = d.getBoundingClientRect();
@@ -299,7 +300,8 @@ async function renderDecks() {
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
     <div class="deck-list">${decks.map((d) => `
       <div class="deck-row" data-id="${d.id}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : [])]
-        .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div>${d.analysis ? analysisCell(d.analysis) : ''}</div>`).join('')
+        .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${d.analysis ? analysisCell(d.analysis) : ''}</div>
+        <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
   await wireSync(renderDecks);
   view.querySelector('#create').onclick = async () => {
@@ -307,7 +309,42 @@ async function renderDecks() {
     const { id } = await api('/api/decks', { method: 'POST', body: { name, game: view.querySelector('#newGame').value } });
     location.hash = `#/deck/${id}`;
   };
-  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = () => { location.hash = `#/deck/${p.dataset.id}`; }; });
+  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => { if (!e.target.closest('.deck-row-more, .row-menu') && !document.querySelector('.row-menu')) location.hash = `#/deck/${p.dataset.id}`; }; });
+  // Each row's error and warning counts from its checks, filled in as they come back
+  view.querySelectorAll('.deck-list .deck-row').forEach(async (row) => {
+    try {
+      const v = await api(`/api/decks/${row.dataset.id}/validate`);
+      const n = (level) => v.issues.filter((i) => i.level === level).length, errors = n('error'), warnings = n('warning');
+      row.querySelector('.deck-row-checks').innerHTML =
+        (errors ? `<span class="check-count error" title="${errors} error${errors === 1 ? '' : 's'}">✖ ${errors}</span>` : '')
+        + (warnings ? `<span class="check-count warning" title="${warnings} warning${warnings === 1 ? '' : 's'}">⚠ ${warnings}</span>` : '');
+    } catch { /* a deck whose game plugin is gone: no counts */ }
+  });
+  // ⋯ on a row: Analyze (its saved analysis updates in the row) or Sync (the deck's Sync dialog). While a menu is
+  // open, a click on a row only closes it.
+  view.querySelectorAll('.deck-row-more').forEach((btn) => {
+    btn.onclick = () => {
+      const row = btn.closest('.deck-row'), id = row.dataset.id, open = row.querySelector('.row-menu');
+      document.querySelectorAll('.row-menu').forEach((m) => m.remove());
+      if (open) return;
+      const menu = document.createElement('div');
+      menu.className = 'row-menu';
+      menu.innerHTML = '<button data-do="analyze">Analyze</button><button data-do="sync">Sync</button>';
+      row.appendChild(menu);
+      menu.onclick = async (e) => {
+        const what = e.target.dataset.do;
+        if (!what) return;
+        menu.remove();
+        if (what === 'sync') return openSyncDialog(id, renderDecks);
+        const cell = row.querySelector('.deck-row-cell'), before = cell.innerHTML;
+        cell.innerHTML = '<span class="muted">Drawing 100 hands…</span>';
+        try {
+          const a = await api(`/api/decks/${id}/analyze?n=100`, { method: 'POST' });
+          cell.innerHTML = a.n ? analysisCell(a) : `<span class="muted">${esc(a.note)}</span>`;
+        } catch (err) { cell.innerHTML = before; toast(err.message); }
+      };
+    };
+  });
 }
 
 // --- Deck page ---------------------------------------------------------------------
@@ -327,17 +364,6 @@ async function renderDeck(id) {
           <button id="history" title="Earlier versions of this deck, saved before each change">History</button>
           <button id="delete">Delete</button>
         </div>
-        <dialog class="sync-dialog" id="syncDialog">
-          <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
-          <h2>Sync</h2>
-          <div class="sync-action"><button id="sync" data-label="Sync from card-hub">Sync from card-hub</button>
-            <span class="muted">Get your cards and decks from card-hub, then reload this deck.</span></div>
-          <div class="sync-action"><button id="push">Push to card-hub</button>
-            <span class="muted">Write this deck to card-hub. Cards you don't own go on your card-hub want list.</span></div>
-          <div class="sync-action"><a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
-            <span class="muted">Open the deck as a text list, to copy or save.</span></div>
-          <p id="syncStatus"></p>
-        </dialog>
         <p id="importNote" class="import-note" hidden></p>
         <div class="panel add-panel" id="addPanel" hidden>
           <div class="row">
@@ -478,30 +504,7 @@ async function renderDeck(id) {
   view.querySelector('#edit').onclick = () => setEditing(!editing);
   view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name, renderAnalysis);
   view.querySelector('#history').onclick = () => showHistory(id, refresh);
-  // Sync from, push to and export sit in one dialog; it stays in the page, so a sync's progress keeps updating while it's closed
-  const syncDialog = view.querySelector('#syncDialog');
-  view.querySelector('#syncMenu').onclick = () => syncDialog.showModal();
-  syncDialog.querySelector('.dialog-x').onclick = () => syncDialog.close();
-  view.querySelector('#push').onclick = async (e) => {
-    const btn = e.currentTarget, el = view.querySelector('#syncStatus');
-    const push = async (force) => {
-      btn.disabled = true; btn.textContent = 'Pushing…';
-      try {
-        const r = await api(`/api/decks/${id}/push`, { method: 'POST', body: { force } });
-        el.textContent = `Pushed to card-hub: ${r.owned_cards} cards from your collection` +
-          (r.wanted_cards ? `, ${r.wanted_cards} you don't own on your want list${r.wanted_added ? ` (${r.wanted_added} new)` : ''}.` : '.');
-        el.className = 'sync-status ok';
-        await refresh();
-      } catch (err) {
-        if (err.status === 409 && !force) {
-          if (confirm(`${err.message}\n\nPush anyway and replace the card-hub version? (Sync first to see its changes.)`)) return push(true);
-          el.textContent = 'Not pushed: the deck changed in card-hub. Sync from card-hub to get its version (yours stays in History).';
-        } else el.textContent = `Not pushed: ${err.message}`;
-        el.className = 'sync-status bad';
-      } finally { btn.disabled = false; btn.textContent = 'Push to card-hub'; }
-    };
-    push(false);
-  };
+  view.querySelector('#syncMenu').onclick = () => openSyncDialog(id, refresh);
   view.querySelector('#go').onclick = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
   view.querySelector('#rename').onclick = async () => {
@@ -518,7 +521,6 @@ async function renderDeck(id) {
     location.hash = '#/decks';
   };
   await refresh();
-  await wireSync(refresh);   // reload this deck (not the whole page) when a sync finishes
   if (!deck.cards.length) setEditing(true);   // a new, empty deck opens ready to add cards
 }
 
@@ -596,7 +598,7 @@ async function renderBrowse(rows, unresolved, tabs) {
 }
 
 // The card-hub sync bar (cards and decks in one sync), shown on the Decks and Collection pages.
-// The deck page has its own #sync button (with a shorter data-label) and #syncStatus, in its Sync dialog.
+// A deck's own Sync dialog is openSyncDialog.
 const syncBar = () => `<div class="row sync-bar"><button class="primary" id="sync">Sync cards and decks from card-hub</button>
   <span id="syncStatus"></span></div>`;
 
@@ -622,13 +624,71 @@ function showSync(st) {
   }
   const r = st.last;
   if (!r) { el.textContent = ''; return; }
-  const when = new Date(r.at).toLocaleString();
   el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
-  el.textContent = r.ok
+  el.textContent = lastSyncText(r);
+  if (showSync.wasRunning) { showSync.wasRunning = false; showSync.onDone?.(); }
+}
+
+// A finished sync's result in words.
+function lastSyncText(r) {
+  const when = new Date(r.at).toLocaleString();
+  return r.ok
     ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} with no plugin for their game. `
       + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_unchanged ? `, ${r.decks_unchanged} unchanged in card-hub (local edits kept)` : ''}${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (game not recognised and no matched cards to tell from: ${(r.decks_skipped_names || []).join(', ')})` : ''}.`)
     : `Last sync ${when} failed: ${r.error}`;
-  if (showSync.wasRunning) { showSync.wasRunning = false; showSync.onDone?.(); }
+}
+
+// One deck's Sync dialog: sync cards and decks from card-hub, push this deck to card-hub, or export its list.
+// Progress and results show in the dialog; `onChange` runs after a sync or push finishes, if the page hasn't changed.
+async function openSyncDialog(deckId, onChange) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'sync-dialog';
+  dlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
+    <h2>Sync</h2>
+    <div class="sync-action"><button class="sd-sync">Sync from card-hub</button>
+      <span class="muted">Get your cards and decks from card-hub, then reload this deck.</span></div>
+    <div class="sync-action"><button class="sd-push">Push to card-hub</button>
+      <span class="muted">Write this deck to card-hub. Cards you don't own go on your card-hub want list.</span></div>
+    <div class="sync-action"><a href="/api/decks/${deckId}/export" target="_blank"><button>Export list</button></a>
+      <span class="muted">Open the deck as a text list, to copy or save.</span></div>
+    <p class="sd-status sync-status"></p>`;
+  const page = location.hash, syncBtn = dlg.querySelector('.sd-sync'), pushBtn = dlg.querySelector('.sd-push');
+  const status = (text, cls = '') => { const el = dlg.querySelector('.sd-status'); el.textContent = text; el.className = `sd-status sync-status ${cls}`; };
+  const changed = () => { if (location.hash === page) onChange?.(); };
+  let started = false;
+  // Keeps polling after the dialog closes, so the page still reloads when the sync ends
+  const poll = (st) => {
+    syncBtn.disabled = st.running;
+    syncBtn.textContent = st.running ? 'Syncing…' : 'Sync from card-hub';
+    if (st.running) {
+      status(st.total ? `${st.phase}: ${st.done} / ${st.total}` : `${st.phase}…`);
+      setTimeout(async () => poll(await api('/api/collection/sync')), 1000);
+      return;
+    }
+    if (st.last) status(lastSyncText(st.last), st.last.ok ? 'ok' : 'bad');
+    if (started) { started = false; changed(); }
+  };
+  syncBtn.onclick = async () => { started = true; poll(await api('/api/collection/sync', { method: 'POST' })); };
+  const push = async (force) => {
+    pushBtn.disabled = true; pushBtn.textContent = 'Pushing…';
+    try {
+      const r = await api(`/api/decks/${deckId}/push`, { method: 'POST', body: { force } });
+      status(`Pushed to card-hub: ${r.owned_cards} cards from your collection` +
+        (r.wanted_cards ? `, ${r.wanted_cards} you don't own on your want list${r.wanted_added ? ` (${r.wanted_added} new)` : ''}.` : '.'), 'ok');
+      changed();
+    } catch (err) {
+      if (err.status === 409 && !force) {
+        if (confirm(`${err.message}\n\nPush anyway and replace the card-hub version? (Sync first to see its changes.)`)) return push(true);
+        status('Not pushed: the deck changed in card-hub. Sync from card-hub to get its version (yours stays in History).', 'bad');
+      } else status(`Not pushed: ${err.message}`, 'bad');
+    } finally { pushBtn.disabled = false; pushBtn.textContent = 'Push to card-hub'; }
+  };
+  pushBtn.onclick = () => push(false);
+  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  poll(await api('/api/collection/sync'));
 }
 
 // ✓ + game name for rows a plugin handles, ✗ + the source's game name for rows none does.
