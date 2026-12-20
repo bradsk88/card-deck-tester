@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import random
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -482,6 +483,7 @@ class BattleRequest(BaseModel):
     decks: list[int]           # [your deck, the opponent's]
     seed: int | None = None
     n: int = 100               # games, for /api/battles/many
+    choices: list[str] = []    # your choices so far, for /api/battles/live
 
 
 async def battle_decks(req):
@@ -503,6 +505,18 @@ async def play_battle(req: BattleRequest):
     """One test battle between two decks, every step recorded for the page to replay."""
     g, decks, names = await battle_decks(req)
     return (await battle.play(g, decks, names, req.seed)).to_dict()
+
+
+@app.post("/api/battles/live")
+async def play_live_battle(req: BattleRequest):
+    """A battle you play as the first deck: the game replayed from `seed` (picked when not given) with your `choices`
+    so far, up to the next one it needs (`pending`: the prompt and its options), or to the end."""
+    g, decks, names = await battle_decks(req)
+    seed = random.randrange(1 << 30) if req.seed is None else req.seed
+    try:
+        return (await battle.live(g, decks, names, seed, req.choices)).to_dict()
+    except battle.BadChoice as e:
+        raise HTTPException(400, str(e))
 
 
 @app.post("/api/battles/many")

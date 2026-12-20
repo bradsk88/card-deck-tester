@@ -230,3 +230,85 @@ def test_trial_brings_the_line_and_counts_plays(tmp_path, monkeypatch):
     assert set(line["played_in"]) == {"o-1", "o-2"} and 0 < line["played_in"]["o-1"] <= 4
     missed = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-2", opponent=opp, n=4, outs=["o-3"], ins=[])))
     assert missed["n"] == 4 and "line" not in missed
+
+
+class ChoosingOrchard(StockedOrchard):
+    """Orchard where each turn's player picks: play the drawn card, or keep it in hand (the AI always plays it).
+    Keeping is off when the hand is full (3)."""
+    async def play_battle(self, t):
+        for p in (0, 1):
+            t.shuffle(p)
+        p = 0
+        while True:
+            t.next_turn(p)
+            drawn = t.draw(p)
+            if not drawn:
+                return t.end(1 - p, f"{t.names[p]} has no cards left.")
+            full = len(t.zone(p, "hand")) > 3
+            pick = t.choose(p, "Play the card you drew?", [
+                {"id": "play", "label": "Play it", "uids": [drawn[0].uid]},
+                {"id": "keep", "label": "Keep it", "uids": [drawn[0].uid], **({"off": "Hand is full"} if full else {})}])
+            if pick == "keep":
+                p = 1 - p
+                continue
+            front = t.zone(p, "front")
+            with t.step(f"{t.names[p]} plays {drawn[0].card.name}", p):
+                if not front:
+                    t.move(drawn[0], "front")
+                else:
+                    t.attach(drawn[0], front[0])
+                    if len(front[0].attached) >= 3:
+                        return t.end(p, f"{t.names[p]}'s tree is grown.")
+            p = 1 - p
+
+
+def test_a_live_game_stops_at_the_persons_first_choice():
+    t = run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, []))
+    d = t.to_dict()
+    assert t.winner is None and not t.reason
+    assert d["pending"]["p"] == 0 and d["pending"]["prompt"] == "Play the card you drew?"
+    assert [o["id"] for o in d["pending"]["options"]] == ["play", "keep"]
+    assert d["humans"] == [0] and d["choices"] == []
+
+
+def test_a_live_game_replays_its_choices_and_the_ai_plays_its_own_seat():
+    one = run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["keep"])).to_dict()
+    two = run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["keep", "play"])).to_dict()
+    assert two["steps"][:len(one["steps"])] == one["steps"]      # the same game, one choice further
+    assert one["pending"]["p"] == 0 and two["pending"]["p"] == 0  # the AI's turns ran between them
+    assert any(s["log"] == "AI plays Sapling" for s in one["steps"])
+
+
+def test_a_live_game_plays_to_the_end_with_enough_choices():
+    t = run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["play"] * 4))
+    assert t.pending is None and t.winner == 0 and t.reason == "You's tree is grown."
+
+
+def test_a_live_choice_that_isnt_an_option_or_is_off_is_refused():
+    import pytest
+    with pytest.raises(battle.BadChoice):
+        run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["dance"]))
+    with pytest.raises(battle.BadChoice):       # hand full after 3 keeps: keeping is off
+        run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["keep"] * 4))
+    with pytest.raises(battle.BadChoice):       # more choices than the game takes
+        run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["play"] * 5))
+
+
+def test_live_battle_api(tmp_path, monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from card_deck_tester import db, main
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    with db.connect() as c:
+        ids = [c.execute("INSERT INTO decks (game, name) VALUES ('orchard', ?)", (n,)).lastrowid for n in ("Apples", "Pears")]
+        for i in ids:
+            c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (i,))
+    monkeypatch.setattr(main, "game_or_404", lambda key: ChoosingOrchard())
+    first = run(main.play_live_battle(main.BattleRequest(decks=ids)))
+    assert first["pending"]["p"] == 0 and isinstance(first["seed"], int)
+    nxt = run(main.play_live_battle(main.BattleRequest(decks=ids, seed=first["seed"], choices=["play"])))
+    assert nxt["steps"][:len(first["steps"])] == first["steps"] and nxt["choices"] == ["play"]
+    with pytest.raises(HTTPException) as e:
+        run(main.play_live_battle(main.BattleRequest(decks=ids, seed=first["seed"], choices=["dance"])))
+    assert e.value.status_code == 400

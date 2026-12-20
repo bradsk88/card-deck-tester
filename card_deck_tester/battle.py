@@ -45,6 +45,14 @@ class TurnLimit(Exception):
     pass
 
 
+class Pending(Exception):
+    """A human player's choice is needed and none is given yet (see `Table.choose`)."""
+
+
+class BadChoice(ValueError):
+    pass
+
+
 class Table:
     def __init__(self, zones, decks, names, seed=None, deck_zone="deck"):
         """zones: [BattleZone]; decks: [[Card], [Card]] (one entry per copy), placed unshuffled in `deck_zone`."""
@@ -62,6 +70,10 @@ class Table:
         self.turn_players = [None]  # whose turn each turn number was
         self.scores = {}            # {turn number: what was scored that turn} (see `score`)
         self.played_ids = [set() for _ in decks]   # per player: ids of the cards it played (see `played`)
+        self.humans = set()         # seats a person plays (see `choose`)
+        self.choices = []           # their choices so far, in order: option ids
+        self.used = 0               # how many of `choices` the game has taken
+        self.pending = None         # the choice the game stopped at: {"p", "prompt", "options"}
         self.pieces = {}
         self.players = [{z.key: [] for z in zones} for _ in decks]
         for p, cards in enumerate(decks):
@@ -127,6 +139,22 @@ class Table:
         heads = self.rng.random() < 0.5
         self._op({"op": "flip", "heads": heads, "label": label})
         return heads
+
+    def choose(self, player, prompt, options):
+        """Ask the person playing seat `player` to pick one of `options` ([{"id", "label", "uids": the pieces it
+        involves, "off": why it can't be picked now (optional)}]). -> the picked option's id, or None for a seat
+        the game's AI plays (the plugin decides as usual). With no choice left to take, the game stops here
+        (`Pending`) and the page asks; the next request replays the game from its seed with that choice added."""
+        if player not in self.humans:
+            return None
+        if self.used == len(self.choices):
+            self.pending = {"p": player, "prompt": prompt, "options": options}
+            raise Pending()
+        pick = self.choices[self.used]
+        if not any(o["id"] == pick and not o.get("off") for o in options):
+            raise BadChoice(f"choice {self.used + 1} ({pick}) isn't one of the options at '{prompt}'")
+        self.used += 1
+        return pick
 
     # --- Moving pieces ------------------------------------------------------------------
 
@@ -212,7 +240,8 @@ class Table:
         return {"seed": self.seed, "names": self.names, "winner": self.winner, "reason": self.reason, "turns": self.turn,
                 "zones": [vars(z) for z in self.zones], "cards": cards,
                 "pieces": {x.uid: {"card": x.card.id, "owner": x.owner} for x in self.pieces.values()},
-                "start": self.start, "steps": self.steps}
+                "start": self.start, "steps": self.steps, "humans": sorted(self.humans), "choices": self.choices,
+                "pending": self.pending}
 
 
 async def play(game, decks, names, seed=None):
@@ -223,6 +252,26 @@ async def play(game, decks, names, seed=None):
     except TurnLimit:
         table.turn = MAX_TURNS
         table.end(None, f"Still going after {MAX_TURNS} turns: a draw.")
+    if table.winner is None and not table.reason:
+        table.end(None, "The game stopped without a winner.")
+    return table
+
+
+async def live(game, decks, names, seed, choices, humans=(0,)):
+    """A game in which a person plays the seats `humans`: replayed from `seed` with their `choices` so far (option
+    ids, see `Table.choose`) up to the next one needed. -> the Table, with `pending` set unless the game is over.
+    Raises BadChoice when a choice doesn't fit."""
+    table = Table(game.battle_zones, decks, names, seed)
+    table.humans, table.choices = set(humans), list(choices)
+    try:
+        await game.play_battle(table)
+    except Pending:
+        return table
+    except TurnLimit:
+        table.turn = MAX_TURNS
+        table.end(None, f"Still going after {MAX_TURNS} turns: a draw.")
+    if table.used < len(table.choices):
+        raise BadChoice(f"the game ended before choice {table.used + 1}")
     if table.winner is None and not table.reason:
         table.end(None, "The game stopped without a winner.")
     return table
