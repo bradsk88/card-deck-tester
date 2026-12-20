@@ -149,8 +149,7 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
-      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${aboutLink({ ...x, message: x.card_message || x.message })}
-        ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
+      <div class="card-issues">${issueBars(c)}</div>
       ${(c.collection_gaps || []).map((m) => `<div class="card-issue error rule-cant-use">✖ ${esc(m)}</div>`).join('')}
       ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
@@ -168,6 +167,11 @@ async function showCard(game, id, opts = {}) {
     want = i;
     show(i).catch((err) => { want = at; toast(err.message); });
   };
+  // The bars above the card's text: its checks (or heads-ups) from the list it was opened from
+  function issueBars(c) {
+    return (opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${aboutLink({ ...x, message: x.card_message || x.message })}
+        ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('');
+  }
   dlg.addEventListener('click', async (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();
     const about = ev.target.closest('[data-show-card]');
@@ -186,7 +190,10 @@ async function showCard(game, id, opts = {}) {
       if (c.id !== shown) return;     // stepped to another card meanwhile
       buttons.forEach((b) => { b.disabled = false; });
       const status = dlg.querySelector('.card-add-status');
-      if (n > before) { status.innerHTML = `<span class="card-added">✓ Added</span> · ${inDeckText(shown)}`; }
+      if (n > before) {
+        status.innerHTML = `<span class="card-added">✓ Added</span> · ${inDeckText(shown)}`;
+        dlg.querySelector('.card-issues').innerHTML = issueBars(c);   // e.g. now every owned copy is in
+      }
       return;
     }
     const build = ev.target.closest('#buildAround');
@@ -532,9 +539,11 @@ async function renderDeck(id, openCard) {
     return [{ level: 'warning', rule: 'shared_copies', uses, message: `You own ${owned} of this card, but your decks already use ${used}:` }];
   }
   function resultIssues(cid) {
-    if (cardIssues[cid]) return cardIssues[cid];
-    const c = resultRows[cid];
-    return c ? sharedHeadsUp(c.owned, c.other_decks) : [];
+    const c = resultRows[cid], base = cardIssues[cid] || (c ? sharedHeadsUp(c.owned, c.other_decks) : []);
+    // Every copy you own is already in this deck (more than that: the ownership check says so instead)
+    if (!c?.owned || qtyOf(cid) < c.owned || base.some((i) => i.rule === 'ownership')) return base;
+    return [{ level: 'warning', rule: 'all_added', message: c.owned === 1 ? "You've added the only copy you own to this deck."
+      : `You've added all ${c.owned} copies you own to this deck.` }, ...base];
   }
   function refreshBadges() {
     view.querySelectorAll('#results .card[data-id]').forEach((el) => {
