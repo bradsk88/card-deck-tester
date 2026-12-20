@@ -117,6 +117,8 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
+      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)}">${x.level === 'error' ? '✖' : '⚠'} ${esc(x.message)}
+        ${x.decks?.length ? `<div class="card-issue-links">See it in ${x.decks.map((d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}">${esc(d.name)}</a>`).join(', ')}</div>` : ''}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
@@ -132,6 +134,7 @@ async function showCard(game, id, opts = {}) {
   };
   dlg.addEventListener('click', async (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();
+    if (ev.target.closest('.card-issue-links a')) return dlg.close();   // the link's hash change opens the other deck
     const s = ev.target.closest('[data-step]');
     if (s) return step(Number(s.dataset.step));
     const build = ev.target.closest('#buildAround');
@@ -377,7 +380,8 @@ async function renderDecks() {
 
 // --- Deck page ---------------------------------------------------------------------
 
-async function renderDeck(id) {
+// `openCard`: a card id whose popup opens once the deck is shown (a "See it in" link from another deck)
+async function renderDeck(id, openCard) {
   view.innerHTML = `
     <div class="deck-page">
       <section>
@@ -414,7 +418,7 @@ async function renderDeck(id) {
       </aside>
     </div>`;
 
-  let deck, flagged = {}, short = {};
+  let deck, flagged = {}, short = {}, cardIssues = {};
   let editing = false;
   const qtyOf = (cid) => (deck.cards.find((c) => c.id === cid) || {}).quantity || 0;
 
@@ -486,9 +490,10 @@ async function renderDeck(id) {
 
   async function revalidate() {
     const v = await api(`/api/decks/${id}/validate`);
-    flagged = {}; short = {};
+    flagged = {}; short = {}; cardIssues = {};
     for (const i of v.issues) {           // outline the cards an error or warning is about
       if (i.level === 'info' || i.cards.length >= deck.cards.length) continue;   // whole-deck checks (e.g. size) outline nothing
+      for (const cid of i.cards) (cardIssues[cid] ||= []).push(i);              // and list it in the card's popup
       if (i.rule === 'ownership' || i.rule === 'shared_copies') {   // too few copies: a corner ribbon, not an outline
         for (const cid of i.cards) {
           const c = deck.cards.find((x) => x.id === cid);
@@ -531,7 +536,7 @@ async function renderDeck(id) {
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);
     // A card's popup steps through the list it was opened from: suggestions, the deck, or search results
     else if (t.dataset.show) showCardFrom(view.querySelectorAll('#suggestions [data-show]'), t, (x) => ({ game: deck.game, id: x.dataset.show }));
-    else if (t.dataset.card) showCardFrom(view.querySelectorAll('#deckCards [data-card]'), t, (x) => ({ game: deck.game, id: x.dataset.card }));
+    else if (t.dataset.card) showDeckCard(t);
     else if (t.matches('.card img')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }));
   });
   // Hovering a check highlights the cards it is about
@@ -571,8 +576,16 @@ async function renderDeck(id) {
     await api(`/api/decks/${id}`, { method: 'DELETE' });
     location.hash = '#/decks';
   };
+  function showDeckCard(t) {
+    showCardFrom(view.querySelectorAll('#deckCards [data-card]'), t, (x) => ({ game: deck.game, id: x.dataset.card }), { issuesFor: (cid) => cardIssues[cid] });
+  }
   await refresh();
   if (!deck.cards.length) setEditing(true);   // a new, empty deck opens ready to add cards
+  if (openCard) {
+    history.replaceState(null, '', `#/deck/${id}`);   // a reload or Back shows the deck, not the popup again
+    const t = [...view.querySelectorAll('#deckCards [data-card]')].find((x) => x.dataset.card === openCard);
+    if (t) { t.scrollIntoView({ block: 'center' }); showDeckCard(t); }
+  }
 }
 
 // --- Collection ----------------------------------------------------------------------
@@ -828,8 +841,8 @@ async function route() {
   view.replaceWith(fresh);
   view = fresh;
   try {
-    const m = hash.match(/^#\/deck\/(\d+)/);
-    if (m) await renderDeck(m[1]);
+    const m = hash.match(/^#\/deck\/(\d+)(?:\/card\/(.+))?/);
+    if (m) await renderDeck(m[1], m[2] && decodeURIComponent(m[2]));
     else if (hash.startsWith('#/collection')) await renderCollection();
     else if (hash.startsWith('#/settings')) {
       const g = hash.match(/^#\/settings\/game\/(.*)$/);

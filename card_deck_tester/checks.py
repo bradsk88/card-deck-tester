@@ -258,14 +258,17 @@ async def collection_gaps(game, cards):
 
 def shared_copies(deck, owned_qty, others):
     """Warnings for cards the deck shares with other decks when, together, they use more copies than owned.
-    deck: [(Card, qty)]. others: {card id: [(other deck name, qty)]}."""
+    deck: [(Card, qty)]. others: {card id: [(other deck name, qty, other deck id)]}; each warning lists those
+    decks under "decks", so the UI can link to them."""
     out = []
     for c, q in deck:
         elsewhere = others.get(c.id, [])
-        total, owned = q + sum(n for _, n in elsewhere), owned_qty.get(c.id, 0)
+        total, owned = q + sum(e[1] for e in elsewhere), owned_qty.get(c.id, 0)
         if elsewhere and total > owned and q <= owned:     # q > owned: the ownership warning already says so
-            where = ", ".join(f"{n} in “{name}”" for name, n in elsewhere)
-            out.append(issue("warning", "shared_copies", f"You own {owned} {c.name}, but your decks use {total}: {q} here, {where}.", [c.id]))
+            where = ", ".join(f"{e[1]} in “{e[0]}”" for e in elsewhere)
+            w = issue("warning", "shared_copies", f"You own {owned} {c.name}, but your decks use {total}: {q} here, {where}.", [c.id])
+            w["decks"] = [{"id": e[2], "name": e[0]} for e in elsewhere]
+            out.append(w)
     return out
 
 

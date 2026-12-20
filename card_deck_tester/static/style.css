@@ -186,4 +186,10 @@ dialog .card-img img { float: none; margin: 0; max-width: none; width: 100%; hei
 dialog .card-img img.loaded { opacity: 1; }
 /* A card whose requirements (e.g. what it evolves from) nothing in the collection meets */
 .card-gap { color: var(--warning); }
+/* a deck check about this card, in the deck card ribbon's colours (flat, not diagonal); flow-root keeps the bar beside the floated image */
+.card-issue { display: flow-root; background: var(--warning); color: #111; font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 4px; margin: 6px 0;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+.card-issue.error { background: var(--error); color: #fff; }
+.card-issue-links { margin-top: 4px; font-weight: 400; }
+.card-issue-links a { color: inherit; font-weight: 700; text-decoration: underline; }
 .card .gap { position: absolute; top: 4px; left: 4px; background: var(--warning); color: #111; border-radius: 10px; padding: 0 6px; font-weight: 700; cursor: help; }

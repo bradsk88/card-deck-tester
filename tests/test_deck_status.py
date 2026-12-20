@@ -21,14 +21,14 @@ def decks(tmp_path, monkeypatch):
 
 def test_new_decks_are_active_and_all_count(decks):
     assert main.deck_row(decks["Apples"])[0]["status"] is None
-    assert main.other_decks_cards(decks["Apples"], "orchard") == {"o-1": [("Pears", 2), ("Plums", 2)]}
+    assert main.other_decks_cards(decks["Apples"], "orchard") == {"o-1": [("Pears", 2, decks["Pears"]), ("Plums", 2, decks["Plums"])]}
 
 
 def test_draft_decks_dont_count_for_other_decks(decks):
     main.set_deck_status(decks["Pears"], DeckStatus(status="draft"))
-    assert main.other_decks_cards(decks["Apples"], "orchard") == {"o-1": [("Plums", 2)]}
+    assert main.other_decks_cards(decks["Apples"], "orchard") == {"o-1": [("Plums", 2, decks["Plums"])]}
     # the draft itself still sees the active decks it would share with
-    assert main.other_decks_cards(decks["Pears"], "orchard") == {"o-1": [("Apples", 2), ("Plums", 2)]}
+    assert main.other_decks_cards(decks["Pears"], "orchard") == {"o-1": [("Apples", 2, decks["Apples"]), ("Plums", 2, decks["Plums"])]}
     main.set_deck_status(decks["Pears"], DeckStatus(status="active"))
     assert main.deck_row(decks["Pears"])[0]["status"] is None
 

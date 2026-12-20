@@ -246,9 +246,10 @@ def test_met_requirement_still_suggests_other_versions_of_what_it_needs():
 def test_shared_copies_across_decks():
     from card_deck_tester.checks import shared_copies
     thorn = THORN[0]
-    others = {"s-2": [("Moss deck", 2)]}
+    others = {"s-2": [("Moss deck", 2, 7)]}
     [w] = shared_copies([(thorn, 2)], {"s-2": 2}, others)
     assert (w["level"], w["cards"], w["message"]) == ("warning", ["s-2"], "You own 2 Thornback, but your decks use 4: 2 here, 2 in “Moss deck”.")
+    assert w["decks"] == [{"id": 7, "name": "Moss deck"}]           # for the popup's links to the other decks
     assert shared_copies([(thorn, 2)], {"s-2": 4}, others) == []      # enough for both
     assert shared_copies([(thorn, 2)], {"s-2": 2}, {}) == []          # no other deck uses it
     assert shared_copies([(thorn, 3)], {"s-2": 2}, others) == []      # short on its own: the ownership warning says so

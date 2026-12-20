@@ -360,12 +360,12 @@ async def validate(deck_id: int):
 
 
 def other_decks_cards(deck_id, game):
-    """{card id: [(deck name, qty)]} over the game's other active decks (drafts don't use up copies)."""
+    """{card id: [(deck name, qty, deck id)]} over the game's other active decks (drafts don't use up copies)."""
     others = {}
     with db.connect() as conn:
-        for r in conn.execute("""SELECT dc.card_id, dc.quantity, d.name FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
+        for r in conn.execute("""SELECT dc.card_id, dc.quantity, d.name, d.id FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
                                  WHERE d.game = ? AND d.id != ? AND d.status IS NULL ORDER BY d.name""", (game, deck_id)):
-            others.setdefault(r["card_id"], []).append((r["name"], r["quantity"]))
+            others.setdefault(r["card_id"], []).append((r["name"], r["quantity"], r["id"]))
     return others
 
 
