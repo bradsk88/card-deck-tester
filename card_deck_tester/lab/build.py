@@ -157,9 +157,23 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     if total() < size:
         take_suggestions(size)
         more_copies()
-    # Still short: other owned cards the deck's resources suit (ones with no cost first), as many copies as fit
+    # Still short: other owned cards the deck's resources suit (ones with no cost first), as many copies as fit, each
+    # with what it needs first (its line); one whose needs the collection can't meet stays out
+    def meets(c):
+        held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
+        return all(any(all(sum(1 for x in held if cond.selector.matches(x)) >= cond.min for cond in route.conditions)
+                       for route in req.routes) for req in rules[c.id].requirements)
     for c in sorted((c for c in pool.values() if c.id not in deck and not rules[c.id].provides and on_kind(c)),
                     key=lambda c: (bool(rules[c.id].costs), -avail.get(c.id, 0))):
+        if c.id in deck:   # came in with another card's line
+            continue
+        line = await trial_line(game, [cards[cid] for cid, q in deck.items() for _ in range(q)], c)
+        if any(x.id not in pool for x in line) or not all(fits(x) and on_kind(x) for x in line):
+            continue
+        for x in line[:-1]:
+            add(x, f"Needed for {c.name}")
+        if not meets(c):
+            continue
         while add(c, "Fits the deck's resources"):
             pass
     # 5. Still short: resource cards with no copy limit, owned or not, one printing at a time (the deck's own first)
