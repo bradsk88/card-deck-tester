@@ -183,6 +183,8 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .dialog-x:hover { color: var(--text); }
 .dialog-actions { clear: both; text-align: center; padding-top: 16px; }
 .dialog-actions:empty { padding-top: 0; }
+.card-add-status { margin-top: 8px; font-size: 13px; }
+.card-added { color: var(--ok); font-weight: 700; }
 /* Card popup image: a card-sized slot showing the small image (already loaded by the grid) until
    the large one arrives, so stepping doesn't jump or flash empty */
 .card-img { float: left; width: 260px; max-width: 45%; aspect-ratio: 63 / 88; margin-right: 12px; border-radius: 8px;

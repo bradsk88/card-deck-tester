@@ -91,6 +91,8 @@ document.addEventListener('click', (e) => {
 });
 
 // `opts.buildAround` adds a button that starts a new deck holding the shown card and opens it.
+// `opts.onAdd(id)` (a deck's add search) adds Add, which adds a copy and stays open, and Add and close;
+// it resolves to the deck's new count of the card, which `opts.inDeck(id)` also gives.
 // `opts.list` ([{game, id}], with `id` among them) adds ‹ › buttons, and the ← → keys, that step
 // through that list in the same dialog; `opts.at` is where in it to start (else the first match).
 async function showCard(game, id, opts = {}) {
@@ -115,6 +117,7 @@ async function showCard(game, id, opts = {}) {
       if (j !== i) load(j).then((card) => { if (card.image_large) new Image().src = card.image_large; }).catch(() => {});
     }
   };
+  const inDeckText = (id) => { const n = opts.inDeck?.(id) || 0; return n ? `${n} in this deck` : 'Not in this deck yet'; };
   async function show(i) {
     const mine = ++seq;
     const card = await load(i);
@@ -133,7 +136,10 @@ async function showCard(game, id, opts = {}) {
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
-        ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}</div>
+        ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd
+        ? `<button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
+           <button type="button" id="cardAddClose" title="Add a copy to the deck and close">Add and close</button>
+           <div class="muted card-add-status">${inDeckText(c.id)}</div>` : ''}</div>
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
     if (list.length > 1) preload(i);
   }
@@ -148,6 +154,18 @@ async function showCard(game, id, opts = {}) {
     if (ev.target.closest('.card-issue-links a')) return dlg.close();   // the link's hash change opens the other deck
     const s = ev.target.closest('[data-step]');
     if (s) return step(Number(s.dataset.step));
+    const add = ev.target.closest('#cardAdd, #cardAddClose');
+    if (add) {
+      const shown = c.id, buttons = dlg.querySelectorAll('#cardAdd, #cardAddClose');
+      buttons.forEach((b) => { b.disabled = true; });
+      const before = opts.inDeck(shown), n = await opts.onAdd(shown);
+      if (add.id === 'cardAddClose' && n > before) return dlg.close();
+      if (c.id !== shown) return;     // stepped to another card meanwhile
+      buttons.forEach((b) => { b.disabled = false; });
+      const status = dlg.querySelector('.card-add-status');
+      if (n > before) { status.innerHTML = `<span class="card-added">✓ Added</span> · ${inDeckText(shown)}`; }
+      return;
+    }
     const build = ev.target.closest('#buildAround');
     if (!build) return;
     build.disabled = true;
@@ -574,7 +592,8 @@ async function renderDeck(id, openCard) {
     // A card's popup steps through the list it was opened from: suggestions, the deck, or search results
     else if (t.dataset.show) showCardFrom(view.querySelectorAll('#suggestions [data-show]'), t, (x) => ({ game: deck.game, id: x.dataset.show }));
     else if (t.dataset.card) showDeckCard(t);
-    else if (t.matches('.card img')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }));
+    else if (t.matches('.card img')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }),
+      { inDeck: qtyOf, onAdd: async (cid) => { await setQty(cid, qtyOf(cid) + 1); return qtyOf(cid); } });
   });
   // Hovering a check highlights the cards it is about
   const issues = view.querySelector('#issues');
