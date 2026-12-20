@@ -52,10 +52,15 @@ function ownedBadge(c) {
   return `<span class="owned split${avail ? '' : ' none-left'}" title="${esc(tip)}"><span class="avail">${avail}</span><span class="used">${used}</span></span>`;
 }
 
+// A red corner ribbon on a card that one of its requirements can't be met for from what you own (e.g. Ange
+// Floette without Prism Tower); its tooltip has the reasons
+const cantUse = (c) => (c.collection_gaps?.length
+  ? `<span class="deck-card-short rule-cant-use" title="${esc(c.collection_gaps.join('\n'))}">can't use</span>` : '');
+
 function cardTile(c, action) {
   const img = c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg">${esc(c.name)}</div>`;
   return `<div class="card" data-id="${esc(c.id)}">
-    ${img}${ownedBadge(c)}
+    ${img}${ownedBadge(c)}${cantUse(c)}
     <div>${esc(c.name)}</div><div class="muted">${esc(c.id)}</div>
     ${action ? `<button class="small" data-action="${action}" data-id="${esc(c.id)}">${action === 'add' ? '+ Add' : 'Pick'}</button>` : ''}
   </div>`;
@@ -146,7 +151,7 @@ async function showCard(game, id, opts = {}) {
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
       ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${aboutLink({ ...x, message: x.card_message || x.message })}
         ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
-      ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
+      ${(c.collection_gaps || []).map((m) => `<div class="card-issue error rule-cant-use">✖ ${esc(m)}</div>`).join('')}
       ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
@@ -575,7 +580,7 @@ async function renderDeck(id, openCard) {
           <div class="deck-card-thumb ${flagged[c.id] || ''}" data-card="${esc(c.id)}" title="${esc(c.name)}">
             ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
             ${c.quantity > 1 ? `<span class="deck-card-qty">×${c.quantity}</span>` : ''}
-            ${short[c.id] ? `<span class="deck-card-short rule-${short[c.id].rule}" title="${esc(short[c.id].title)}">${esc(short[c.id].label)}</span>` : ''}
+            ${cantUse(c) || (short[c.id] ? `<span class="deck-card-short rule-${short[c.id].rule}" title="${esc(short[c.id].title)}">${esc(short[c.id].label)}</span>` : '')}
             <div class="deck-card-edit"><button class="small" data-dec="${esc(c.id)}" title="Remove one">−</button><button class="small" data-inc="${esc(c.id)}" title="Add one">+</button></div>
           </div>`).join('')}</div></div>`;
     }).join('') || '<p class="muted">This deck is empty. Use <b>Edit deck</b> to add cards.</p>';
@@ -826,7 +831,7 @@ async function renderBrowse(rows, unresolved, tabs) {
       && words.every((w) => e.card.name.toLowerCase().includes(w)));
     view.querySelector('#bcount').textContent = `${shown.length} of ${cards.length} cards`;
     grid.innerHTML = shown.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)
-      .replace('<div>', (e.card.collection_gaps || []).length ? `<span class="gap" title="${esc(e.card.collection_gaps.join('\n'))}">⚠</span><div>` : '<div>')).join('')
+).join('')
       || `<p class="muted">${cards.length ? 'No cards match.' : 'No matched cards in your collection yet. Sync from card-hub, or match rows on the Rows tab.'}</p>`;
   };
   q.oninput = draw;

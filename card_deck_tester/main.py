@@ -62,6 +62,10 @@ async def search(game_key: str, q: str = "", owned_only: bool = False, section: 
         others = other_decks_cards(deck, game_or_404(game_key).key)
         for r in rows:
             r["other_decks"] = [{"id": i, "name": name, "qty": n} for name, n, i in others.get(r["id"], [])]
+    g = game_or_404(game_key)       # requirements nothing owned meets, for the "can't use" ribbon
+    gaps = await collection_gaps(g, list((await g.get_cards([r["id"] for r in rows])).values()))
+    for r in rows:
+        r["collection_gaps"] = gaps.get(r["id"], [])
     return rows
 
 
@@ -260,7 +264,8 @@ async def get_deck(deck_id: int):
     g = game_or_404(d["game"])
     cards = await g.get_cards([cid for cid, _ in entries])
     owned = collection.owned_counts(g.key)
-    d["cards"] = [{**card_json(cards[cid], owned), "quantity": q} for cid, q in entries if cid in cards]
+    gaps = await collection_gaps(g, list(cards.values()))
+    d["cards"] = [{**card_json(cards[cid], owned), "quantity": q, "collection_gaps": gaps[cid]} for cid, q in entries if cid in cards]
     return d
 
 
