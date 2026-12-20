@@ -44,6 +44,7 @@ class Game:
     limits = []               # [Limit], deck construction rules
     tallies = []              # [Tally], counts shown above a deck's checks
     opening_hand = OpeningHand()   # hand size, redraw rule, set-aside cards and turn draws for a test draw
+    any_resource = "any type pays"   # how a suggestion words a cost any resource pays
 
     def __init__(self):
         self.cache = Cache(self.key)

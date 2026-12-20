@@ -11,8 +11,8 @@ def issue(level, rule, message, cards=()):
     return {"level": level, "rule": rule, "message": message, "cards": sorted(set(cards))}
 
 
-def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sections=()):
-    """entries: [(Card, qty, CardRules)] - the deck.
+def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sections=(), any_resource="any type pays"):
+    """entries: [(Card, qty, CardRules)] - the deck. any_resource: how a reason words a cost any resource pays.
     owned: [(Card, CardRules)] - the collection, for suggestions. owned_qty: {card id: qty}."""
     owned_qty = owned_qty or {}
     entries = [(c, q, r) for c, q, r in entries if q > 0]
@@ -206,7 +206,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     for oc, r in owned:
         generic = [cost.label for cost in r.costs if not cost.resources]
         if generic and oc.name not in deck_labels:
-            suggest(oc, f"{', '.join(dict.fromkeys(generic))}: any type pays")
+            suggest(oc, f"{', '.join(dict.fromkeys(generic))}: {any_resource}")
 
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
@@ -343,7 +343,7 @@ async def check_deck(game, entries, others=None):
     owned_qty = collection.owned_counts(game.key)
     owned_cards = await game.get_cards(list(owned_qty))
     owned = [(c, await game.rules_for(c)) for c in owned_cards.values()]
-    result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections)
+    result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections, game.any_resource)
     result["issues"] += shared_copies([(c, q) for c, q, _ in deck], owned_qty, others or {})
     result["tallies"] = tallies([(c, q) for c, q, _ in deck], game.tallies)
     order = {"error": 0, "warning": 1, "info": 2}
