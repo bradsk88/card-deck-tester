@@ -467,7 +467,9 @@ async function showTrial(game, card) {
   const saved = JSON.parse(localStorage.getItem('battleDecks') || '[]');
   const first = (ids, not) => ids.find((x) => x !== not && decks.some((d) => d.id === x));
   const mine = first([here, saved[0], ...decks.map((d) => d.id)]);
-  const opp = first([Number(localStorage.getItem('trialOpponent')), saved[1], saved[0], ...decks.map((d) => d.id)], mine) ?? mine;
+  // The opponent: the last one picked here (first time: All), else the last one used on Battle
+  const pickedOpp = localStorage.getItem('trialOpponent') || 'all';
+  const opp = pickedOpp === 'all' ? 'all' : first([Number(pickedOpp), saved[1], saved[0], ...decks.map((d) => d.id)], mine) ?? mine;
   const options = (sel) => decks.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
   const nameOf = (id) => decks.find((d) => d.id === id).name;
   const n0 = Number(localStorage.getItem('trialGames')) || 50;
@@ -479,7 +481,7 @@ async function showTrial(game, card) {
       <p class="muted">Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.</p>
       <div class="trial-form">
         <label>Deck <select id="trDeck">${options(mine)}</select></label>
-        <label>Opponent <select id="trOpp">${options(opp)}</select></label>
+        <label>Opponent <select id="trOpp"><option value="all"${opp === 'all' ? ' selected' : ''} title="Every other deck whose checks pass, one per game in turn, starting over as needed">All decks that pass their checks</option>${options(opp)}</select></label>
         <label>Games per swap <input type="range" id="trN" min="2" max="100" value="${n0}"> <b id="trNOut">${n0}</b>
           <span class="muted">(more games: surer, but slower)</span></label>
       </div>
@@ -498,13 +500,15 @@ async function showTrial(game, card) {
   const signed = (d) => (d > 0 ? `+${d}` : d === 0 ? '±0' : `−${-d}`);
   const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   $('#trRun').onclick = async () => {
-    const mineRun = ++run, deck = Number($('#trDeck').value), opponent = Number($('#trOpp').value), n = Number($('#trN').value);
+    const mineRun = ++run, deck = Number($('#trDeck').value), all = $('#trOpp').value === 'all', n = Number($('#trN').value);
+    const opponent = all ? 'all' : Number($('#trOpp').value);
+    let oppIds = null;   // with All: the decks the deck as it is played, so every swap plays the same ones
     const live = () => mineRun === run;
     localStorage.setItem('trialGames', n);
     localStorage.setItem('trialOpponent', opponent);
     const out = $('.trial-out');
     $('.trial-setup').hidden = true;
-    out.innerHTML = `<div class="tr-head muted">${esc(nameOf(deck))} against ${esc(nameOf(opponent))} · ${n} games per swap</div>
+    out.innerHTML = `<div class="tr-head muted">${esc(nameOf(deck))} against ${all ? 'every deck that passes its checks' : esc(nameOf(opponent))} · ${n} games per swap</div>
       <div class="tr-arena">
         <div class="tr-faceoff">
           <div class="tr-card tr-in">${img(card)}<div class="tr-label">In: <b>${esc(card.name)}</b></div></div>
@@ -517,12 +521,19 @@ async function showTrial(game, card) {
       </div>
       <div class="row tr-tally"><span class="tr-status muted">Playing the deck as it is…</span><span class="spacer"></span><button type="button" id="trSkip" hidden>Skip to result</button></div>
       <div class="tr-tiles"></div><div class="tr-result"></div>`;
-    const go = (outId) => api(`/api/decks/${deck}/trial`, { method: 'POST', body: { card_id: card.id, opponent, n, out: outId } });
+    const go = (outId) => api(`/api/decks/${deck}/trial`, { method: 'POST',
+      body: { card_id: card.id, opponent: all ? null : opponent, opponents: oppIds, n, out: outId } });
     const chart = (past, cur) => { out.querySelector('.tr-chart-slot').innerHTML = trialChart(base.by_turn, past, cur); };
     let base, skip = false;
     try {
       base = await go(null);
       if (!live()) return;
+      if (all) {
+        oppIds = base.opponents.map((o) => o.id);
+        const names = base.opponents.map((o) => o.name);
+        out.querySelector('.tr-head').textContent = `${nameOf(deck)} against ${names.length === 1 ? names[0] : `${names.length} decks in turn (${names.join(', ')})`} · ${n} games per swap`
+          + (n < names.length ? ` · only the first ${n} get a game; more games per swap reach them all` : '');
+      }
       chart([], null);
       const swaps = base.swaps, results = [], past = [];
       if (!swaps.length) { out.querySelector('.tr-status').textContent = 'The deck has no other cards to swap out.'; return; }
@@ -596,7 +607,10 @@ async function showTrial(game, card) {
         ? `<p class="muted">With ${n} games a swap, a gap of ${Math.round(1.4 * Math.sqrt(n))} wins or fewer can be luck; more games per swap gives a surer answer.</p>` : '';
       const row = (x) => `<li><span>Out ${esc(x.name)}</span><span>${x.r.wins[0]}/${x.r.n}${x.r.draws ? ` +${x.r.draws} drawn` : ''}</span>
         <span class="${score(x.r) > score(base) ? 'trial-up' : score(x.r) < score(base) ? 'trial-down' : 'muted'}">${signed(score(x.r) - score(base))}</span></li>`;
-      out.querySelector('.tr-result').innerHTML = `${verdict}${luck}
+      // With several opponents: how the best swap did against each, next to the deck as it is
+      const each = base.opponents && base.opponents.length > 1
+        ? `<p class="muted tr-each">Against each: ${base.opponents.map((o, k) => `${esc(o.name)} ${best.r.per_opponent[k][0]}/${best.r.per_opponent[k][1]} <span class="${best.r.per_opponent[k][0] > base.per_opponent[k][0] ? 'trial-up' : best.r.per_opponent[k][0] < base.per_opponent[k][0] ? 'trial-down' : ''}">(as it is ${base.per_opponent[k][0]})</span>`).join(' · ')}</p>` : '';
+      out.querySelector('.tr-result').innerHTML = `${verdict}${each}${luck}
         <details class="trial-all"><summary>Every swap, best first</summary><ol class="trial-list">${results.map(row).join('')}</ol></details>
         <div class="dialog-actions"><button type="button" id="trAgain">Change and run again</button></div>`;
       out.querySelector('#trAgain').onclick = () => { run++; out.innerHTML = ''; $('.trial-setup').hidden = false; };

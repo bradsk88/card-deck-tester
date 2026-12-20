@@ -158,3 +158,19 @@ def test_trial_swaps_one_copy_of_each_deck_card(tmp_path, monkeypatch):
     assert [s["id"] for s in on_trial["swaps"]] == ["o-2"]     # the card on trial isn't a swap for itself
     with pytest.raises(HTTPException):
         run(main.trial(mine, main.TrialRequest(card_id="o-3", opponent=opp, out="o-9")))
+
+
+def test_trial_against_all_plays_the_other_legal_decks_in_turn(tmp_path, monkeypatch):
+    from card_deck_tester import db, main
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    with db.connect() as c:
+        ids = [c.execute("INSERT INTO decks (game, name) VALUES ('orchard', ?)", (n,)).lastrowid for n in ("Apples", "Figs", "Pears")]
+        for i in ids:
+            c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (i,))
+    monkeypatch.setattr(main, "game_or_404", lambda key: TrialOrchard())
+    base = run(main.trial(ids[0], main.TrialRequest(card_id="o-3", n=5)))
+    assert [o["name"] for o in base["opponents"]] == ["Figs", "Pears"]     # not the deck on trial
+    assert [g for _, g in base["per_opponent"]] == [3, 2] and base["wins"][0] == sum(w for w, _ in base["per_opponent"])
+    swap = run(main.trial(ids[0], main.TrialRequest(card_id="o-3", n=5, out="o-1", opponents=[ids[2]])))
+    assert swap["opponents"] == [{"id": ids[2], "name": "Pears"}] and swap["per_opponent"][0][1] == 5

@@ -264,14 +264,23 @@ def solo_turns(table):
     return [(card, " ".join(lines)) for card, lines in out.values()][:table.solo_turns]
 
 
-async def play_many(game, decks, names, n, seed=0, by_turn=0):
+async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None):
     """`n` games with seeds seed, seed+1, ... -> wins per player, draws, and the average game length in turns.
     With `by_turn`, also "by_turn": player 0's average score (`Table.score`) on each of its first `by_turn` turns,
-    over the games that lasted to that turn."""
+    over the games that lasted to that turn. With `rotation` ([(cards, name)]), player 1 is each of those in turn,
+    starting over as needed (decks[1] and names[1] unused), and "per_opponent" gives player 0's [wins, games]
+    against each."""
     wins, draws, turns = [0, 0], 0, 0
     scored, reached = [0] * by_turn, [0] * by_turn
+    per = [[0, 0] for _ in rotation or []]
     for i in range(n):
-        t = await play(game, decks, names, seed + i)
+        if rotation:
+            opp, opp_name = rotation[i % len(rotation)]
+            t = await play(game, [decks[0], opp], [names[0], opp_name], seed + i)
+            per[i % len(rotation)][1] += 1
+            per[i % len(rotation)][0] += t.winner == 0
+        else:
+            t = await play(game, decks, names, seed + i)
         turns += t.turn
         if t.winner is None:
             draws += 1
@@ -281,6 +290,8 @@ async def play_many(game, decks, names, n, seed=0, by_turn=0):
             scored[k] += t.scores.get(turn, 0)
             reached[k] += 1
     out = {"n": n, "wins": wins, "draws": draws, "avg_turns": round(turns / n, 1) if n else 0}
+    if rotation:
+        out["per_opponent"] = per
     if by_turn:
         out["by_turn"] = [round(s / r, 1) for s, r in zip(scored, reached) if r]
     return out

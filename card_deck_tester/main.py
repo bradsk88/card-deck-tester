@@ -515,21 +515,22 @@ TRIAL_TURNS = 10   # a trial charts the deck's score on its first this many turn
 
 class TrialRequest(BaseModel):
     card_id: str               # the card on trial
-    opponent: int              # the deck it battles
+    opponent: int | None = None   # the deck it battles; None = every other legal deck of the game, in turn
+    opponents: list[int] | None = None   # with opponent None: these decks in turn (a baseline's `opponents`)
     n: int = 10                # games per swap (1-200)
     out: str | None = None     # the deck card one copy of which it replaces; None = the deck as it is
 
 
 @app.post("/api/decks/{deck_id}/trial")
 async def trial(deck_id: int, req: TrialRequest):
-    """Trial a card in a deck: `n` test battles against `opponent` with one copy of `out` swapped for the card (or,
-    with no `out`, the deck as it is, to compare with). Every swap plays the same seeds, 0..n-1. -> wins, draws and
-    average game length, `by_turn` (the deck's average score on each of its first TRIAL_TURNS turns, the game's
-    `measure`), the `card`, and `swaps`: the deck's other cards, each a swap to try."""
+    """Trial a card in a deck: `n` test battles with one copy of `out` swapped for the card (or, with no `out`, the
+    deck as it is, to compare with). Against `opponent`, or with none, against every other deck of the game whose
+    checks pass, one per game in turn, starting over as needed (`opponents`, returned, then fixes that list for
+    the swaps). Every swap plays the same seeds, 0..n-1. -> wins, draws, average game length, `by_turn` (the
+    deck's average score on each of its first TRIAL_TURNS turns, the game's `measure`), the `card`, `swaps`: the
+    deck's other cards, each a swap to try, and with several opponents `opponents` [{id, name}] and
+    `per_opponent` [[wins, games]] in the same order."""
     g, rows = await deck_rows(deck_id)
-    g2, opp_rows = await deck_rows(req.opponent)
-    if g.key != g2.key:
-        raise HTTPException(400, "both decks must be for the same game")
     if not g.battle_zones:
         raise HTTPException(400, f"{g.label} has no test battles yet")
     card = (await g.get_cards([req.card_id])).get(req.card_id)
@@ -541,14 +542,39 @@ async def trial(deck_id: int, req: TrialRequest):
         if k is None:
             raise HTTPException(400, "that card isn't in the deck")
         deck[k] = card
-    opp = [c for c, q in opp_rows for _ in range(q)]
-    d, o = deck_row(deck_id)[0], deck_row(req.opponent)[0]
-    names = [d["name"], o["name"] if req.opponent != deck_id else f"{o['name']} (copy)"]
-    out = await battle.play_many(g, [deck, opp], names, max(1, min(req.n, 200)), by_turn=TRIAL_TURNS)
+    d = deck_row(deck_id)[0]
+    n = max(1, min(req.n, 200))
+    if req.opponent is not None:
+        g2, opp_rows = await deck_rows(req.opponent)
+        if g.key != g2.key:
+            raise HTTPException(400, "both decks must be for the same game")
+        o = deck_row(req.opponent)[0]
+        names = [d["name"], o["name"] if req.opponent != deck_id else f"{o['name']} (copy)"]
+        out = await battle.play_many(g, [deck, [c for c, q in opp_rows for _ in range(q)]], names, n, by_turn=TRIAL_TURNS)
+    else:
+        ids = req.opponents if req.opponents is not None else await legal_opponents(deck_id, d["game"])
+        if not ids:
+            raise HTTPException(400, "No other deck of this game passes its checks yet, so there's no one to play.")
+        rotation, listed = [], []
+        for i in ids:
+            o = deck_row(i)[0]
+            if o["game"] != g.key:
+                raise HTTPException(400, "both decks must be for the same game")
+            rotation.append(([c for c, q in (await deck_rows(i))[1] for _ in range(q)], o["name"]))
+            listed.append({"id": i, "name": o["name"]})
+        out = await battle.play_many(g, [deck, None], [d["name"], None], n, by_turn=TRIAL_TURNS, rotation=rotation)
+        out["opponents"] = listed
     brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
     out["measure"], out["card"] = g.measure, brief(card)
     out["swaps"] = [{**brief(c), "qty": q} for c, q in rows if c.id != card.id]
     return out
+
+
+async def legal_opponents(deck_id, game):
+    """The game's other decks whose checks pass (no errors), by name."""
+    with db.connect() as conn:
+        others = conn.execute("SELECT id FROM decks WHERE game = ? AND id != ? ORDER BY name", (game, deck_id)).fetchall()
+    return [r["id"] for r in others if (await validate(r["id"]))["ok"]]
 
 
 @app.get("/api/decks/{deck_id}/analysis")
