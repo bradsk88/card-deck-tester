@@ -1,0 +1,176 @@
+"""Build a deck around a card: a first deck from the collection, before any test battles improve it."""
+
+from .. import collection
+from ..checks import check
+from .lines import trial_line
+
+
+def deck_size(limits):
+    """The size a deck must reach: the smallest total a whole-deck limit allows (40 if the game sets none)."""
+    sizes = [lim.min for lim in limits if lim.selector is None and lim.per == "total" and lim.min]
+    return max(sizes) if sizes else 40
+
+
+def copy_cap(limits, card):
+    """How many copies of `card` a deck may hold under the game's per-name limits; None = no limit."""
+    caps = [lim.max for lim in limits if lim.per == "name" and lim.max is not None
+            and (lim.selector is None or lim.selector.matches(card))]
+    return min(caps) if caps else None
+
+
+def resource_share(decks):
+    """The share of a deck that is resource cards, from the user's decks ([[(Card, qty, CardRules)]]); 1/4 if none."""
+    shares = [sum(q for _, q, r in d if r.provides) / total for d in decks if (total := sum(q for _, q, _ in d))]
+    return sum(shares) / len(shares) if shares else .25
+
+
+async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True, share=None, seen=()):
+    """A first deck around `card` from the collection: the card and its line, then the collection's best suggestions
+    (the deck checks' ranking) one copy each until about a third of the deck is different cards, then resource cards
+    for what the deck's costs need (`share` of the deck, default 1/4), then more copies of its cards, in the order
+    they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
+    [(deck name, qty, ...)]}, the other active decks) use. With `fill_uncapped`, a deck still short is topped up
+    with resource cards that have no copy limit, owned or not, up to twice `share` (from the collection or `seen`, cards the user's decks
+    hold). The deck keeps to the resources the card and its line use: a suggestion that provides others, or whose
+    costs only others pay, is passed over. Every game limit is kept.
+    -> {"cards": [(Card, qty)], "steps": [(Card, reason)], "size": n, "short": n}"""
+    limits = game.limits
+    size = deck_size(limits)
+    owned_qty = collection.owned_counts(game.key)
+    used = {cid: sum(u[1] for u in uses) for cid, uses in others.items()}
+    avail = {cid: q if include_in_use else q - used.get(cid, 0) for cid, q in owned_qty.items()}
+    avail = {cid: q for cid, q in avail.items() if q > 0}
+    pool = await game.get_cards(list(avail))
+    rules = {cid: await game.rules_for(c) for cid, c in pool.items()}
+    rules[card.id] = await game.rules_for(card)
+    deck, order, steps = {}, [], []
+    cards = {**pool, card.id: card}
+    # Resource cards with no copy limit that the user's decks hold, for topping up past what is owned
+    spare = [c for c in seen if c.id not in pool and copy_cap(limits, c) is None]
+    for c in spare:
+        rules[c.id] = await game.rules_for(c)
+    spare = [c for c in spare if rules[c.id].provides]
+
+    def total():
+        return sum(deck.values())
+
+    def fits(c, kept=False):
+        n = deck.get(c.id, 0)
+        cap = copy_cap(limits, c)
+        if total() >= size or (cap is not None and n >= cap):
+            return False
+        if not kept and n >= avail.get(c.id, 0) and not (fill_uncapped and cap is None and rules[c.id].provides):
+            return False
+        for lim in limits:   # group caps (e.g. one of a kind of card per deck)
+            if lim.per == "total" and lim.selector is not None and lim.max is not None and lim.selector.matches(c):
+                if sum(q for cid, q in deck.items() if lim.selector.matches(cards[cid])) >= lim.max:
+                    return False
+        return True
+
+    def add(c, reason, kept=False):
+        if not fits(c, kept):
+            return False
+        cards[c.id] = c
+        if c.id not in deck:
+            order.append(c.id)
+        deck[c.id] = deck.get(c.id, 0) + 1
+        steps.append((c, reason))
+        return True
+
+    # 1. The card, and what it needs to be played first
+    for c in await trial_line(game, [], card):
+        rules.setdefault(c.id, await game.rules_for(c))
+        add(c, "The card to build around" if c.id == card.id else f"Needed for {card.name}", kept=True)
+    # The deck's resources: what the line's costs name (none: what the first suggestion with a cost names)
+    kinds = set().union(*(cost.resources for cid in deck for cost in rules[cid].costs))
+    providers = [c for c in [*pool.values(), *spare] if rules[c.id].provides]
+
+    def on_kind(c):
+        r = rules[c.id]
+        if r.provides and kinds and not r.provides.resources <= kinds:
+            return False
+        return not kinds or not r.costs or any(cost.resources <= kinds for cost in r.costs)
+
+    def seed_resources():   # one of each resource the deck uses, so the checks rank what it can pay for first
+        for res in sorted(kinds):
+            if not any(rules[cid].provides and res in rules[cid].provides.resources for cid in deck):
+                for c in sorted((p for p in providers if res in rules[p.id].provides.resources and on_kind(p)),
+                                key=lambda p: (copy_cap(limits, p) is not None, -avail.get(p.id, 0))):
+                    if add(c, f"{game.resource_label(res)} for the deck's costs"):
+                        break
+    seed_resources()
+    # 2. The collection's best suggestions for the deck so far, one copy each
+    owned = [(c, rules[c.id]) for c in pool.values()]
+
+    def take_suggestions(distinct):
+        while len(deck) < distinct and total() < size:
+            entries = [(cards[cid], q, rules[cid]) for cid, q in deck.items()]
+            sugg = check(entries, limits, avail, owned, game.resource_label, game.sections, game.any_resource,
+                         game.variant_word)["suggestions"]
+            for s in sugg:
+                line = [pool[x["card_id"]] for x in s["line"] if x["card_id"] in pool]
+                if line and all(x.id not in deck for x in line) and all(fits(x) and on_kind(x) for x in line):
+                    for x in line:
+                        add(x, s["reason"])
+                    if not kinds:
+                        kinds.update(*(cost.resources for x in line for cost in rules[x.id].costs))
+                        seed_resources()
+                    break
+            else:
+                return
+    take_suggestions(size // 3)
+    # 3. Resource cards for the deck's costs, most-needed resource first
+    need = {}
+    for cid in deck:
+        for cost in rules[cid].costs:
+            for res in cost.resources:
+                if not kinds or res in kinds:   # a card's off-kind costs (it has one the deck pays) need nothing
+                    need[res] = need.get(res, 0) + deck[cid]
+    goal = round(size * (share if share is not None else .25))
+    have = lambda: sum(q for cid, q in deck.items() if rules[cid].provides)
+    weights = sorted(need.items(), key=lambda kv: -kv[1])
+    while have() < goal and weights:
+        grew = False
+        for res, w in weights:
+            if have() >= goal:
+                break
+            target = goal * w / sum(x for _, x in weights)
+            got = sum(q for cid, q in deck.items() if rules[cid].provides and res in rules[cid].provides.resources)
+            if got >= target:
+                continue
+            for c in sorted((p for p in providers if res in rules[p.id].provides.resources and on_kind(p)),
+                            key=lambda p: (copy_cap(limits, p) is not None, -avail.get(p.id, 0))):
+                if add(c, f"{game.resource_label(res)} for the deck's costs"):
+                    grew = True
+                    break
+        if not grew:
+            break
+    # 4. More copies of the deck's cards, in the order they came in; still short, more suggestions and copies
+    def more_copies():
+        grew = True
+        while total() < size and grew:
+            grew = False
+            for cid in list(order):
+                if not rules[cid].provides and total() < size and add(cards[cid], "Another copy"):
+                    grew = True
+    more_copies()
+    if total() < size:
+        take_suggestions(size)
+        more_copies()
+    # Still short: other owned cards the deck's resources suit (ones with no cost first), as many copies as fit
+    for c in sorted((c for c in pool.values() if c.id not in deck and not rules[c.id].provides and on_kind(c)),
+                    key=lambda c: (bool(rules[c.id].costs), -avail.get(c.id, 0))):
+        while add(c, "Fits the deck's resources"):
+            pass
+    # 5. Still short: resource cards with no copy limit, owned or not
+    if fill_uncapped:
+        uncapped = [c for c in providers if copy_cap(limits, c) is None
+                    and (not need or rules[c.id].provides.resources & set(need))]
+        while total() < size and uncapped and have() < 2 * goal:   # never more than twice the share
+            before = total()
+            for c in uncapped:
+                if have() < 2 * goal:
+                    add(c, "Fills the deck (no copy limit)")
+            if total() == before:
+                break
+    return {"cards": [(cards[cid], deck[cid]) for cid in order], "steps": steps, "size": size, "short": size - total()}

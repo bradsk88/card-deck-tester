@@ -1,0 +1,94 @@
+"""Deck Lab's first build around a card, with a made-up game: creatures grow (Sproutling -> Thornback) and pay
+costs with Sun or Rain crystals; Sun Crystals have no copy limit, everything else 3 per name; decks hold 20."""
+
+import asyncio
+
+from card_deck_tester import main  # noqa: F401  (main first: lab imports it)
+from card_deck_tester import collection, game
+from card_deck_tester.lab.build import build_deck, copy_cap, resource_share
+from card_deck_tester.model import (Card, CardRules, Condition, Cost, Limit, Provides, Requirement, Route, Section,
+                                    Selector)
+
+
+def creature(id, name, *costs, grows_from=None):
+    rules = CardRules(costs=[Cost(f"Attack {i}", set(c)) for i, c in enumerate(costs)])
+    if grows_from:
+        rules.requirements.append(Requirement("grows from", [Route([Condition(Selector.of(name=grows_from),
+                                                                             grows_from)])]))
+    return Card(id, name, "creature", tags={"creature"}), rules
+
+
+def crystal(id, kind):
+    return Card(id, f"{kind.title()} Crystal", "crystal", tags={"crystal", "basic-crystal"}), \
+        CardRules(provides=Provides({kind}))
+
+
+CARDS = dict((c.id, (c, r)) for c, r in [
+    creature("c1", "Sproutling", ("sun",)),
+    creature("c2", "Thornback", ("sun",), grows_from="Sproutling"),
+    creature("c3", "Rainling", ("rain",)),
+    creature("c4", "Ember", ("rain",), ()),   # one cost only Rain pays, one any crystal pays
+    (Card("p1", "Grow Potion", "spell", tags={"spell"}), CardRules()),
+    crystal("k1", "sun"),
+    crystal("k2", "rain"),
+])
+
+
+class Garden(game.Game):
+    key, label = "garden-build", "Garden"
+    sections = [Section("creature", "Creatures"), Section("spell", "Spells"), Section("crystal", "Crystals")]
+    limits = [Limit("Deck has {have} cards; it must have 20.", min=20, max=20),
+              Limit("{have} copies of {name}; the limit is 3.", Selector.of(not_tags=["basic-crystal"]),
+                    per="name", max=3)]
+
+    async def get_card(self, card_id):
+        return CARDS.get(card_id, (None,))[0]
+
+    async def search(self, query):
+        return [c for c, _ in CARDS.values() if c.name == query]
+
+    async def card_rules(self, card):
+        return CARDS[card.id][1]
+
+
+OWNED = {"c1": 3, "c2": 2, "c3": 3, "c4": 2, "p1": 3, "k1": 2, "k2": 4}
+
+
+def build(monkeypatch, others=None, include_in_use=True, seen=()):
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(OWNED))
+    g = Garden()
+    return asyncio.run(build_deck(g, CARDS["c2"][0], others or {}, include_in_use, True, .25, seen))
+
+
+def counts(built):
+    return {c.name: q for c, q in built["cards"]}
+
+
+def test_build_keeps_the_card_its_line_and_its_resource(monkeypatch):
+    built = build(monkeypatch, seen=[CARDS["k1"][0]])
+    have = counts(built)
+    assert [c.name for c, _ in built["cards"][:2]] == ["Sproutling", "Thornback"]   # the line, prerequisite first
+    assert "Rain Crystal" not in have and "Rainling" not in have   # the deck keeps to the line's Sun
+    assert have["Ember"] == 2   # its any-crystal cost fits, but its Rain cost asks for no Rain Crystal
+    assert have["Sproutling"] == 3 and have["Thornback"] == 2 and have["Grow Potion"] == 3   # owned copies, cap 3
+
+
+def test_build_caps_resource_cards_at_twice_the_share(monkeypatch):
+    built = build(monkeypatch, seen=[CARDS["k1"][0]])
+    assert counts(built)["Sun Crystal"] == 10   # 2 owned, topped up (no copy limit) to twice 1/4 of 20
+    assert built["short"] == 0
+
+
+def test_build_without_cards_in_use_takes_only_free_copies(monkeypatch):
+    others = {"c1": [("Other deck", 2)], "p1": [("Other deck", 3)]}
+    have = counts(build(monkeypatch, others, include_in_use=False))
+    assert have["Sproutling"] == 1 and "Grow Potion" not in have
+    assert counts(build(monkeypatch, others))["Sproutling"] == 3   # default: copies in other decks count
+
+
+def test_copy_cap_and_resource_share():
+    assert copy_cap(Garden.limits, CARDS["k1"][0]) is None and copy_cap(Garden.limits, CARDS["c1"][0]) == 3
+    sun, rules = CARDS["k1"]
+    sprout, srules = CARDS["c1"]
+    assert resource_share([[(sun, 1, rules), (sprout, 3, srules)]]) == .25
+    assert resource_share([]) == .25

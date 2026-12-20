@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from .. import battle, db
 from .. import main as core
+from .build import build_deck, resource_share
 from .lines import trial_line
 
 router = APIRouter()
@@ -109,3 +110,42 @@ async def trial_opponents(deck_id, game):
     return [deck_id] + [r["id"] for r in others]
 
 
+
+
+class BuildRequest(BaseModel):
+    card_id: str
+    include_in_use: bool = True   # use copies other active decks already hold
+    fill_uncapped: bool = True    # top a short deck up with resource cards that have no copy limit, owned or not
+
+
+@router.post("/api/games/{game_key}/lab-build")
+async def lab_build(game_key: str, req: BuildRequest):
+    """Build a first deck around a card from the collection (`build.build_deck`) and save it as a draft named
+    "<card> (Deck Lab)". The resource share is the user's active decks' average. -> {deck_id, name, size, short,
+    steps: [{id, name, image, reason}], ok, issues} (the new deck's checks)."""
+    g = core.game_or_404(game_key)
+    card = (await g.get_cards([req.card_id])).get(req.card_id)
+    if not card:
+        raise HTTPException(404, "card not found")
+    with db.connect() as conn:
+        mine = [r["id"] for r in conn.execute("SELECT id FROM decks WHERE game = ? AND status IS NULL", (g.key,))]
+    with db.connect() as conn:
+        held = [r["card_id"] for r in conn.execute(
+            "SELECT DISTINCT dc.card_id FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id WHERE d.game = ?", (g.key,))]
+    seen = list((await g.get_cards(held)).values())
+    decks = []
+    for i in mine:
+        rows = (await core.deck_rows(i))[1]
+        decks.append([(c, q, await g.rules_for(c)) for c, q in rows])
+    others = core.other_decks_cards(-1, g.key)
+    built = await build_deck(g, card, others, req.include_in_use, req.fill_uncapped, resource_share(decks), seen)
+    name = f"{card.name} (Deck Lab)"
+    with db.connect() as conn:
+        deck_id = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'draft')",
+                               (g.key, name, f"Built around {card.name} ({card.id}) by Deck Lab")).lastrowid
+        conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
+                         [(deck_id, c.id, q) for c, q in built["cards"]])
+    checked = await core.validate(deck_id)
+    return {"deck_id": deck_id, "name": name, "size": built["size"], "short": built["short"], "ok": checked["ok"],
+            "issues": [i for i in checked["issues"] if i["level"] == "error"],
+            "steps": [{"id": c.id, "name": c.name, "image": c.image, "reason": why} for c, why in built["steps"]]}
