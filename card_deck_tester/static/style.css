@@ -296,82 +296,8 @@ button.link:hover { text-decoration: underline; }
 .bt-log li.turn { margin-top: 6px; font-weight: 600; color: var(--muted); }
 .bt-log li.now { background: rgba(224, 180, 58, 0.22); color: var(--text); }
 
-/* Trial a card in a deck */
-.card-trial { margin-top: 10px; }
-.trial-dialog { width: min(920px, 94vw); max-width: none; }
-.trial-form { display: grid; gap: 10px; margin-top: 8px; }
-.trial-form input[type=range] { vertical-align: middle; width: 200px; }
-.tr-head { margin: -4px 0 6px; }
-.tr-arena { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-.tr-faceoff { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; padding: 8px 0 26px 22px; }
-.tr-card { width: 130px; text-align: center; transition: transform .45s cubic-bezier(.3,1.6,.5,1), opacity .45s, filter .45s; }
-.tr-card img, .tr-card .noimg { width: 130px; height: 181px; border-radius: 7px; display: block; object-fit: cover; }
-.tr-card .noimg { display: flex; align-items: center; justify-content: center; border: 1px dashed var(--line); color: var(--muted); font-size: 13px; padding: 6px; box-sizing: border-box; }
-.tr-label { font-size: 12px; margin-top: 4px; min-height: 30px; }
-/* A stack of cards: each one under the top peeks out above and to the left by --i steps */
-.tr-stack { position: relative; width: 100%; aspect-ratio: 130 / 181; }
-.tr-stack-card { position: absolute; inset: 0; transform: translate(calc(var(--i) * -12%), calc(var(--i) * -13%)); z-index: calc(10 - var(--i)); }
-.tr-stack-card img, .tr-stack-card .noimg { width: 100% !important; height: 100% !important; }
-.tr-stack-card .noimg { background: var(--panel); align-items: flex-start !important; border-style: solid !important; }
-.tr-in .tr-stack, .tr-out .tr-stack { margin-top: calc((var(--n) - 1) * 13%); }
-/* In a tile the stack fans out sideways, the top card on the right */
-.tr-tile:has(.tr-stack) { width: auto; }
-.tr-tile .tr-stack { width: calc(38px + (var(--n) - 1) * 22px); height: 53px; aspect-ratio: auto; }
-.tr-tile .tr-stack-card { right: auto; width: 38px; transform: none; left: calc((var(--n) - 1 - var(--i)) * 22px); }
-.tr-tile .tr-stack-card .noimg { font-size: 7px; }
-.tr-line-opt span { font-weight: 600; }
-.tr-vs { position: relative; width: 70px; text-align: center; font-weight: 800; font-size: 26px; color: var(--accent); }
-.tr-vs.busy { animation: tr-pulse .5s ease-in-out infinite alternate; }
-@keyframes tr-pulse { from { transform: scale(1); } to { transform: scale(1.25); } }
-.tr-enter { animation: tr-enter .3s ease-out; }
-@keyframes tr-enter { from { transform: translateX(80px) rotate(6deg); opacity: 0; } }
-.tr-card.win { transform: scale(1.1); filter: drop-shadow(0 0 14px var(--ok)); }
-.tr-in.lose { transform: translateY(16px) rotate(-10deg) scale(.88); opacity: .35; filter: grayscale(1); }
-.tr-out.lose { transform: translateY(16px) rotate(10deg) scale(.88); opacity: .35; filter: grayscale(1); }
-.tr-card.tie { animation: tr-shake .45s; }
-@keyframes tr-shake { 25% { transform: translateX(-6px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-3px); } }
-.tr-in.win { filter: drop-shadow(0 0 14px var(--ok)); }
-.tr-out.win { filter: drop-shadow(0 0 14px var(--error)); }
-.tr-badge { z-index: 30; position: absolute; left: 50%; top: 100%; transform: translate(-50%, 8px); white-space: nowrap; font-size: 15px; }
-.tr-badge.good, .tr-badge.bad, .tr-badge.even { animation: tr-pop .35s ease-out; }
-.tr-badge.good { color: var(--ok); } .tr-badge.bad { color: var(--error); } .tr-badge.even { color: var(--muted); }
-@keyframes tr-pop { from { transform: translate(-50%, 8px) scale(.2); opacity: 0; } 70% { transform: translate(-50%, 8px) scale(1.3); } }
-.tr-chart-box { flex: 1 1 380px; min-width: 300px; }
-.tr-chart-title { font-size: 13px; margin-bottom: 2px; }
-.tr-chart-slot { position: relative; }
-/* The verdict as a rubber stamp over the chart */
-.tr-stamp { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) rotate(-12deg); padding: 6px 16px;
-  border: 4px double currentColor; border-radius: 8px; font-size: 30px; font-weight: 900; letter-spacing: 3px;
-  text-transform: uppercase; white-space: nowrap; background: rgba(20, 22, 26, .55); opacity: .9; pointer-events: none;
-  animation: tr-stamp .35s cubic-bezier(.3, 1.4, .5, 1) both; }
-.tr-stamp.good { color: var(--ok); } .tr-stamp.bad { color: var(--error); } .tr-stamp.even { color: var(--muted); }
-@keyframes tr-stamp { from { transform: translate(-50%, -50%) rotate(-12deg) scale(2.2); opacity: 0; } }
-.tr-chart .tr-base { fill: none; stroke: var(--muted); stroke-width: 2.5; stroke-dasharray: 6 4; }
-.tr-chart .tr-past { fill: none; stroke-width: 1.2; opacity: .3; }
-.tr-chart .tr-past.good { stroke: var(--ok); } .tr-chart .tr-past.bad { stroke: var(--error); } .tr-chart .tr-past.even { stroke: var(--muted); }
-.tr-chart .tr-cur { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: tr-draw .45s ease-out forwards; }
-@keyframes tr-draw { to { stroke-dashoffset: 0; } }
-.tr-key-base { background: var(--muted); } .tr-key-cur { background: var(--accent); }
-.tr-tally { margin-top: 4px; }
-.tr-tiles { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.tr-tile { position: relative; width: 38px; animation: tr-tile .3s ease-out; }
-.tr-tile img, .tr-tile .noimg { width: 38px; height: 53px; border-radius: 3px; display: block; object-fit: cover; border: 2px solid var(--line); box-sizing: border-box; }
-.tr-tile .noimg { font-size: 8px; line-height: 1.1; padding: 2px; overflow: hidden; color: var(--muted); text-align: center; }
-.tr-tile.good img, .tr-tile.good .noimg { border-color: var(--ok); } .tr-tile.bad img, .tr-tile.bad .noimg { border-color: var(--error); opacity: .6; }
-.tr-tile b { z-index: 20; position: absolute; bottom: 1px; left: 0; right: 0; text-align: center; font-size: 11px; background: rgba(0,0,0,.65); }
-.tr-tile.good b { color: var(--ok); } .tr-tile.bad b { color: var(--error); }
-.tr-tile.stencil { animation: none; opacity: .28; filter: grayscale(1); }
-.tr-tile.stencil img, .tr-tile.stencil .noimg { border-style: dashed; }
-.tr-progress { height: 4px; background: var(--line); border-radius: 2px; margin-top: 4px; overflow: hidden; }
-.tr-progress i { display: block; height: 100%; width: 0; background: var(--accent); }
-@keyframes tr-tile { from { transform: scale(.2); opacity: 0; } }
-.trial-verdict { font-weight: 600; margin: 14px 0 4px; }
-.trial-verdict.good { color: var(--ok); }
-.trial-verdict.bad { color: var(--error); }
-.trial-warn { font-weight: 600; color: var(--warning); margin: 14px 0 4px; }
-.trial-all > summary { cursor: pointer; margin-top: 8px; }
-.trial-list { max-height: 260px; overflow-y: auto; padding-left: 24px; margin: 6px 0 0; }
-.trial-list li span:first-child { display: inline-block; min-width: 50%; }
-.trial-list li span + span { display: inline-block; min-width: 70px; text-align: right; }
-.trial-up { color: var(--ok); }
-.trial-down { color: var(--error); }
+/* A module's chin: its actions along the bottom edge of a card dialog (the module styles its own) */
+.card-dialog:has(.card-chin) { padding-bottom: 0; }
+.card-chin { clear: both; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px -1em 0; padding: 10px 1em;
+  border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
+.chin-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }

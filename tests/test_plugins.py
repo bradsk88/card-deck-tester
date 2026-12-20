@@ -53,3 +53,27 @@ def test_games_list_carries_the_games_own_words(monkeypatch):   # unpaid_label, 
     monkeypatch.setattr(game, "_games", {"gardens": Gardens(), "orchard": Orchard()})
     assert [g["unpaid_label"] for g in main.list_games()] == ["can't pay", "out of season"]
     assert [g["variant_word"] for g in main.list_games()] == ["version", "cutting"]
+
+
+def test_modules_load_on_every_page_from_their_own_folder():
+    """A module (main.MODULES) ships its own static files: the page loads each one after the core's, and they're
+    served from /modules/<key>/ with no-cache, like the core's."""
+    from fastapi.testclient import TestClient
+    from card_deck_tester import main
+    client = TestClient(main.app)
+    page = client.get("/")
+    assert page.headers["cache-control"] == "no-cache"
+    for m in main.MODULES:
+        for a in m.ASSETS:
+            assert f"/modules/{m.KEY}/{a}" in page.text
+            assert page.text.index("/static/app.js") < page.text.index(f"/modules/{m.KEY}/{a}")
+            r = client.get(f"/modules/{m.KEY}/{a}")
+            assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
+def test_module_routes_sit_under_api_once():
+    """A module's routes keep the core's paths (/api/decks/<id>/trial), not a doubled prefix."""
+    from card_deck_tester import main
+    paths = set(main.app.openapi()["paths"])
+    assert "/api/decks/{deck_id}/trial" in paths and "/api/decks/{deck_id}/trial-line" in paths
+    assert not any(p.startswith("/api/api/") for p in paths)

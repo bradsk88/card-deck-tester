@@ -6,12 +6,12 @@ from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import battle, collection, db, game as games, versions
-from .checks import card_leads_to, check_deck, collection_gaps, trial_line
+from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text
 from .hand import draw_opening_hand
 from .model import TurnNotes
@@ -510,103 +510,6 @@ async def play_battles(req: BattleRequest):
     return {"names": names, **await battle.play_many(g, decks, names, max(1, min(req.n, 500)), req.seed or 0)}
 
 
-TRIAL_TURNS = 10   # a trial charts the deck's score on its first this many turns
-
-
-class TrialRequest(BaseModel):
-    card_id: str               # the card on trial
-    opponent: int | None = None   # the deck it battles; None = every other legal deck of the game, in turn
-    opponents: list[int] | None = None   # with opponent None: these decks in turn (a baseline's `opponents`)
-    n: int = 10                # games per swap (1-200)
-    out: str | None = None     # the deck card one copy of which it replaces; None = the deck as it is
-    outs: list[str] | None = None   # instead of `out`: deck cards taken out, one copy per entry
-    ins: list[str] | None = None    # with `outs`: the cards put in (default the card); [] = just take them out
-    seed: int = 0              # games use seeds seed..seed+n-1 (a recheck of the best swaps uses fresh ones)
-
-
-@app.post("/api/decks/{deck_id}/trial")
-async def trial(deck_id: int, req: TrialRequest):
-    """Trial a card in a deck: `n` test battles with one copy of `out` swapped for the card (or, with no `out`, the
-    deck as it is, to compare with). Against `opponent`, or with none, against every other deck of the game whose
-    checks pass, one per game in turn, starting over as needed (`opponents`, returned, then fixes that list for
-    the swaps). With `outs`, one copy of each of those comes out and `ins` go in (a line: the card and what it needs;
-    none: how much the deck misses a card). Every swap uses seeds seed..seed+n-1 (not the same games: one card
-    changed changes every shuffle). `played_in`: {card id: the games in which it was played} for the cards put in
-    (the deck as it is: the card's `line`). `line` (the deck as it is only): the card and the pieces a trial brings
-    so it can be played (`checks.trial_line`). -> wins, draws, average game length, `by_turn` (the
-    deck's average score on each of its first TRIAL_TURNS turns, the game's `measure`), the `card`, `swaps`: the
-    deck's other cards, each a swap to try, and with several opponents `opponents` [{id, name}] and
-    `per_opponent` [[wins, games]] in the same order."""
-    g, rows = await deck_rows(deck_id)
-    if not g.battle_zones:
-        raise HTTPException(400, f"{g.label} has no test battles yet")
-    card = (await g.get_cards([req.card_id])).get(req.card_id)
-    if not card:
-        raise HTTPException(404, "card not found")
-    deck = [c for c, q in rows for _ in range(q)]
-    line = None if req.outs is not None or req.out is not None else await trial_line(g, deck, card)
-    outs = req.outs if req.outs is not None else [req.out] if req.out is not None else []
-    ins = [card.id] if req.ins is None and outs else req.ins or []
-    for cid in outs:
-        k = next((i for i, c in enumerate(deck) if c.id == cid), None)
-        if k is None:
-            raise HTTPException(400, "that card isn't in the deck")
-        del deck[k]
-    extra = await g.get_cards(ins)
-    if any(cid not in extra for cid in ins):
-        raise HTTPException(404, "card not found")
-    deck += [extra[cid] for cid in ins]
-    watch = list(dict.fromkeys(ins or [x.id for x in line or [card]]))
-    d = deck_row(deck_id)[0]
-    n = max(1, min(req.n, 200))
-    if req.opponent is not None:
-        g2, opp_rows = await deck_rows(req.opponent)
-        if g.key != g2.key:
-            raise HTTPException(400, "both decks must be for the same game")
-        o = deck_row(req.opponent)[0]
-        names = [d["name"], o["name"] if req.opponent != deck_id else f"{o['name']} (copy)"]
-        out = await battle.play_many(g, [deck, [c for c, q in opp_rows for _ in range(q)]], names, n, req.seed,
-                                     by_turn=TRIAL_TURNS, watch=watch)
-    else:
-        ids = req.opponents if req.opponents is not None else await legal_opponents(deck_id, d["game"])
-        if not ids:
-            raise HTTPException(400, "No other deck of this game passes its checks yet, so there's no one to play.")
-        rotation, listed = [], []
-        for i in ids:
-            o = deck_row(i)[0]
-            if o["game"] != g.key:
-                raise HTTPException(400, "both decks must be for the same game")
-            rotation.append(([c for c, q in (await deck_rows(i))[1] for _ in range(q)], o["name"]))
-            listed.append({"id": i, "name": o["name"]})
-        out = await battle.play_many(g, [deck, None], [d["name"], None], n, req.seed, by_turn=TRIAL_TURNS,
-                                     rotation=rotation, watch=watch)
-        out["opponents"] = listed
-    brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
-    out["measure"], out["card"] = g.measure, brief(card)
-    out["swaps"] = [{**brief(c), "qty": q} for c, q in rows if c.id != card.id]
-    if line is not None:
-        out["line"] = [brief(c) for c in line]
-    return out
-
-
-@app.get("/api/decks/{deck_id}/trial-line")
-async def get_trial_line(deck_id: int, card_id: str):
-    """The cards a trial of `card_id` in the deck brings in: [card] alone, or the pieces it needs first, then it."""
-    g, rows = await deck_rows(deck_id)
-    card = (await g.get_cards([card_id])).get(card_id)
-    if not card:
-        raise HTTPException(404, "card not found")
-    line = await trial_line(g, [c for c, q in rows for _ in range(q)], card)
-    return [{"id": c.id, "name": c.name, "image": c.image} for c in line]
-
-
-async def legal_opponents(deck_id, game):
-    """The game's other decks whose checks pass (no errors), by name."""
-    with db.connect() as conn:
-        others = conn.execute("SELECT id FROM decks WHERE game = ? AND id != ? ORDER BY name", (game, deck_id)).fetchall()
-    return [r["id"] for r in others if (await validate(r["id"]))["ok"]]
-
-
 @app.get("/api/decks/{deck_id}/analysis")
 def get_analysis(deck_id: int):
     """The deck's latest saved Analyze run (null if none), with `changed`: the deck's cards differ from then."""
@@ -653,7 +556,21 @@ class RevalidatedStatic(StaticFiles):
 
 app.mount("/static", RevalidatedStatic(directory=STATIC), name="static")
 
+# Modules: features built on the core (its API, its card dialog) that keep to their own package, router and
+# static files, as a plugin would. Each has `router`, `KEY`, `STATIC` (a folder) and `ASSETS` (its files there,
+# loaded on every page after the core's).
+from . import lab   # noqa: E402  (imports this module's helpers)
+
+MODULES = [lab]
+for m in MODULES:
+    app.include_router(m.router)
+    app.mount(f"/modules/{m.KEY}", RevalidatedStatic(directory=m.STATIC), name=f"module-{m.KEY}")
+
 
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
+    with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as f:
+        page = f.read()
+    tags = "".join(f'  <link rel="stylesheet" href="/modules/{m.KEY}/{a}">\n' if a.endswith(".css")
+                   else f'  <script src="/modules/{m.KEY}/{a}"></script>\n' for m in MODULES for a in m.ASSETS)
+    return HTMLResponse(page.replace("</body>", tags + "</body>"), headers={"Cache-Control": "no-cache"})

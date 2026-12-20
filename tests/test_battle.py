@@ -5,6 +5,7 @@ import asyncio
 from card_deck_tester import battle
 from card_deck_tester.battle import BattleZone, Table
 from card_deck_tester.game import Game
+from card_deck_tester.lab import api as lab_api
 from card_deck_tester.model import Card
 
 ZONES = [BattleZone("deck", "Deck", "pile", hidden=True, area="right"), BattleZone("hand", "Hand", "hand", line=2),
@@ -149,15 +150,15 @@ def test_trial_swaps_one_copy_of_each_deck_card(tmp_path, monkeypatch):
         c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 9), (?, 'o-2', 1)", (mine, mine))
         c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (opp,))
     monkeypatch.setattr(main, "game_or_404", lambda key: TrialOrchard())
-    base = run(main.trial(mine, main.TrialRequest(card_id="o-3", opponent=opp, n=4)))
+    base = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-3", opponent=opp, n=4)))
     assert base["n"] == 4 and sum(base["wins"]) + base["draws"] == 4
     assert [s["id"] for s in base["swaps"]] == ["o-1", "o-2"] and base["swaps"][0]["qty"] == 9
-    swap = run(main.trial(mine, main.TrialRequest(card_id="o-3", opponent=opp, n=4, out="o-2")))
+    swap = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-3", opponent=opp, n=4, out="o-2")))
     assert swap["n"] == 4
-    on_trial = run(main.trial(mine, main.TrialRequest(card_id="o-1", opponent=opp, n=2)))
+    on_trial = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-1", opponent=opp, n=2)))
     assert [s["id"] for s in on_trial["swaps"]] == ["o-2"]     # the card on trial isn't a swap for itself
     with pytest.raises(HTTPException):
-        run(main.trial(mine, main.TrialRequest(card_id="o-3", opponent=opp, out="o-9")))
+        run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-3", opponent=opp, out="o-9")))
 
 
 def test_trial_against_all_plays_the_other_legal_decks_in_turn(tmp_path, monkeypatch):
@@ -169,10 +170,10 @@ def test_trial_against_all_plays_the_other_legal_decks_in_turn(tmp_path, monkeyp
         for i in ids:
             c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (i,))
     monkeypatch.setattr(main, "game_or_404", lambda key: TrialOrchard())
-    base = run(main.trial(ids[0], main.TrialRequest(card_id="o-3", n=5)))
+    base = run(lab_api.trial(ids[0], lab_api.TrialRequest(card_id="o-3", n=5)))
     assert [o["name"] for o in base["opponents"]] == ["Figs", "Pears"]     # not the deck on trial
     assert [g for _, g in base["per_opponent"]] == [3, 2] and base["wins"][0] == sum(w for w, _ in base["per_opponent"])
-    swap = run(main.trial(ids[0], main.TrialRequest(card_id="o-3", n=5, out="o-1", opponents=[ids[2]])))
+    swap = run(lab_api.trial(ids[0], lab_api.TrialRequest(card_id="o-3", n=5, out="o-1", opponents=[ids[2]])))
     assert swap["opponents"] == [{"id": ids[2], "name": "Pears"}] and swap["per_opponent"][0][1] == 5
 
 
@@ -216,14 +217,14 @@ def test_trial_brings_the_line_and_counts_plays(tmp_path, monkeypatch):
         c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (opp,))
     monkeypatch.setattr(main, "game_or_404", lambda key: Grove())
     # Nothing owned: the Sapling is the first printing a name search finds
-    base = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4)))
+    base = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-2", opponent=opp, n=4)))
     assert [x["id"] for x in base["line"]] == ["o-4", "o-2"] and base["played_in"] == {"o-4": 0, "o-2": 0}
     # An owned printing comes first
     with db.connect() as c:
         c.execute("INSERT INTO collection (game, source, source_id, card_id, name, quantity) VALUES ('orchard', 'cardhub', 'x', 'o-1', 'Sapling', 1)")
-    base = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4)))
+    base = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-2", opponent=opp, n=4)))
     assert [x["id"] for x in base["line"]] == ["o-1", "o-2"]
-    line = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4, outs=["o-3", "o-3"], ins=["o-1", "o-2"])))
+    line = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-2", opponent=opp, n=4, outs=["o-3", "o-3"], ins=["o-1", "o-2"])))
     assert set(line["played_in"]) == {"o-1", "o-2"} and 0 < line["played_in"]["o-1"] <= 4
-    missed = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4, outs=["o-3"], ins=[])))
+    missed = run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-2", opponent=opp, n=4, outs=["o-3"], ins=[])))
     assert missed["n"] == 4 and "line" not in missed

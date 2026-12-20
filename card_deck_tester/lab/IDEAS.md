@@ -1,0 +1,27 @@
+# Deck Lab: ideas not built yet
+
+Heavy analyses for later, built on the same trial engine as "Trial in a deck" and "Find the best deck for this"
+(`api.trial`, `lines.trial_line`, the staged line search and the 200-game recheck in `static/lab.js`).
+
+## Every card's best deck
+
+For every card in the collection, find the deck it improves most, a swap being required (the card always replaces
+something; with a line, as many cards come out as go in). That is "Find the best deck for this" run for each
+owned card, collected into one table: card, best deck, swap, rechecked gain, and whether the gain is beyond luck.
+
+Cost: one card in one deck is about 46 swaps at n games plus 2 x 200 rechecks; a line adds up to 20 line swaps.
+With 18 decks that is about 850 trial runs per card before the rechecks, so a collection of hundreds of cards is
+hours to days. It needs to run in the background (a server-side job with progress, resumable, results stored per
+card and deck version) rather than in the browser like the per-card button. Cheaper first passes to consider: skip
+cards a deck's checks say it can't use, few games per swap with the recheck only for the top few cards per deck.
+
+## Build the best deck from one kept card
+
+Start from a single card that must stay, and grow a deck around it: add the cards (and lines) that win the most test
+battles, one swap at a time, until the deck is full and passes its checks, then improve it by swaps until no swap
+gains beyond luck. A hill climb on the trial engine, each step judged on fresh games (the best of many swaps is partly
+the luckiest). Variants: keep a set of cards rather than one; draw only from owned cards, or allow a short list of
+cards to buy.
+
+Cost: each step tries every candidate card, so the candidate pool (the collection, filtered by the game's checks for
+the kept card) sets the price; like the first idea it is a background job with a saved result.
