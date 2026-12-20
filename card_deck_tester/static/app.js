@@ -78,15 +78,27 @@ document.addEventListener('click', (e) => {
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
 });
 
-async function showCard(game, id) {
+// `opts.buildAround` adds a button that starts a new deck holding this card and opens it.
+async function showCard(game, id, opts = {}) {
   const c = await api(`/api/games/${encodeURIComponent(game)}/cards/${encodeURIComponent(id)}`);
   const dlg = document.createElement('dialog');
   dlg.innerHTML = `${c.image_large || c.image ? `<img src="${esc(c.image_large || c.image)}">` : ''}
     <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
     ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
-    <form method="dialog" style="clear:both"><button>Close</button></form>`;
+    <form method="dialog" style="clear:both">${opts.buildAround
+      ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button> ' : ''}<button>Close</button></form>`;
   document.body.appendChild(dlg);
   dlg.addEventListener('close', () => dlg.remove());
+  const build = dlg.querySelector('#buildAround');
+  if (build) build.onclick = async () => {
+    build.disabled = true;
+    try {
+      const { id: deckId } = await api('/api/decks', { method: 'POST', body: { name: `${c.name} deck`, game } });
+      await api(`/api/decks/${deckId}/cards`, { method: 'PUT', body: { card_id: c.id, quantity: 1 } });
+      dlg.close();
+      location.hash = `#/deck/${deckId}`;
+    } catch (e) { build.disabled = false; toast(e.message); }
+  };
   dlg.showModal();
 }
 
@@ -376,13 +388,19 @@ async function renderDeck(id) {
 
 // --- Collection ----------------------------------------------------------------------
 
+// Collection page: Browse (#/collection) shows the owned cards as a grid to pick a card to build a
+// deck around; Rows (#/collection/rows) is the card-hub rows table, for matching rows to cards.
 async function renderCollection() {
   view.innerHTML = '<p class="muted">Loading collection…</p>';
   const rows = await api('/api/collection');
   const unresolved = rows.filter((r) => !r.card_id && r.game);
+  const browsing = !location.hash.startsWith('#/collection/rows');
+  const tabs = `<span class="view-tabs"><a href="#/collection" class="${browsing ? 'active' : ''}">Browse</a>
+    <a href="#/collection/rows" class="${browsing ? '' : 'active'}">Rows</a></span>`;
+  if (browsing) return renderBrowse(rows, unresolved, tabs);
   view.innerHTML = `
     ${syncBar()}
-    <div class="row">
+    <div class="row">${tabs}
       <span class="muted">${rows.length} rows · ${rows.reduce((n, r) => n + r.quantity, 0)} cards${unresolved.length ? ` · <span class="unresolved">${unresolved.length} unmatched</span>` : ''}</span>
     </div>
     ${unresolved.length ? `<p class="muted">Unmatched rows couldn't be matched automatically from their name/set/number. Pick the right card for each.</p>` : ''}
@@ -396,6 +414,48 @@ async function renderCollection() {
   await wireSync(renderCollection);
   view.querySelectorAll('[data-show]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCard(a.dataset.game, a.dataset.show); }; });
   view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset.map, b.dataset.name, b.dataset.game); });
+}
+
+// The owned, matched cards one tile per card (copies across rows added up), filtered by name and
+// section. Clicking a card opens it with "Build a deck around this".
+async function renderBrowse(rows, unresolved, tabs) {
+  const byKey = new Map();
+  for (const r of rows) {
+    if (!r.card || r.status === 'wanted') continue;
+    const k = `${r.game}|${r.card_id}`;
+    const e = byKey.get(k) || { game: r.game, card: r.card, qty: 0 };
+    e.qty += r.quantity;
+    byKey.set(k, e);
+  }
+  const sectionOrder = (e) => gameOf(e.game).sections.findIndex((x) => x.key === e.card.section);
+  const cards = [...byKey.values()].sort((a, b) => a.game.localeCompare(b.game) || sectionOrder(a) - sectionOrder(b)
+    || a.card.name.localeCompare(b.card.name) || a.card.id.localeCompare(b.card.id));
+  const games = [...new Set(cards.map((e) => e.game))];
+  const sections = games.flatMap((g) => gameOf(g).sections.map((x) => ({ value: `${g}|${x.key}`, label: games.length > 1 ? `${gameOf(g).label}: ${x.label}` : x.label })));
+  view.innerHTML = `
+    ${syncBar()}
+    <div class="row">${tabs}
+      <input id="bq" placeholder="Filter by name" size="24">
+      <select id="bsec"><option value="">All cards</option>${sections.map((x) => `<option value="${esc(x.value)}">${esc(x.label)}</option>`).join('')}</select>
+      <span class="muted" id="bcount"></span>
+      ${unresolved.length ? `<a class="unresolved" href="#/collection/rows">${unresolved.length} unmatched rows not shown</a>` : ''}
+    </div>
+    <p class="muted">Click a card to see it and start a deck around it.</p>
+    <div class="results browse" id="bgrid"></div>`;
+  await wireSync(renderCollection);
+  const grid = view.querySelector('#bgrid'), q = view.querySelector('#bq'), sec = view.querySelector('#bsec');
+  const draw = () => {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = cards.filter((e) => (!sec.value || sec.value === `${e.game}|${e.card.section}`)
+      && words.every((w) => e.card.name.toLowerCase().includes(w)));
+    view.querySelector('#bcount').textContent = `${shown.length} of ${cards.length} cards`;
+    grid.innerHTML = shown.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)).join('')
+      || `<p class="muted">${cards.length ? 'No cards match.' : 'No matched cards in your collection yet. Sync from card-hub, or match rows on the Rows tab.'}</p>`;
+  };
+  q.oninput = draw;
+  sec.onchange = draw;
+  grid.onclick = (e) => { const t = e.target.closest('.card[data-id]'); if (t) showCard(t.dataset.game, t.dataset.id, { buildAround: true }); };
+  draw();
 }
 
 // The card-hub sync bar (cards and decks in one sync), shown on the Decks and Collection pages.

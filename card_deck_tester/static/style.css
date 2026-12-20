@@ -119,3 +119,6 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .history-changes { font-size: 13px; margin: 2px 0 4px; }
 .chg-add { color: var(--ok); }
 .chg-del { color: var(--error); }
+.view-tabs a { color: var(--muted); text-decoration: none; margin-right: 10px; }
+.view-tabs a.active { color: var(--text); font-weight: 600; }
+.results.browse .card { cursor: pointer; }
