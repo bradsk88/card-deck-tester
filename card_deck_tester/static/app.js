@@ -510,12 +510,16 @@ async function renderDeck(id, openCard) {
     ...(c.other_decks || []).map((d) => ({ name: `“${d.name}”`, qty: d.qty }))] });
   // An add-search popup: the card's checks if it's in the deck; if not, a heads-up when your active decks
   // already use every copy you own (worded like the shared-copies check, with the same per-deck lines)
+  function sharedHeadsUp(name, owned, otherDecks) {
+    const uses = (otherDecks || []).map((d) => ({ qty: d.qty, deck: { id: d.id, name: d.name } }));
+    const used = uses.reduce((n, u) => n + u.qty, 0);
+    if (!owned || used < owned) return [];
+    return [{ level: 'warning', rule: 'shared_copies', uses, message: `You own ${owned} ${name}, but your decks already use ${used}:` }];
+  }
   function resultIssues(cid) {
     if (cardIssues[cid]) return cardIssues[cid];
-    const c = resultRows[cid], uses = (c?.other_decks || []).map((d) => ({ qty: d.qty, deck: { id: d.id, name: d.name } }));
-    const used = uses.reduce((n, u) => n + u.qty, 0);
-    if (!c || !c.owned || used < c.owned) return [];
-    return [{ level: 'warning', rule: 'shared_copies', uses, message: `You own ${c.owned} ${c.name}, but your decks already use ${used}:` }];
+    const c = resultRows[cid];
+    return c ? sharedHeadsUp(c.name, c.owned, c.other_decks) : [];
   }
   function refreshBadges() {
     view.querySelectorAll('#results .card[data-id]').forEach((el) => {
@@ -647,7 +651,8 @@ async function renderDeck(id, openCard) {
   new ResizeObserver(() => fitSuggestions()).observe(view.querySelector('#suggestions'));
   const suggestionBar = (cid) => {
     const x = suggestions[cid];
-    return x ? [{ level: 'suggest', rule: 'suggestion', message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason }] : [];
+    return x ? [...sharedHeadsUp(x.line[x.line.length - 1].name, x.owned, x.other_decks),
+      { level: 'suggest', rule: 'suggestion', message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason }] : [];
   };
   attachTip(view.querySelector('#suggestions'), (cid) => {
     const x = suggestions[cid];
