@@ -512,6 +512,7 @@ async function renderDeck(id, openCard) {
           <div class="results" id="results"></div>
         </div>
         <div id="suggestions" class="suggestions"></div>
+        <input type="search" id="deckFilter" class="deck-filter" placeholder="Filter deck cards" hidden>
         <div id="deckCards"></div>
       </section>
       <aside class="panel deck-rules">
@@ -581,18 +582,39 @@ async function renderDeck(id, openCard) {
     const sections = [...gameOf(deck.game).sections, { key: 'other', label: 'Other' }];
     const known = new Set(sections.map((s) => s.key));
     const sectionOf = (c) => (known.has(c.section) ? c.section : 'other');
+    view.querySelector('#deckFilter').hidden = !deck.cards.length;
     view.querySelector('#deckCards').innerHTML = sections.map(({ key, label }) => {
       const cards = deck.cards.filter((c) => sectionOf(c) === key).sort((a, b) => a.name.localeCompare(b.name));
       if (!cards.length) return '';
-      return `<div class="deck-section"><h3>${esc(label)} (${cards.reduce((n, c) => n + c.quantity, 0)})</h3>
+      return `<div class="deck-section"><h3>${esc(label)} (<span class="deck-section-count"></span>)</h3>
         <div class="deck-card-grid">${cards.map((c) => `
-          <div class="deck-card-thumb ${flagged[c.id] || ''}" data-card="${esc(c.id)}" title="${esc(c.name)}">
+          <div class="deck-card-thumb ${flagged[c.id] || ''}" data-card="${esc(c.id)}" data-qty="${c.quantity}" title="${esc(c.name)}">
             ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
             ${c.quantity > 1 ? `<span class="deck-card-qty">×${c.quantity}</span>` : ''}
             ${cantUse(c) || (short[c.id] ? `<span class="deck-card-short rule-${short[c.id].rule}" title="${esc(short[c.id].title)}">${esc(short[c.id].label)}</span>` : '')}
             <div class="deck-card-edit"><button class="small" data-dec="${esc(c.id)}" title="Remove one">−</button><button class="small" data-inc="${esc(c.id)}" title="Add one">+</button></div>
           </div>`).join('')}</div></div>`;
-    }).join('') || '<p class="muted">This deck is empty. Use <b>Edit deck</b> to add cards.</p>';
+    }).join('') + '<p class="muted deck-filter-none" hidden>No cards in this deck match the filter.</p>';
+    if (!deck.cards.length) view.querySelector('#deckCards').innerHTML = '<p class="muted">This deck is empty. Use <b>Edit deck</b> to add cards.</p>';
+    filterCards();
+  }
+
+  // The filter hides (rather than re-draws) cards whose name lacks a typed word, so their images stay loaded;
+  // a section left with none hides, and its count is of the cards still shown
+  function filterCards() {
+    const words = view.querySelector('#deckFilter').value.toLowerCase().split(/\s+/).filter(Boolean);
+    let any = false;
+    view.querySelectorAll('#deckCards .deck-section').forEach((sec) => {
+      let n = 0;
+      sec.querySelectorAll('[data-card]').forEach((t) => {
+        t.hidden = !words.every((w) => t.title.toLowerCase().includes(w));
+        if (!t.hidden) n += +t.dataset.qty;
+      });
+      sec.hidden = !n; any ||= !!n;
+      sec.querySelector('.deck-section-count').textContent = n;
+    });
+    const none = view.querySelector('.deck-filter-none');
+    if (none) none.hidden = any;
   }
 
   async function refresh() {
@@ -762,8 +784,9 @@ async function renderDeck(id, openCard) {
     await api(`/api/decks/${id}`, { method: 'DELETE' });
     location.hash = '#/decks';
   };
+  view.querySelector('#deckFilter').oninput = filterCards;
   function showDeckCard(t) {
-    showCardFrom(view.querySelectorAll('#deckCards [data-card]'), t, (x) => ({ game: deck.game, id: x.dataset.card }), { issuesFor: (cid) => cardIssues[cid] });
+    showCardFrom(view.querySelectorAll('#deckCards [data-card]:not([hidden])'), t, (x) => ({ game: deck.game, id: x.dataset.card }), { issuesFor: (cid) => cardIssues[cid] });
   }
   clearSearch();
   await refresh();
