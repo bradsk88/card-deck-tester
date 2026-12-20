@@ -226,6 +226,9 @@ button.link:hover { text-decoration: underline; }
 .card-issue.suggest { background: var(--suggest); color: #fff; }
 .tip { position: absolute; z-index: 1000; max-width: 260px; background: #2a2e37; color: var(--text); border: 1px solid var(--suggest);
   border-radius: 6px; padding: 6px 10px; font-size: 13px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,0.5); pointer-events: none; }
-.variants-dialog { width: min(820px, 92vw); max-width: none; padding-top: 36px; }
+/* only as wide as the owned printings need (up to 820px), wrapping past that */
+.variants-dialog { width: fit-content; min-width: 260px; max-width: min(820px, 92vw); padding-top: 36px; }
+.variants-dialog .results { display: flex; flex-wrap: wrap; }
+.variants-dialog .results .card { width: 150px; }
 .variants-dialog h2 { margin: 0; }
 .card-leads a { color: var(--accent); }
