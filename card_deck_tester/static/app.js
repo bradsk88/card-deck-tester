@@ -81,10 +81,10 @@ document.addEventListener('click', (e) => {
 
 // `opts.buildAround` adds a button that starts a new deck holding the shown card and opens it.
 // `opts.list` ([{game, id}], with `id` among them) adds ‹ › buttons, and the ← → keys, that step
-// through that list in the same dialog.
+// through that list in the same dialog; `opts.at` is where in it to start (else the first match).
 async function showCard(game, id, opts = {}) {
   const list = opts.list || [{ game, id }];
-  let at = Math.max(0, list.findIndex((e) => e.game === game && e.id === id)), seq = 0, c;
+  let at = opts.at ?? Math.max(0, list.findIndex((e) => e.game === game && e.id === id)), seq = 0, c;
   let want = at;                       // the card asked for; ahead of `at` while one loads
   const dlg = document.createElement('dialog');
   dlg.className = list.length > 1 ? 'card-dialog stepping' : 'card-dialog';
@@ -174,6 +174,14 @@ function lineChart(values, W = 360) {
     ${values.map((v, i) => `<circle class="dot" cx="${x(i)}" cy="${y(v)}" r="3"><title>Turn ${i + 1}: ${fmt(v)}</title></circle>
       <text class="value" x="${x(i)}" y="${y(v) - 7}" text-anchor="middle">${fmt(v)}</text>`).join('')}
   </svg>`;
+}
+
+// Every card popup opened from a list steps through that list: `nodes` are its cards in page order, `el`
+// the one clicked, and `read(node)` gives {game, id}.
+function showCardFrom(nodes, el, read, opts = {}) {
+  nodes = [...nodes];
+  const list = nodes.map(read), { game, id } = read(el);
+  return showCard(game, id, list.length > 1 ? { ...opts, list, at: nodes.indexOf(el) } : opts);
 }
 
 // A random opening hand for a deck, in a dialog; Draw again reshuffles in place. The faint "debug" link
@@ -270,7 +278,10 @@ async function showHand(deckId, game, deckName, onAnalyzed) {
       ${a.note ? `<p class="muted hand-draws-note">${esc(a.note)}</p>` : ''}<p class="muted">Saved on the deck.</p>`;
     if (onAnalyzed) onAnalyzed(a);
   };
-  dlg.querySelector('.hand-body').onclick = (e) => { const t = e.target.closest('[data-card]'); if (t) showCard(game, t.dataset.card); };
+  dlg.querySelector('.hand-body').onclick = (e) => {
+    const t = e.target.closest('[data-card]');
+    if (t) showCardFrom(dlg.querySelectorAll('.hand-body [data-card]'), t, (x) => ({ game, id: x.dataset.card }));
+  };
   dlg.showModal();
   await draw();
 }
@@ -491,12 +502,10 @@ async function renderDeck(id) {
     if (t.dataset.action === 'add') setQty(t.dataset.id, qtyOf(t.dataset.id) + 1);
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);
-    else if (t.dataset.show) showCard(deck.game, t.dataset.show);
-    else if (t.dataset.card) {           // step through the deck's cards in the order shown, as in Browse
-      const list = [...view.querySelectorAll('#deckCards [data-card]')].map((x) => ({ game: deck.game, id: x.dataset.card }));
-      showCard(deck.game, t.dataset.card, list.length > 1 && t.closest('#deckCards') ? { list } : {});
-    }
-    else if (t.matches('.card img')) showCard(deck.game, t.closest('.card').dataset.id);
+    // A card's popup steps through the list it was opened from: suggestions, the deck, or search results
+    else if (t.dataset.show) showCardFrom(view.querySelectorAll('#suggestions [data-show]'), t, (x) => ({ game: deck.game, id: x.dataset.show }));
+    else if (t.dataset.card) showCardFrom(view.querySelectorAll('#deckCards [data-card]'), t, (x) => ({ game: deck.game, id: x.dataset.card }));
+    else if (t.matches('.card img')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }));
   });
   // Hovering a check highlights the cards it is about
   const issues = view.querySelector('#issues');
@@ -561,7 +570,8 @@ async function renderCollection() {
       <td class="muted">${esc(r.source)}</td></tr>`).join('')}
     </tbody></table>`;
   await wireSync(renderCollection);
-  view.querySelectorAll('[data-show]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCard(a.dataset.game, a.dataset.show); }; });
+  const links = view.querySelectorAll('[data-show]');
+  links.forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCardFrom(links, a, (x) => ({ game: x.dataset.game, id: x.dataset.show })); }; });
   view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset.map, b.dataset.name, b.dataset.game); });
 }
 
@@ -604,7 +614,7 @@ async function renderBrowse(rows, unresolved, tabs) {
   };
   q.oninput = draw;
   sec.onchange = draw;
-  grid.onclick = (e) => { const t = e.target.closest('.card[data-id]'); if (t) showCard(t.dataset.game, t.dataset.id, { buildAround: true, list: [...grid.querySelectorAll('.card[data-id]')].map((x) => ({ game: x.dataset.game, id: x.dataset.id })) }); };
+  grid.onclick = (e) => { const t = e.target.closest('.card[data-id]'); if (t) showCardFrom(grid.querySelectorAll('.card[data-id]'), t, (x) => ({ game: x.dataset.game, id: x.dataset.id }), { buildAround: true }); };
   draw();
 }
 
