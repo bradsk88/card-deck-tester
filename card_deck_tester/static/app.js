@@ -225,7 +225,8 @@ async function showHand(deckId, game, deckName) {
   dlg.innerHTML = `<div class="row"><h2 style="margin:0">Opening hand</h2><span class="spacer"></span>
       <label class="muted">Hands <input id="handsN" type="number" value="100" min="1" max="1000"></label>
       <button id="analyze" title="Draw this many hands and chart the average per turn">Analyze</button>
-      <button class="primary" id="again">Draw again</button><form method="dialog"><button>Close</button></form></div>
+      <button class="primary" id="again">Draw again</button></div>
+    <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
     <div class="hand-body"><p class="muted">Shuffling…</p></div>
     <div class="hand-debug" hidden><textarea readonly rows="12"></textarea>
       <div class="row"><button id="copyDebug">Copy</button><span class="muted" id="debugStatus"></span></div></div>
@@ -248,6 +249,7 @@ async function showHand(deckId, game, deckName) {
   };
   dlg.addEventListener('close', () => dlg.remove());
   dlg.querySelector('#again').onclick = draw;
+  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
   // Many hands, no listing: only the average per turn
   dlg.querySelector('#analyze').onclick = async () => {
     const body = dlg.querySelector('.hand-body'), n = dlg.querySelector('#handsN').value || 100;
