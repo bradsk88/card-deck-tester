@@ -41,7 +41,7 @@ function ownedBadge(c) {
   if (!used) return `<span class="owned" title="Owned">${c.owned}</span>`;
   const avail = Math.max(c.owned - used, 0);
   const tip = `You own ${c.owned}: ${avail} available, ${used} in use (${c.in_use.map((u) => `${u.qty} in ${u.name}`).join(', ')})`;
-  return `<span class="owned split" title="${esc(tip)}"><span class="avail">${avail}</span><span class="used">${used}</span></span>`;
+  return `<span class="owned split${avail ? '' : ' none-left'}" title="${esc(tip)}"><span class="avail">${avail}</span><span class="used">${used}</span></span>`;
 }
 
 function cardTile(c, action) {
