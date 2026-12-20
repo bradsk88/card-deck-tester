@@ -592,7 +592,7 @@ async function showBuildDeck(game, card) {
           why.set(c.id, `Round ${r}: in place of one ${best.sw.name}`);
           what.innerHTML = `✔ Kept: ${esc(c.name)} in place of one ${esc(best.sw.name)}<span class="muted"> · played in ${played} of ${TRIAL_RECHECK_GAMES}</span>`;
         } else {
-          what.innerHTML = `✖ Not kept: ${esc(c.name)}'s best swap (for one ${esc(best.sw.name)}) ${played ? (gain < -LAB_BAND ? 'lost games' : `is within ${LAB_BAND} wins, which can be luck`) : 'was never played'}`;
+          what.innerHTML = `✖ Not kept: ${esc(c.name)}'s best swap (for one ${esc(best.sw.name)}) ${played ? (gain < -LAB_BAND ? 'lost games' : 'is not an obvious win') : 'was never played'}`;
         }
       } catch (err) {
         row.classList.remove('busy'); row.classList.add('skipped');
