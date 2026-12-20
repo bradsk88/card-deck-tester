@@ -330,3 +330,11 @@ button.link:hover { text-decoration: underline; }
   padding: calc(8px * var(--k)) 6px; font-size: calc(13px * var(--k)); font-weight: 700; color: #1a1a1a; background: var(--accent);
   border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(224, 180, 58, 0.25); cursor: pointer; }
 .bt-next:hover { filter: brightness(1.1); }
+/* A hand card under the pointer: the top half plays its first move, the bottom half shows it up close */
+.bt-card.bt-hov-top::before, .bt-card.bt-hov-bot::after, .bt-card.bt-hov-all::after { position: absolute; left: 0; right: 0; z-index: 2;
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px; box-sizing: border-box;
+  font-size: calc(12px * var(--k)); font-weight: 800; border-radius: 5px; pointer-events: none; }
+.bt-card.bt-hov-top::before { content: attr(data-put); top: 0; bottom: 50%; color: #1a1a1a; background: rgba(224, 180, 58, 0.92); border: 3px solid #fff; }
+.bt-card.bt-hov-bot::after, .bt-card.bt-hov-all::after { content: 'Details'; bottom: 0; color: #fff; background: rgba(20, 30, 40, 0.85); border: 3px solid var(--accent); }
+.bt-card.bt-hov-bot::after { top: 50%; }
+.bt-card.bt-hov-all::after { top: 0; }

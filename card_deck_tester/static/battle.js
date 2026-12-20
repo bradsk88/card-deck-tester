@@ -111,6 +111,7 @@ async function renderBattle(deckId) {
   // playing it yourself, your hand is bigger: you read it to choose
   // `k`: how much bigger than the base sizes everything is drawn, fitted to the window (see fit)
   let k = 1;
+  const hovers = () => !matchMedia('(hover: none)').matches;     // a mouse, not a touch screen
   const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
   // The board fills the row beside the side panel; its cards grow until the board fills the window's height (no
   // scrolling), as long as a full Bench still fits across the middle column
@@ -320,7 +321,7 @@ async function renderBattle(deckId) {
     const turn = opts.some((o) => o.id === 'end');
     let body;
     if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
-    else body = '<p class="muted">Click a card to see it up close and what it can do; glowing ones can do something now.</p>';
+    else body = `<p class="muted">Click a card to see it up close and what it can do; glowing ones can do something now${hovers() ? ' (the top half of one in your hand does it straight away)' : ''}.</p>`;
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
     box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
   }
@@ -444,13 +445,40 @@ async function renderBattle(deckId) {
   $('btSpeed').addEventListener('change', (e) => { speed = Number(e.target.value); });
   scrub.addEventListener('input', () => { pause(); goTo(Number(scrub.value)); showMove(); });
   logEl.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) { pause(); goTo(Number(li.dataset.i) + 1); showMove(); } });
+  // A card in your hand, with a mouse: its top half plays its first move now, its bottom half shows it up close (a touch
+  // screen always shows it up close); the half under the pointer lights up with what it does
+  const handMove = (uid) => {
+    const hand = b.zones.find((z) => z.kind === 'hand');
+    if (!hand || !states[at].z[seat][hand.key].map(String).includes(uid)) return undefined;   // not in your hand
+    return optionsNow().find((o) => String(o.uids[0]) === uid && !o.off && !o.id.startsWith('attack:')) || null;
+  };
+  const topHalf = (el, e) => e.clientY < el.getBoundingClientRect().top + el.offsetHeight / 2;
+  let hovered = null;
+  const unhover = () => { hovered?.classList.remove('bt-hov-top', 'bt-hov-bot', 'bt-hov-all'); hovered = null; };
+  board.addEventListener('mousemove', (e) => {
+    const el = e.target.closest('.bt-card:not(.down)');
+    if (el !== hovered) unhover();
+    if (!el || !live || busy || !hovers()) return;
+    const move = handMove(el.dataset.uid);
+    if (move === undefined) return;
+    hovered = el;
+    el.dataset.put = move ? move.label : '';
+    el.classList.toggle('bt-hov-all', !move);
+    el.classList.toggle('bt-hov-top', !!move && topHalf(el, e));
+    el.classList.toggle('bt-hov-bot', !!move && !topHalf(el, e));
+  });
+  board.addEventListener('mouseleave', unhover);
   board.addEventListener('click', (e) => {
     const next = e.target.closest('[data-next]');
     if (next) return liveStep(next.dataset.next);
     const el = e.target.closest('.bt-card');
     if (!el || el.classList.contains('down')) return;
     if (live && busy) return;
-    if (live) return focusCard(el.dataset.uid);
+    if (live) {
+      const move = hovers() && topHalf(el, e) ? handMove(el.dataset.uid) : null;
+      unhover();
+      return move ? liveStep(move.id) : focusCard(el.dataset.uid);
+    }
     pause();
     showCard(gameKey(), b.pieces[el.dataset.uid].card);
   });
