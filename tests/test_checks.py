@@ -216,3 +216,11 @@ def test_unmet_in_collection():
     assert unmet_in_collection(queen, queen_rules, owned(THORN)) == []
     assert unmet_in_collection(queen, queen_rules, owned(SPROUT, POTION)) == []   # the other route
     assert unmet_in_collection(*SPROUT, owned()) == []                            # needs nothing
+
+
+def test_opportunity_want_suggests_without_an_issue():
+    card, rules = creature("o-1", "Mossbeak")
+    rules.wants.append(Want(Selector.of(name="Grow Potion"), "{card} works with Grow Potion.", level=None))
+    r = run(deck(((card, rules), 3), (SPROUT, 3)), owned=[POTION], owned_qty={"p-1": 2})
+    assert "want" not in rules_hit(r)
+    assert any(s["name"] == "Grow Potion" and s["reason"] == "Helps Mossbeak" for s in r["suggestions"])

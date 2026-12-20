@@ -83,7 +83,8 @@ class Requirement:
 @dataclass
 class Want:
     """The card works better with at least `min` deck cards matching `selector`.
-    `message` may use {card}, {have} and {min}."""
+    `message` may use {card}, {have} and {min}. With `level=None` it is an opportunity, not a
+    problem: owned matching cards are suggested, but the checks list nothing."""
     selector: Selector
     message: str
     min: int = 1

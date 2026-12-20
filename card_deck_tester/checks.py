@@ -129,7 +129,8 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         for want in rules.wants:
             have = count(want.selector)
             if have < want.min:
-                issues.append(issue(want.level, "want", want.message.format(card=c.name, have=have, min=want.min), [c.id]))
+                if want.level:
+                    issues.append(issue(want.level, "want", want.message.format(card=c.name, have=have, min=want.min), [c.id]))
                 suggest_matching(want.selector, f"Helps {c.name}")
         for rule in rules.all_musts:
             others = sorted({o.name for o, _, _ in entries if rule.over.matches(o) and not rule.must.matches(o)})
