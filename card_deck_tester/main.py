@@ -53,9 +53,19 @@ def list_plugins():
 
 
 @app.get("/api/games/{game_key}/search")
-async def search(game_key: str, q: str = "", owned_only: bool = False, section: str = ""):
+async def search(game_key: str, q: str = "", owned_only: bool = False, section: str = "", deck: int | None = None):
     """Cards matching `q` by name; `section` (a game section key, e.g. trainer) narrows them. Owned only with
-    no `q` lists the whole collection (or all of one section)."""
+    no `q` lists the whole collection (or all of one section). With `deck` (the deck being edited), each card
+    lists the game's other active decks using it under "other_decks", for the split owned count."""
+    rows = await search_rows(game_key, q, owned_only, section)
+    if deck is not None:
+        others = other_decks_cards(deck, game_or_404(game_key).key)
+        for r in rows:
+            r["other_decks"] = [{"id": i, "name": name, "qty": n} for name, n, i in others.get(r["id"], [])]
+    return rows
+
+
+async def search_rows(game_key, q, owned_only, section):
     g = game_or_404(game_key)
     owned = collection.owned_counts(g.key)
     in_section = lambda c: not section or c.section == section

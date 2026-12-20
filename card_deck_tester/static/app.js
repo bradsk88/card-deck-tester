@@ -28,10 +28,21 @@ function toast(msg) {
   toast.timer = setTimeout(() => { t.hidden = true; }, 4000);
 }
 
+// The owned count on a card tile. With `c.in_use` ([{name, qty}] decks using it) it splits into
+// available (green) / in use (amber), with the breakdown in its tooltip.
+function ownedBadge(c) {
+  if (!c.owned) return '';
+  const used = (c.in_use || []).reduce((n, u) => n + u.qty, 0);
+  if (!used) return `<span class="owned" title="Owned">${c.owned}</span>`;
+  const avail = Math.max(c.owned - used, 0);
+  const tip = `You own ${c.owned}: ${avail} available, ${used} in use (${c.in_use.map((u) => `${u.qty} in ${u.name}`).join(', ')})`;
+  return `<span class="owned split" title="${esc(tip)}"><span class="avail">${avail}</span><span class="used">${used}</span></span>`;
+}
+
 function cardTile(c, action) {
   const img = c.image ? `<img loading="lazy" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg">${esc(c.name)}</div>`;
   return `<div class="card" data-id="${esc(c.id)}">
-    ${img}${c.owned ? `<span class="owned" title="Owned">${c.owned}</span>` : ''}
+    ${img}${ownedBadge(c)}
     <div>${esc(c.name)}</div><div class="muted">${esc(c.id)}</div>
     ${action ? `<button class="small" data-action="${action}" data-id="${esc(c.id)}">${action === 'add' ? '+ Add' : 'Pick'}</button>` : ''}
   </div>`;
@@ -422,6 +433,18 @@ async function renderDeck(id, openCard) {
   let deck, flagged = {}, short = {}, cardIssues = {};
   let editing = false;
   const qtyOf = (cid) => (deck.cards.find((c) => c.id === cid) || {}).quantity || 0;
+  // Add-search results by id, so their split owned counts can follow this deck's changes
+  let resultRows = {};
+  const withUse = (c) => ({ ...c, in_use: [...(qtyOf(c.id) ? [{ name: 'this deck', qty: qtyOf(c.id) }] : []),
+    ...(c.other_decks || []).map((d) => ({ name: `“${d.name}”`, qty: d.qty }))] });
+  function refreshBadges() {
+    view.querySelectorAll('#results .card[data-id]').forEach((el) => {
+      const c = resultRows[el.dataset.id];
+      if (!c) return;
+      el.querySelector('.owned')?.remove();
+      el.querySelector('img, .noimg').insertAdjacentHTML('afterend', ownedBadge(withUse(c)));
+    });
+  }
 
   async function setQty(cid, quantity) {
     try {
@@ -505,6 +528,7 @@ async function renderDeck(id, openCard) {
       for (const cid of i.cards) if (flagged[cid] !== 'flag-error') flagged[cid] = `flag-${i.level}`;
     }
     renderCards();
+    refreshBadges();
     const status = view.querySelector('#status');
     status.textContent = v.ok ? '✓ legal' : '✗ not legal yet';
     status.className = `status ${v.ok ? 'ok' : 'bad'}`;
@@ -532,10 +556,11 @@ async function renderDeck(id, openCard) {
     if (!q && !ownedOnly) { results.innerHTML = '<p class="muted">Type a name to search every card, or tick Owned only to list yours.</p>'; return; }
     results.innerHTML = '<p class="muted">Searching…</p>';
     try {
-      const rows = await api(`/api/games/${encodeURIComponent(deck.game)}/search?q=${encodeURIComponent(q)}&owned_only=${ownedOnly}&section=${encodeURIComponent(section)}`);
+      const rows = await api(`/api/games/${encodeURIComponent(deck.game)}/search?q=${encodeURIComponent(q)}&owned_only=${ownedOnly}&section=${encodeURIComponent(section)}&deck=${id}`);
       if (mine !== searchSeq) return;   // cleared, or a newer search started
+      resultRows = Object.fromEntries(rows.map((c) => [c.id, c]));
       results.innerHTML = rows.length
-        ? `<p class="muted results-count">${rows.length} card${rows.length === 1 ? '' : 's'}</p>${rows.map((c) => cardTile(c, 'add')).join('')}`
+        ? `<p class="muted results-count">${rows.length} card${rows.length === 1 ? '' : 's'}</p>${rows.map((c) => cardTile(withUse(c), 'add')).join('')}`
         : '<p class="muted">No matches.</p>';
     } catch (e) { if (mine === searchSeq) results.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
   }
