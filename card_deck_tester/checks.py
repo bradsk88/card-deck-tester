@@ -60,9 +60,10 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
                 return None
         return out + [card]
 
-    def suggest(card, reason, needed=False, any_cost=False):
+    def suggest(card, reason, needed=False, any_cost=False, about=None):
         """`needed`: the deck can't be played without it, so it is suggested whatever it costs.
-        `any_cost`: suggested whatever it costs, but not needed (more of a piece a line already has)."""
+        `any_cost`: suggested whatever it costs, but not needed (more of a piece a line already has).
+        `about`: the deck card the reason names ("Fits with X"), so the reason can link to it."""
         if card.id in deck_ids or any(s["card_id"] == card.id for s in suggestions):
             return
         rules = owned_rules.get(card.id, CardRules())
@@ -71,12 +72,13 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
             return
         suggestions.append({"card_id": card.id, "name": " → ".join(c.name for c in cards), "reason": reason,
                             "owned": owned_qty.get(card.id, 0), "needed": needed, "image": card.image,
+                            "about": {"card_id": about.id, "name": about.name} if about else None,
                             "line": [{"card_id": c.id, "name": c.name, "owned": owned_qty.get(c.id, 0)} for c in cards]})
 
-    def suggest_matching(selector, reason, needed=False):
+    def suggest_matching(selector, reason, needed=False, about=None):
         for oc, _ in owned:
             if selector.matches(oc):
-                suggest(oc, reason, needed)
+                suggest(oc, reason, needed, about=about)
 
     # --- Construction limits ---------------------------------------------------------
     for lim in limits:
@@ -129,7 +131,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
             for route in req.routes:
                 for cond in route.conditions:
                     if count(cond.selector) < cond.min:
-                        suggest_matching(cond.selector, f"Needed for {c.name}", needed=True)
+                        suggest_matching(cond.selector, f"Needed for {c.name}", needed=True, about=c)
 
     # --- Wants -----------------------------------------------------------------------
     for c, _, rules in entries:
@@ -138,14 +140,14 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
             if have < want.min:
                 if want.level:
                     issues.append(issue(want.level, "want", want.message.format(card=c.name, have=have, min=want.min), [c.id]))
-                suggest_matching(want.selector, f"Helps {c.name}")
+                suggest_matching(want.selector, f"Helps {c.name}", about=c)
         for rule in rules.all_musts:
             others = sorted({o.name for o, _, _ in entries if rule.over.matches(o) and not rule.must.matches(o)})
             if others:
                 issues.append(issue(rule.level, "all_must", rule.message.format(card=c.name, others=", ".join(others)), [c.id]))
     for c, _, rules in entries:          # owned cards that fit what the deck already wants
         for want in rules.wants:
-            suggest_matching(want.selector, f"Fits with {c.name}")
+            suggest_matching(want.selector, f"Fits with {c.name}", about=c)
     for oc, orules in owned:             # owned cards whose wants overlap the deck, even partly
         if any(count(w.selector) > 0 for w in orules.wants):
             suggest(oc, "Works with cards in the deck")
@@ -183,7 +185,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
             for cond in (req.routes[met.index(True)].conditions if any(met) else []):
                 for oc, _ in owned:
                     if cond.selector.matches(oc) and not at_copy_limit(oc):
-                        suggest(oc, f"More {cond.label} for {c.name} ({count(cond.selector)} in the deck)", any_cost=True)
+                        suggest(oc, f"More {cond.label} for {c.name} ({count(cond.selector)} in the deck)", any_cost=True, about=c)
 
     # Ranked below the matches above: owned cards that need no other card, with a cost the deck's
     # resources pay; then cards and lines with a cost the deck pays only part of, naming what is missing.

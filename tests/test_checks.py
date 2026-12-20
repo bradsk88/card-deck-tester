@@ -177,6 +177,8 @@ def test_needed_pieces_are_suggested_whatever_they_cost():
     rain_sprout = creature("s-9", "Sproutling", cost=["rain"])
     r = run(deck((THORN, 1)), owned=[rain_sprout], owned_qty={"s-9": 1})
     assert [s["card_id"] for s in r["suggestions"]] == ["s-9"]
+    assert r["suggestions"][0]["reason"] == "Needed for Thornback"
+    assert r["suggestions"][0]["about"] == {"card_id": "s-2", "name": "Thornback"}   # the reason links to it
 
 
 def test_suggests_whole_lines_the_resources_can_power():

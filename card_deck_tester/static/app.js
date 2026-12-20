@@ -30,6 +30,12 @@ function toast(msg) {
 
 // A check's uses (shared copies) in other decks, one per line: "4 in “Deck”" (`link(deck)` wraps the name, e.g. in a link).
 // This deck's own use is left out: the deck page already shows it.
+// A message naming a card (`about`, e.g. "Fits with X") with that name as a link that opens the card's popup
+function aboutLink(i) {
+  const at = i.about ? i.message.lastIndexOf(i.about.name) : -1;
+  if (at < 0) return esc(i.message);
+  return `${esc(i.message.slice(0, at))}<a href="#" data-show-card="${esc(i.about.card_id)}" title="Show ${esc(i.about.name)}">${esc(i.about.name)}</a>${esc(i.message.slice(at + i.about.name.length))}`;
+}
 const otherUses = (i) => (i.uses || []).filter((u) => u.deck);
 const usesText = (i) => otherUses(i).map((u) => `${u.qty} in “${u.deck.name}”`);
 const usesList = (i, link = (d) => `“${esc(d.name)}”`) => (i.uses?.length
@@ -138,7 +144,7 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
-      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${esc(x.message)}
+      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${aboutLink(x)}
         ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
@@ -159,6 +165,8 @@ async function showCard(game, id, opts = {}) {
   };
   dlg.addEventListener('click', async (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();
+    const about = ev.target.closest('[data-show-card]');
+    if (about) { ev.preventDefault(); return showCardFrom([about], about, (x) => ({ game: list[at].game, id: x.dataset.showCard })); }
     if (ev.target.closest('.card-issue a')) return dlg.close();   // the link's hash change opens the other deck
     const v = ev.target.closest('[data-variants]');
     if (v) { ev.preventDefault(); return showVariants(list[at].game, v.dataset.variants).catch((err) => toast(err.message)); }
@@ -246,10 +254,12 @@ function showCardFrom(nodes, el, read, opts = {}) {
   return showCard(game, id, list.length > 1 ? { ...opts, list, at: nodes.indexOf(el) } : opts);
 }
 
-// The printings you own of a card name, in a dialog; a tile opens its popup (stepping through them)
+// The printings you own of a card name, in a dialog; a tile opens its popup (stepping through them).
+// Just one printing opens its popup straight away.
 async function showVariants(game, name) {
   const rows = (await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(name)}&owned_only=true`))
     .filter((c) => c.name === name);
+  if (rows.length === 1) return showCard(game, rows[0].id);
   const copies = rows.reduce((n, c) => n + (c.owned || 0), 0);
   const dlg = document.createElement('dialog');
   dlg.className = 'variants-dialog';
@@ -652,7 +662,7 @@ async function renderDeck(id, openCard) {
   const suggestionBar = (cid) => {
     const x = suggestions[cid];
     return x ? [...sharedHeadsUp(x.line[x.line.length - 1].name, x.owned, x.other_decks),
-      { level: 'suggest', rule: 'suggestion', message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason }] : [];
+      { level: 'suggest', rule: 'suggestion', about: x.about, message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason }] : [];
   };
   attachTip(view.querySelector('#suggestions'), (cid) => {
     const x = suggestions[cid];
