@@ -11,7 +11,8 @@ def issue(level, rule, message, cards=()):
     return {"level": level, "rule": rule, "message": message, "cards": sorted(set(cards))}
 
 
-def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sections=(), any_resource="any resource pays"):
+def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sections=(), any_resource="any resource pays",
+          variant_word="version"):
     """entries: [(Card, qty, CardRules)] - the deck. any_resource: how a reason words a cost any resource pays.
     owned: [(Card, CardRules)] - the collection, for suggestions. owned_qty: {card id: qty}."""
     owned_qty = owned_qty or {}
@@ -151,17 +152,17 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     for oc, orules in owned:             # owned cards whose wants overlap the deck, even partly
         if any(count(w.selector) > 0 for w in orules.wants):
             suggest(oc, "Works with cards in the deck")
-    # Whole owned lines (starter -> ... -> top) the deck's resources can power, longest first so the
+    # Whole owned lines (starter -> ... -> top) the deck's resources can pay for, longest first so the
     # shorter lines inside them drop out below. A line whose costs are all generic fits any deck,
     # so it isn't listed.
     runs = [(oc, r, line(oc, r)) for oc, r in owned if r.requirements and oc.id not in deck_ids]
     for oc, r, cards in sorted((x for x in runs if x[2]), key=lambda x: -len(x[2])):
         uses = typed_pay(oc, r)
         if uses:
-            suggest(oc, f"Full line the deck's {', '.join(resource_label(u) for u in sorted(uses))} can power")
+            suggest(oc, f"Full line the deck's {', '.join(resource_label(u) for u in sorted(uses))} can pay for")
 
-    # Other printings you own of a card already in the deck, with costs (moves) the deck's printings
-    # don't have. A requirement names the card it needs, so any printing keeps a line working.
+    # Other versions you own of a card already in the deck, with costs (moves) the deck's versions
+    # don't have. A requirement names the card it needs, so any version keeps a line working.
     deck_labels = defaultdict(set)
     for c, _, r in entries:
         deck_labels[c.name] |= {cost.label for cost in r.costs}
@@ -175,9 +176,9 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         new = [cost for cost in r.costs if cost.label not in deck_labels[oc.name] and cost.resources <= usable]
         if new:
             labels = ", ".join(dict.fromkeys(cost.label for cost in new))
-            suggest(oc, f"Another printing ({oc.id}): {labels}, not on the deck's {oc.name} ({have} in the deck)")
+            suggest(oc, f"Another {variant_word} ({oc.id}): {labels}, not on the deck's {oc.name} ({have} in the deck)")
 
-    # A met requirement still suggests other owned versions of what it needs (another printing of the
+    # A met requirement still suggests other owned versions of what it needs (another version of the
     # card it grows from), whatever their costs, until the copy limit
     for c, _, rules in entries:
         for req in rules.requirements:
@@ -189,11 +190,11 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
 
     # Ranked below the matches above: owned cards that need no other card, with a cost the deck's
     # resources pay; then cards and lines with a cost the deck pays only part of, naming what is missing.
-    # Other printings of the deck's cards are left to the two checks above.
+    # Other versions of the deck's cards are left to the two checks above.
     for oc, r in owned:
         uses = typed_pay(oc, r)
         if not r.requirements and uses and oc.name not in deck_labels:
-            suggest(oc, f"The deck's {', '.join(resource_label(u) for u in sorted(uses))} can power it")
+            suggest(oc, f"The deck's {', '.join(resource_label(u) for u in sorted(uses))} can pay for it")
     for oc, r in owned:
         if oc.name in deck_labels or typed_pay(oc, r):
             continue
@@ -258,7 +259,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         if have >= q:
             continue
         others = sum(owned_qty.get(o.id, 0) for o in owned_by_name[c.name] if o.id != c.id)
-        extra = f" You own {others} of other printings." if others else ""
+        extra = f" You own {others} of other {variant_word}s." if others else ""
         issues.append(issue("warning", "ownership", f"Deck uses {q}× {c.name} ({c.id}) but you own {have}.{extra}", [c.id]))
 
     order = {"error": 0, "warning": 1, "info": 2}
@@ -277,7 +278,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
 
 def unmet_in_collection(card, rules, owned):
     """Messages for each of `card`'s requirements that no owned cards can meet (owned: [(Card, qty)]),
-    e.g. a card that evolves from one you don't have. Worded like the deck check's."""
+    e.g. a card that grows from one you don't have. Worded like the deck check's."""
     def count(selector):
         return sum(q for oc, q in owned if selector.matches(oc))
     out = []
@@ -298,10 +299,10 @@ def unmet_in_collection(card, rules, owned):
 
 def leads_to(card, owned, rules=None, unowned=None):
     """[{label, cards: [{name, owned}]}]: owned cards (one entry per name) whose requirement (with a `leads_to` label) the card
-    meets on its normal route, e.g. what it evolves into; and, from the card's own `rules`, owned cards meeting
-    its requirements' normal route under their `comes_from` label (what it evolves from). owned: [(Card, CardRules, qty)].
+    meets on its normal route, e.g. what it grows into; and, from the card's own `rules`, owned cards meeting
+    its requirements' normal route under their `comes_from` label (what it grows from). owned: [(Card, CardRules, qty)].
     Names nothing owned has are listed too, with owned 0, after the owned ones: a `comes_from` route's named cards,
-    and `unowned` ({label: [names]}, the game's whole card pool, e.g. every card that evolves from this one)."""
+    and `unowned` ({label: [names]}, the game's whole card pool, e.g. every card that grows from this one)."""
     out = {}
     for req in (rules.requirements if rules else []):
         if req.comes_from:
@@ -317,7 +318,7 @@ def leads_to(card, owned, rules=None, unowned=None):
                 out.setdefault(req.leads_to, []).append({"id": oc.id, "name": oc.name, "owned": qty})
     for label, names in (unowned or {}).items():
         out.setdefault(label, []).extend({"name": n, "owned": 0} for n in names if n != card.name)
-    def by_name(cs):          # one entry per name, owned copies of all its printings added up; owned names first
+    def by_name(cs):          # one entry per name, owned copies of all its versions added up; owned names first
         names = {}
         for c in cs:
             names[c["name"]] = names.get(c["name"], 0) + c["owned"]
@@ -380,7 +381,8 @@ async def check_deck(game, entries, others=None):
     owned_qty = collection.owned_counts(game.key)
     owned_cards = await game.get_cards(list(owned_qty))
     owned = [(c, await game.rules_for(c)) for c in owned_cards.values()]
-    result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections, game.any_resource)
+    result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections, game.any_resource,
+                   game.variant_word)
     result["issues"] += shared_copies([(c, q) for c, q, _ in deck], owned_qty, others or {})
     mark_in_use(result["suggestions"], others or {})
     result["tallies"] = tallies([(c, q) for c, q, _ in deck], game.tallies)

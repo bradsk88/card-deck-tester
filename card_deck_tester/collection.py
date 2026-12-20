@@ -21,7 +21,7 @@ class PushConflict(Exception):
 
 def game_name_key(name):
     """card-hub game names are free text on decks: compare ignoring case, accents and spacing
-    ("Pokémon", "pokemon " and "POKEMON" all give "pokemon")."""
+    ("Gardens", "gardens " and "GARDENS" all give "gardens")."""
     plain = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]", "", plain.lower())
 

@@ -18,7 +18,7 @@ async function api(path, opts = {}) {
 }
 
 let GAMES = [];
-const gameOf = (key) => GAMES.find((g) => g.key === key) || { key, label: key, sections: [], unpaid_label: "can't pay" };
+const gameOf = (key) => GAMES.find((g) => g.key === key) || { key, label: key, sections: [], unpaid_label: "can't pay", variant_word: 'version' };
 const upFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function toast(msg) {
@@ -176,8 +176,8 @@ async function showCard(game, id, opts = {}) {
       <div class="card-issues">${issueBars(c)}</div>
       ${(c.collection_gaps || []).map((m) => `<div class="card-issue error rule-cant-use">✖ ${esc(m)}</div>`).join('')}
       ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)}:</b> ${g.cards.map((x) => x.owned
-        ? `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`
-        : `<a href="#" class="unowned" data-variants="${esc(x.name)}" title="You own no ${esc(x.name)}; see its printings">${esc(x.name)}</a> <span class="leads-none">×0</span>`).join(', ')}</p>`).join('')}
+        ? `<a href="#" data-variants="${esc(x.name)}" title="The ${esc(gameOf(list[at].game).variant_word)}s of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`
+        : `<a href="#" class="unowned" data-variants="${esc(x.name)}" title="You own no ${esc(x.name)}; see its ${esc(gameOf(list[at].game).variant_word)}s">${esc(x.name)}</a> <span class="leads-none">×0</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd
@@ -313,8 +313,8 @@ function showCardFrom(nodes, el, read, opts = {}) {
   return showCard(game, id, list.length > 1 ? { ...opts, list, at: nodes.indexOf(el) } : opts);
 }
 
-// The printings you own of a card name, in a dialog; a tile opens its popup (stepping through them).
-// Owning none, it shows every printing instead. Just one printing opens its popup straight away.
+// The versions you own of a card name, in a dialog; a tile opens its popup (stepping through them).
+// Owning none, it shows every version instead. Just one version opens its popup straight away.
 async function showVariants(game, name) {
   const find = async (ownedOnly) => (await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(name)}&owned_only=${ownedOnly}`))
     .filter((c) => c.name === name);
@@ -322,12 +322,12 @@ async function showVariants(game, name) {
   const owned = rows.length > 0;
   if (!owned) rows = await find(false);
   if (rows.length === 1) return showCard(game, rows[0].id);
-  const copies = rows.reduce((n, c) => n + (c.owned || 0), 0);
+  const copies = rows.reduce((n, c) => n + (c.owned || 0), 0), word = gameOf(game).variant_word;
   const dlg = document.createElement('dialog');
   dlg.className = 'variants-dialog';
   dlg.innerHTML = `<h2>${esc(name)}</h2>
-    <p class="muted">${owned ? `You own ${copies} in ${rows.length} printing${rows.length === 1 ? '' : 's'}` : `You own none of its ${rows.length} printing${rows.length === 1 ? '' : 's'}`}</p>
-    <div class="results browse">${rows.map((c) => cardTile(c)).join('') || '<p class="muted">No printings of it were found.</p>'}</div>
+    <p class="muted">${owned ? `You own ${copies} in ${rows.length} ${word}${rows.length === 1 ? '' : 's'}` : `You own none of its ${rows.length} ${word}${rows.length === 1 ? '' : 's'}`}</p>
+    <div class="results browse">${rows.map((c) => cardTile(c)).join('') || `<p class="muted">No ${word}s of it were found.</p>`}</div>
     <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   dlg.addEventListener('click', (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();
@@ -369,9 +369,9 @@ async function showHand(deckId, game, deckName, onAnalyzed) {
       showDebug(false);
       return;
     }
-    // Plain words for a mulligan: the hand was shuffled back and redrawn
+    // Plain words for a redraw: the hand was shuffled back and drawn again
     const redrew = h.redraws ? `Redrew ${h.redraws === 1 ? 'once' : `${h.redraws} times`}: ${h.redraws === 1 ? 'the first hand' : 'earlier hands'} had no ${h.needs_label}.` : '';
-    // The game's number per turn (damage), charted in the room beside the last set-aside group (Prize cards)
+    // The game's number per turn (its `measure`), charted in the room beside the last set-aside group
     const chart = h.damage && h.damage.length ? `<div class="hand-chart"><div class="muted">${esc(cap(h.measure || 'score'))} per turn</div>${lineChart(h.damage)}</div>` : '';
     report = debugText(h, `${h.hand.length} cards from a ${h.deck_size}-card deck`, redrew);
     showDebug(false);
@@ -839,7 +839,7 @@ async function renderDeck(id, openCard) {
   view.querySelector('#syncMenu').onclick = () => openSyncDialog(id, refresh);
   view.querySelector('#go').onclick = search;
   view.querySelector('#clearResults').onclick = clearSearch;
-  // e.g. Trainers with an empty search lists every Trainer you own: what fills a deck once its Pokémon are in
+  // e.g. a section with an empty search lists every card of it you own: what fills a deck once its core cards are in
   view.querySelector('#section').onchange = search;
   view.querySelector('#ownedOnly').onchange = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };

@@ -45,9 +45,11 @@ def test_plugins_lists_loaded_and_failed(monkeypatch):
 class Orchard(game.Game):
     key, label = "orchard", "Orchard"
     unpaid_label = "out of season"
+    variant_word = "cutting"
 
 
-def test_games_list_carries_the_unpaid_label(monkeypatch):   # the word on a recommendation the deck can't pay for
+def test_games_list_carries_the_games_own_words(monkeypatch):   # unpaid_label, variant_word
     from card_deck_tester import main
     monkeypatch.setattr(game, "_games", {"gardens": Gardens(), "orchard": Orchard()})
     assert [g["unpaid_label"] for g in main.list_games()] == ["can't pay", "out of season"]
+    assert [g["variant_word"] for g in main.list_games()] == ["version", "cutting"]

@@ -75,9 +75,9 @@ class Requirement:
     """The card can't be played unless one of `routes` holds. The first route is the normal
     one. `verb` reads as "<card> <verb> <first route>", e.g. "needs". With `ratio`, an info
     note appears when the first route's first condition has fewer copies than this card.
-    `leads_to` names the reverse for a card's popup, e.g. "Evolves into": a card meeting the first
+    `leads_to` names the reverse for a card's popup, e.g. "Grows into": a card meeting the first
     route lists the owned cards with this requirement under that label. `comes_from` labels the forward
-    direction the same way, e.g. "Evolves from": the owned cards that meet this card's first route."""
+    direction the same way, e.g. "Grows from": the owned cards that meet this card's first route."""
     verb: str
     routes: list
     ratio: bool = False
@@ -110,8 +110,8 @@ class AllMust:
 class Cost:
     label: str                 # what has the cost, e.g. an attack or spell name
     resources: set             # resource keys the cost needs
-    amount: int = 0            # how many resources it takes in all (generic ones too), e.g. 3 Energy
-    value: float = 0           # what it produces, e.g. damage; recommendations rank by value per resource
+    amount: int = 0            # how many resources it takes in all (generic ones too), e.g. 3 crystals
+    value: float = 0           # what it produces, e.g. apples; recommendations rank by value per resource
 
 
 @dataclass
@@ -142,7 +142,7 @@ class Limit:
 
 @dataclass
 class Tally:
-    """A count shown above a deck's checks: copies of deck cards matching `selector` (e.g. "Basic")."""
+    """A count shown above a deck's checks: copies of deck cards matching `selector` (e.g. "Starter")."""
     label: str
     selector: Selector
 
@@ -157,7 +157,7 @@ class Section:
 class OpeningHand:
     """How a game starts. Draw `size` cards; if `needs` is set and no card in the hand matches it,
     shuffle back and redraw. `needs_label` names those cards in messages. `set_aside`:
-    [(label, count)] dealt from the rest of the deck after the hand, e.g. ("Prize cards", 6).
+    [(label, count)] dealt from the rest of the deck after the hand, e.g. ("Compost", 3).
     `turn_draws`: how many more cards to deal after that, one per turn, for `Game.simulate_turns`."""
     size: int = 7
     needs: Selector | None = None
@@ -169,8 +169,8 @@ class OpeningHand:
 @dataclass
 class TurnNotes:
     """What a game makes of a test draw's turn draws: one line per draw, plus a note on what it assumed.
-    `damage`, if given, is a number per draw (what the turn achieves, e.g. damage dealt) that the hand
-    dialog charts and Analyze averages; `measure` names it ("damage")."""
+    `damage`, if given, is a number per draw (what the turn achieves, e.g. apples picked) that the hand
+    dialog charts and Analyze averages; `measure` names it ("apples")."""
     lines: list
     note: str = ""
     damage: list | None = None

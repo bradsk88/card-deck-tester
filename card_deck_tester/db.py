@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS deck_analyses (  -- Analyze runs: the average per tur
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
   n INTEGER NOT NULL,                         -- hands drawn
-  measure TEXT NOT NULL,                      -- what the numbers are, e.g. damage
+  measure TEXT NOT NULL,                      -- what the numbers are, e.g. apples
   average TEXT NOT NULL,                      -- JSON [turn 1 average, turn 2, ...]
   note TEXT,                                  -- the game's assumptions
   cards TEXT NOT NULL,                        -- JSON [[card id, quantity], ...] the deck held

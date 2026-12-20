@@ -40,7 +40,7 @@ def card_json(card, owned_qty=None, full=False):
 @app.get("/api/games")
 def list_games():
     return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
-             "unpaid_label": g.unpaid_label}
+             "unpaid_label": g.unpaid_label, "variant_word": g.variant_word}
             for g in games.games().values()]
 
 
@@ -55,7 +55,7 @@ def list_plugins():
 
 @app.get("/api/games/{game_key}/search")
 async def search(game_key: str, q: str = "", owned_only: bool = False, section: str = "", deck: int | None = None):
-    """Cards matching `q` by name; `section` (a game section key, e.g. trainer) narrows them. Owned only with
+    """Cards matching `q` by name; `section` (a game section key) narrows them. Owned only with
     no `q` lists the whole collection (or all of one section). With `deck` (the deck being edited), each card
     lists the game's other active decks using it under "other_decks", for the split owned count."""
     rows = await search_rows(game_key, q, owned_only, section)

@@ -189,7 +189,7 @@ def test_suggests_whole_lines_the_resources_can_power():
     owned = [SPROUT, THORN, QUEEN, rain_sprout, rain_top, plain, plain_top]
     r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
     assert [(s["name"], s["reason"]) for s in r["suggestions"]] == [
-        ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can power"),
+        ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can pay for"),
         ("Pebblet → Boulderon", "Attack: any resource pays")]       # all-generic lines come last
 
 
@@ -199,8 +199,8 @@ def test_starters_and_part_paid_cards_rank_below_full_matches():
     owned = [gale, SPROUT, THORN, puddlefin, MOSS_RAT]
     r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
     assert [(s["name"], s["reason"]) for s in r["suggestions"]] == [
-        ("Sproutling → Thornback", "Full line the deck's sun can power"),
-        ("Moss Clan Ratling", "The deck's sun can power it"),         # Sproutling is in the line above
+        ("Sproutling → Thornback", "Full line the deck's sun can pay for"),
+        ("Moss Clan Ratling", "The deck's sun can pay for it"),         # Sproutling is in the line above
         ("Galeback", "Attack needs rain too")]
 
 
@@ -230,7 +230,7 @@ def test_recommendations_rank_by_value_per_resource_and_unpayable_costs_last():
     assert [s["unpaid"] for s in r["suggestions"]] == [[], [], ["Soak needs rain"]]   # why Dewhorn ranks last
 
 
-def test_suggests_other_printings_with_new_costs():
+def test_suggests_other_versions_with_new_costs():
     def sprout(id, attack, cost=("sun",)):
         card, _ = creature(id, "Sproutling")
         return card, CardRules(costs=[Cost(attack, set(cost))])
@@ -241,7 +241,7 @@ def test_suggests_other_printings_with_new_costs():
     qty = {c.id: 2 for c, _ in owned}
     r = run(deck((SPROUT, 2), (THORN, 2)), owned=owned, owned_qty=qty)
     assert [(s["card_id"], s["reason"]) for s in r["suggestions"]] == [
-        ("s-5", "Another printing (s-5): Leaf Toss, not on the deck's Sproutling (2 in the deck)"),
+        ("s-5", "Another version (s-5): Leaf Toss, not on the deck's Sproutling (2 in the deck)"),
         # Thornback needs Sproutling, so the other versions are offered too, whatever their moves cost
         ("s-4", "More Sproutling for Thornback (2 in the deck)"),
         ("s-6", "More Sproutling for Thornback (2 in the deck)")]
@@ -316,7 +316,7 @@ def test_leads_to_lists_owned_cards_built_on_it():
     assert leads_to(thorn_card, owned) == []
     thorn_rules.requirements[0].comes_from = "Grows from"
     owned.append((SPROUT[0], SPROUT[1], 3))
-    owned.append((creature("s-7", "Sproutling")[0], CardRules(), 2))      # another printing: counted under the same name
+    owned.append((creature("s-7", "Sproutling")[0], CardRules(), 2))      # another version: counted under the same name
     assert leads_to(thorn_card, owned, thorn_rules) == [{"label": "Grows from", "cards": [{"name": "Sproutling", "owned": 5}]}]
 
 

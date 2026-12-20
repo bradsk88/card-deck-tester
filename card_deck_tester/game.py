@@ -45,6 +45,7 @@ class Game:
     tallies = []              # [Tally], counts shown above a deck's checks
     opening_hand = OpeningHand()   # hand size, redraw rule, set-aside cards and turn draws for a test draw
     any_resource = "any resource pays"   # how a suggestion words a cost any resource pays
+    variant_word = "version"   # one of several cards sharing a name (another set's version of it)
     unpaid_label = "can't pay"   # tag on a recommendation with a cost the deck's resources can't pay
 
     def __init__(self):
@@ -78,7 +79,7 @@ class Game:
 
     async def leads_to_names(self, card):
         """{leads_to label: [names]}: cards anywhere in the game's pool (owned or not) with a requirement under that
-        label that `card` meets, e.g. {"Evolves into": [...]}; a card's popup lists the unowned ones too."""
+        label that `card` meets, e.g. {"Grows into": [...]}; a card's popup lists the unowned ones too."""
         return {}
 
     async def simulate_turns(self, hand, set_aside, draws):
