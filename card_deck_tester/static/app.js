@@ -69,6 +69,15 @@ async function showHistory(deckId, onRestore) {
   dlg.showModal();
 }
 
+// A click outside an open dialog (on its backdrop) closes it. The backdrop counts as the dialog
+// itself, so only a click whose point lies outside the dialog's box closes it.
+document.addEventListener('click', (e) => {
+  const d = e.target;
+  if (!(d instanceof HTMLDialogElement) || !d.open) return;
+  const r = d.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+});
+
 async function showCard(game, id) {
   const c = await api(`/api/games/${encodeURIComponent(game)}/cards/${encodeURIComponent(id)}`);
   const dlg = document.createElement('dialog');
