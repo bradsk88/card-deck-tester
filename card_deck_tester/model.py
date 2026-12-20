@@ -110,6 +110,8 @@ class AllMust:
 class Cost:
     label: str                 # what has the cost, e.g. an attack or spell name
     resources: set             # resource keys the cost needs
+    amount: int = 0            # how many resources it takes in all (generic ones too), e.g. 3 Energy
+    value: float = 0           # what it produces, e.g. damage; recommendations rank by value per resource
 
 
 @dataclass

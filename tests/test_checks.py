@@ -216,6 +216,17 @@ def test_cards_using_two_of_the_decks_types_rank_first():
     assert [s["name"] for s in r["suggestions"]] == ["Moss Clan Ratling", "Twinbloom", "Galeback"]
 
 
+def test_recommendations_rank_by_value_per_resource_and_unpayable_costs_last():
+    def fighter(id, name, *costs):
+        return Card(id, name, "creature", tags={"creature", "starter"}), CardRules(costs=[Cost(*c) for c in costs])
+    weak = fighter("f-1", "Mossling", ("Tap", {"sun"}, 2, 20))                        # 10 per crystal
+    strong = fighter("f-2", "Sunhorn", ("Gore", {"sun"}, 2, 80))                      # 40 per crystal
+    split = fighter("f-3", "Dewhorn", ("Gore", {"sun"}, 1, 90), ("Soak", {"rain"}, 1, 10))  # Soak: no Rain
+    owned = [weak, split, strong]
+    r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
+    assert [s["name"] for s in r["suggestions"]] == ["Sunhorn", "Mossling", "Dewhorn"]
+
+
 def test_suggests_other_printings_with_new_costs():
     def sprout(id, attack, cost=("sun",)):
         card, _ = creature(id, "Sproutling")

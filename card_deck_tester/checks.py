@@ -211,13 +211,23 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
     suggestions = [s for s in suggestions if s["needed"] or s["card_id"] not in in_lines]
-    # In a deck with two or more resource types, a card that can use two or more of them moves up
-    # (below the needed ones); the rest keep their order
-    if len(set().union(*(p.resources for _, p in providers))) >= 2:
-        owned_cards = {oc.id: oc for oc, _ in owned}
-        def rank(s):
-            return 0 if s["needed"] else 1 if len(typed_pay(owned_cards[s["card_id"]], owned_rules[s["card_id"]])) >= 2 else 2
-        suggestions.sort(key=rank)
+    # Needed pieces first. Then cards whose every cost the deck pays, above cards with a cost needing a
+    # resource the deck lacks; within each, cards using two or more of a multi-resource deck's types,
+    # then the best value per resource among costs the deck pays (cards without one after). The rest
+    # keep their order. A line ranks by its top card.
+    owned_cards = {oc.id: oc for oc, _ in owned}
+    multi_deck = len(set().union(*(p.resources for _, p in providers))) >= 2
+
+    def rank(s):
+        if s["needed"]:
+            return (0,)
+        card, rules = owned_cards[s["card_id"]], owned_rules[s["card_id"]]
+        have = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(card)))
+        paid = [c for c in rules.costs if c.resources <= have]
+        ratios = [c.value / max(c.amount, len(c.resources), 1) for c in paid if c.value]
+        return (1, len(paid) < len(rules.costs), not (multi_deck and len(typed_pay(card, rules)) >= 2),
+                not ratios, -max(ratios, default=0))
+    suggestions.sort(key=rank)
 
     # --- Resource coverage -----------------------------------------------------------
     unpaid = defaultdict(list)
