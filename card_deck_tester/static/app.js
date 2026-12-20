@@ -75,10 +75,14 @@ async function showHistory(deckId, onRestore) {
   const changes = (v) => v.changes.length
     ? v.changes.map((c) => `<span class="${c.change > 0 ? 'chg-add' : 'chg-del'}">${c.change > 0 ? '+' : '−'}${Math.abs(c.change)} ${esc(c.name)}</span>`).join(', ')
     : '<span class="muted">no card changes</span>';
-  const render = (hist) => {
+  const brief = (a) => `T1 ${a.average[0]} → T${a.average.length} ${a.average.at(-1)}`;
+  let hist = [], now = null;
+  const render = () => {
+    const any = hist.some((v) => v.analysis);
     dlg.innerHTML = `<h2>History</h2>
-      ${hist.length ? `<p class="muted">A copy is saved before each change. The changes listed are what happened after that copy.</p>
-      <ul class="history">${hist.map((v) => `<li><div><b>${esc(when(v.created_at))}</b> · ${esc(v.label)} · ${v.card_count} cards${v.name ? ` · “${esc(v.name)}”` : ''}</div>
+      ${hist.length ? `<p class="muted">A copy is saved before each change. The changes listed are what happened after that copy.${any ? ' Tick Compare on versions to see their Analyze runs on one chart.' : ''}</p>
+      <div class="history-compare" hidden></div>
+      <ul class="history">${hist.map((v) => `<li><div>${v.analysis ? `<label class="history-pick" title="Show this version's Analyze run on the chart above"><input type="checkbox" data-compare="${v.id}"> Compare</label>` : ''}<b>${esc(when(v.created_at))}</b> · ${esc(v.label)} · ${v.card_count} cards${v.name ? ` · “${esc(v.name)}”` : ''}${v.analysis ? ` · <span class="history-brief" title="Average ${esc(v.analysis.measure)} per turn over ${v.analysis.n} hands">${brief(v.analysis)}</span>` : ''}</div>
         <div class="history-changes">Then: ${changes(v)}</div>
         <button class="small" data-restore="${v.id}">Restore this version</button>${v.analysis ? `
         <button class="small" data-analysis title="The Analyze run made on exactly these cards">Analysis</button>
@@ -87,7 +91,20 @@ async function showHistory(deckId, onRestore) {
       : '<p class="muted">No earlier versions yet. One is saved before each change to this deck.</p>'}
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   };
-  render(await api(`/api/decks/${deckId}/versions`));
+  [hist, now] = await Promise.all([api(`/api/decks/${deckId}/versions`), api(`/api/decks/${deckId}/analysis`)]);
+  render();
+  // The ticked versions' runs on one chart, with the deck's latest run first
+  function drawCompare() {
+    const picked = [...dlg.querySelectorAll('[data-compare]:checked')].map((b) => hist.find((v) => String(v.id) === b.dataset.compare));
+    const box = dlg.querySelector('.history-compare');
+    box.hidden = !picked.length;
+    if (!picked.length) return;
+    const series = [...(now && now.n ? [{ values: now.average, label: now.changed ? 'Latest run (deck changed since)' : 'Now' }] : []),
+      ...picked.map((v) => ({ values: v.analysis.average, label: when(v.created_at) }))]
+      .map((sr, i) => ({ ...sr, color: SERIES_COLORS[i % SERIES_COLORS.length] }));
+    box.innerHTML = `<div class="muted">Average ${esc(picked[0].analysis.measure)} per turn</div>${compareChart(series)}`;
+  }
+  dlg.addEventListener('change', (e) => { if (e.target.matches('[data-compare]')) drawCompare(); });
   dlg.addEventListener('click', async (e) => {
     if (e.target.closest('.dialog-x')) return dlg.close();
     const a = e.target.closest('[data-analysis]');
@@ -242,6 +259,27 @@ function lineChart(values, W = 360) {
     ${values.map((v, i) => `<circle class="dot" cx="${x(i)}" cy="${y(v)}" r="3"><title>Turn ${i + 1}: ${fmt(v)}</title></circle>
       <text class="value" x="${x(i)}" y="${y(v) - 7}" text-anchor="middle">${fmt(v)}</text>`).join('')}
   </svg>`;
+}
+
+// Several per-turn lines on one SVG chart, [{values, label, color}], with a legend under it; points carry
+// their value in a hover title rather than a label, so crossing lines stay readable
+const SERIES_COLORS = ['#3987e5', '#e0b43a', '#57ab5a', '#a371f7', '#e5534b', '#2f9e8f', '#d9a03f'];
+function compareChart(series, W = 640) {
+  const H = 200, L = 34, R = 10, T = 12, B = 24;
+  const turns = Math.max(...series.map((s) => s.values.length));
+  const peak = Math.max(...series.flatMap((s) => s.values), 0);
+  const step = [10, 20, 50, 100, 200, 500].find((st) => peak <= st * 4) || 1000;
+  const top = Math.max(step, Math.ceil(peak / step) * step);
+  const x = (i) => L + (turns > 1 ? i * (W - L - R) / (turns - 1) : (W - L - R) / 2);
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+  return `<svg class="line-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(series.map((s) => `${s.label}: ${s.values.join(', ')}`).join('; '))}">
+    ${ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+    ${Array.from({ length: turns }, (_, i) => `<text class="axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">T${i + 1}</text>`).join('')}
+    ${series.map((s) => `<polyline class="line" style="stroke:${s.color}" points="${s.values.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
+      ${s.values.map((v, i) => `<circle class="dot" style="fill:${s.color}" cx="${x(i)}" cy="${y(v)}" r="3"><title>${esc(s.label)}, turn ${i + 1}: ${v}</title></circle>`).join('')}`).join('')}
+  </svg>
+  <div class="compare-legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.label)}: T${s.values.length} ${s.values.at(-1)}</span>`).join('')}</div>`;
 }
 
 // A styled hover tooltip (not the native title one) for [data-tip] elements inside `root`;

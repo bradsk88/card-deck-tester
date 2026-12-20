@@ -181,6 +181,11 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .history-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .history { list-style: none; padding: 0; margin: 0 0 12px; max-height: 60vh; overflow: auto; }
 .history li { border-left: 3px solid var(--line); padding: 6px 10px; margin-bottom: 8px; }
+.history-pick { float: right; font-size: 13px; color: var(--muted); cursor: pointer; }
+.history-brief { color: var(--muted); }
+.history-compare { margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.compare-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
+.compare-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .history-changes { font-size: 13px; margin: 2px 0 4px; }
 .chg-add { color: var(--ok); }
 .chg-del { color: var(--error); }
