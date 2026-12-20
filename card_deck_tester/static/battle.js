@@ -149,7 +149,7 @@ async function renderBattle(deckId) {
       return `<div class="bt-player ${p === seat ? 'bottom' : 'top compact'}" data-p="${p}">
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
-    board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-coin"></span></div>${side(seat)}
+    board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span></div>${side(seat)}
       <div class="bt-banner" hidden></div>`;
     zoneEls = {};
     board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
@@ -277,9 +277,24 @@ async function renderBattle(deckId) {
   // --- Playing it yourself ---
   const optionsNow = () => (live && !busy && at === states.length - 1 && b.pending ? b.pending.options : []);
   // Cards you can do something with glow
+  function tableAsk() {
+    const askEl = board.querySelector('.bt-ask');
+    if (!b || !askEl) return;     // no table yet
+    // The table says what it waits for: the prompt on the line between the sides, and in your empty spot it fills
+    const s = states[at], kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
+    const ask = live && !busy && at === states.length - 1 && b.pending && b.pending.p === seat ? b.pending : null;
+    const picks = ask && ask.options.some((o) => o.uids.length && !o.off && !o.id.startsWith('attack:'));
+    askEl.textContent = ask ? `${ask.prompt}${picks ? ': click a glowing card' : ''}` : '';
+    for (const [key, zel] of Object.entries(zoneEls)) {
+      const [p, zk] = key.split('/'), slot = zel.querySelector('.bt-slot');
+      const show = picks && Number(p) === seat && kinds[zk].kind === 'slot' && !s.z[p][zk].length && !ask.options.some((o) => o.id === 'end');
+      if (slot) slot.innerHTML = show ? `<div class="bt-hint">${esc(ask.prompt)}<small>Click a glowing card</small></div>` : '';
+    }
+  }
   function markMoves() {
     const can = new Set(optionsNow().filter((o) => !o.off && o.uids.length && !o.id.startsWith('attack:')).map((o) => String(o.uids[0])));   // attacks are buttons of their own
     for (const [uid, el] of Object.entries(els)) el.classList.toggle('bt-can', can.has(uid));
+    tableAsk();
   }
   function showMove() {
     const box = $('btMove');
@@ -308,11 +323,17 @@ async function renderBattle(deckId) {
     box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
   }
   // A card up close, with its moves now (its attacks too, for your Active Pokémon); picking one plays it
+  // A card in your hand steps through your hand (‹ › and ← →), each with its own moves
   function focusCard(uid) {
-    const moves = optionsNow().filter((o) => String(o.uids[0]) === uid);
-    const firstOn = moves.findIndex((o) => !o.off);
-    showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: liveStep,
-      actions: moves.length ? moves.map((o, i) => ({ ...o, primary: i === firstOn })) : null });
+    const actions = ({ uid: u }) => {
+      const moves = optionsNow().filter((o) => String(o.uids[0]) === u);
+      const firstOn = moves.findIndex((o) => !o.off);
+      return moves.map((o, i) => ({ ...o, primary: i === firstOn }));
+    };
+    const hand = b.zones.find((z) => z.kind === 'hand');
+    const held = (hand ? states[at].z[seat][hand.key] : []).map(String);
+    const list = (held.includes(uid) ? held : [uid]).map((u) => ({ game: gameKey(), id: b.pieces[u].card, uid: u }));
+    showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: liveStep, actions, list, at: list.findIndex((e) => e.uid === uid) });
   }
   async function liveStep(choice) {
     pause();

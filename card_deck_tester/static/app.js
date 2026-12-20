@@ -188,6 +188,7 @@ async function showCard(game, id, opts = {}) {
     if (mine !== seq) return;          // a later step already started
     at = i;
     c = card;
+    const acts = typeof opts.actions === 'function' ? opts.actions(list[at]) : opts.actions;   // a function: each card in the list has its own
     dlg.innerHTML = `${list.length > 1 ? `<div class="row card-steps">
         <button type="button" data-step="-1" title="Previous card (←)" ${at ? '' : 'disabled'}>‹</button>
         <span class="muted">${at + 1} of ${list.length}</span>
@@ -202,7 +203,7 @@ async function showCard(game, id, opts = {}) {
         ? `<a href="#" data-variants="${esc(x.name)}" title="The ${esc(gameOf(list[at].game).variant_word)}s of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`
         : `<a href="#" class="unowned" data-variants="${esc(x.name)}" title="You own no ${esc(x.name)}; see its ${esc(gameOf(list[at].game).variant_word)}s">${esc(x.name)}</a> <span class="leads-none">×0</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
-      <div class="dialog-actions">${opts.actions ? `<div class="card-moves">${opts.actions.map((a) => `<button type="button" class="${a.primary ? 'primary' : ''}${a.off ? ' off' : ''}"
+      <div class="dialog-actions">${acts?.length ? `<div class="card-moves">${acts.map((a) => `<button type="button" class="${a.primary ? 'primary' : ''}${a.off ? ' off' : ''}"
           data-move="${esc(a.id)}"${a.off ? ' disabled' : ''}>${esc(a.label)}${a.off || a.note ? `<small>${esc(a.off || a.note)}</small>` : ''}</button>`).join('')}</div>` : ''}${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Start a deck using this card</button>' : ''}${opts.onAdd
         ? `<span class="add-pair"><button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
