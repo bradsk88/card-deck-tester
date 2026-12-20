@@ -275,8 +275,8 @@ async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None, wat
     With `by_turn`, also "by_turn": player 0's average score (`Table.score`) on each of its first `by_turn` turns,
     over the games that lasted to that turn. With `rotation` ([(cards, name)]), player 1 is each of those in turn,
     starting over as needed (decks[1] and names[1] unused), and "per_opponent" gives player 0's [wins, games]
-    against each. With `watch` (a card id), "played_in": the games in which player 0 played it."""
-    played_in = 0
+    against each. With `watch` ([card id]), "played_in": {card id: the games in which player 0 played it}."""
+    played_in = dict.fromkeys(watch or (), 0)
     wins, draws, turns = [0, 0], 0, 0
     scored, reached = [0] * by_turn, [0] * by_turn
     per = [[0, 0] for _ in rotation or []]
@@ -289,7 +289,8 @@ async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None, wat
         else:
             t = await play(game, decks, names, seed + i)
         turns += t.turn
-        played_in += watch in t.played_ids[0]
+        for w in played_in:
+            played_in[w] += w in t.played_ids[0]
         if t.winner is None:
             draws += 1
         else:

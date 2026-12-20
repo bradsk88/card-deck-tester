@@ -174,3 +174,56 @@ def test_trial_against_all_plays_the_other_legal_decks_in_turn(tmp_path, monkeyp
     assert [g for _, g in base["per_opponent"]] == [3, 2] and base["wins"][0] == sum(w for w, _ in base["per_opponent"])
     swap = run(main.trial(ids[0], main.TrialRequest(card_id="o-3", n=5, out="o-1", opponents=[ids[2]])))
     assert swap["opponents"] == [{"id": ids[2], "name": "Pears"}] and swap["per_opponent"][0][1] == 5
+
+
+SAPLING2 = Card("o-4", "Sapling", "tree")   # another printing of Sapling
+
+
+class Grove(TrialOrchard):
+    """An Oak grows from a Sapling: it needs one in the deck. Notes each card played, for `played_in`."""
+    async def get_card(self, card_id):
+        return {c.id: c for c in (SAPLING, OAK, RAIN, SAPLING2)}.get(card_id)
+
+    async def search(self, query):
+        return [c for c in (SAPLING2, SAPLING, OAK, RAIN) if query.lower() in c.name.lower()]
+
+    async def card_rules(self, card):
+        from card_deck_tester.model import CardRules, Condition, Requirement, Route, Selector
+        if card.name != "Oak":
+            return CardRules()
+        return CardRules(requirements=[Requirement("grows from", [Route([Condition(Selector.of("Sapling"), "Sapling")])])])
+
+    async def play_battle(self, t):
+        draw = t.draw
+
+        def draw_and_play(p, *a, **kw):     # every card drawn counts as played
+            got = draw(p, *a, **kw)
+            for x in got:
+                t.played(x)
+            return got
+        t.draw = draw_and_play
+        return await super().play_battle(t)
+
+
+def test_trial_brings_the_line_and_counts_plays(tmp_path, monkeypatch):
+    from card_deck_tester import db, main
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    with db.connect() as c:
+        mine = c.execute("INSERT INTO decks (game, name) VALUES ('orchard', 'Rainy')").lastrowid
+        opp = c.execute("INSERT INTO decks (game, name) VALUES ('orchard', 'Pears')").lastrowid
+        c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-3', 10)", (mine,))
+        c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (opp,))
+    monkeypatch.setattr(main, "game_or_404", lambda key: Grove())
+    # Nothing owned: the Sapling is the first printing a name search finds
+    base = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4)))
+    assert [x["id"] for x in base["line"]] == ["o-4", "o-2"] and base["played_in"] == {"o-4": 0, "o-2": 0}
+    # An owned printing comes first
+    with db.connect() as c:
+        c.execute("INSERT INTO collection (game, source, source_id, card_id, name, quantity) VALUES ('orchard', 'cardhub', 'x', 'o-1', 'Sapling', 1)")
+    base = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4)))
+    assert [x["id"] for x in base["line"]] == ["o-1", "o-2"]
+    line = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4, outs=["o-3", "o-3"], ins=["o-1", "o-2"])))
+    assert set(line["played_in"]) == {"o-1", "o-2"} and 0 < line["played_in"]["o-1"] <= 4
+    missed = run(main.trial(mine, main.TrialRequest(card_id="o-2", opponent=opp, n=4, outs=["o-3"], ins=[])))
+    assert missed["n"] == 4 and "line" not in missed
