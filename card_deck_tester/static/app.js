@@ -502,6 +502,7 @@ async function renderDeck(id, openCard) {
           <button id="syncMenu" title="Sync from or push to card-hub, or export the list">Sync</button>
           <button id="drawHand" title="Shuffle and draw a random opening hand">Draw hand</button>
           <button class="primary" id="edit">Edit deck</button>
+          <button id="discard" title="Put the cards back as they were when you clicked Edit deck" hidden>Discard changes</button>
           <button id="rename">Rename</button>
           <button id="history" title="Earlier versions of this deck, saved before each change">History</button>
           <button id="delete">Delete</button>
@@ -532,6 +533,7 @@ async function renderDeck(id, openCard) {
   let deck, flagged = {}, short = {}, cardIssues = {};
   let suggestions = {}, showAllSuggestions = false;   // suggestions by card id; the panel shows one row unless expanded
   let editing = false;
+  let editStart = null;   // {card id: quantity} when Edit deck was clicked, for Discard changes
   const qtyOf = (cid) => (deck.cards.find((c) => c.id === cid) || {}).quantity || 0;
   // Add-search results by id, so their split owned counts can follow this deck's changes
   let resultRows = {};
@@ -575,8 +577,19 @@ async function renderDeck(id, openCard) {
     } catch (e) { toast(e.message); }
   }
 
+  const cardCounts = () => Object.fromEntries(deck.cards.map((c) => [c.id, c.quantity]));
+  // The cards (id -> quantity change) that differ from when Edit deck was clicked
+  function editChanges() {
+    if (!editStart) return [];
+    const now = cardCounts();
+    return [...new Set([...Object.keys(editStart), ...Object.keys(now)])].filter((cid) => (editStart[cid] || 0) !== (now[cid] || 0));
+  }
+  function showDiscard() { view.querySelector('#discard').hidden = !editing || !editChanges().length; }
+
   function setEditing(on) {
     editing = on;
+    editStart = on ? cardCounts() : null;
+    showDiscard();
     view.querySelector('.deck-page').classList.toggle('editing', on);
     view.querySelector('#addPanel').hidden = !on;
     fitSuggestions();   // its row is measured once it shows
@@ -637,6 +650,7 @@ async function renderDeck(id, openCard) {
     if (deck.import_note) lines.push(deck.import_note);
     note.hidden = !lines.length;
     note.innerHTML = lines.map(esc).join('<br>');
+    showDiscard();
     await revalidate();
     renderAnalysis(await api(`/api/decks/${id}/analysis`));
   }
@@ -764,6 +778,17 @@ async function renderDeck(id, openCard) {
   issues.addEventListener('mouseleave', () => view.querySelectorAll('.deck-card-thumb.hl').forEach((el) => el.classList.remove('hl')));
 
   view.querySelector('#edit').onclick = () => setEditing(!editing);
+  // Each + and − saved straight away, so discarding writes the starting quantities back (History keeps the edits)
+  view.querySelector('#discard').onclick = async () => {
+    const cids = editChanges();
+    if (!cids.length || !confirm(`Discard your changes to ${cids.length} card${cids.length > 1 ? 's' : ''} since you clicked Edit deck?`)) return;
+    try {
+      for (const cid of cids) await api(`/api/decks/${id}/cards`, { method: 'PUT', body: { card_id: cid, quantity: editStart[cid] || 0 } });
+    } catch (e) { toast(e.message); }
+    setEditing(false);
+    await refresh();
+    toast('Changes discarded. The edited deck is saved in History.');
+  };
   view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name, renderAnalysis);
   view.querySelector('#history').onclick = () => showHistory(id, refresh);
   view.querySelector('#syncMenu').onclick = () => openSyncDialog(id, refresh);
