@@ -687,7 +687,7 @@ async function renderDeck(id, openCard) {
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);
     // A card's popup steps through the list it was opened from: suggestions, the deck, or search results
-    else if (t.dataset.suggest) showCardFrom(view.querySelectorAll('#suggestions [data-suggest]:not([hidden])'), t, (x) => ({ game: deck.game, id: x.dataset.suggest }),
+    else if (t.dataset.suggest) showCardFrom(view.querySelectorAll('#suggestions [data-suggest]'), t, (x) => ({ game: deck.game, id: x.dataset.suggest }),
       { inDeck: qtyOf, issuesFor: suggestionBar, onAdd: async (cid) => { await addEach(suggestions[cid]?.line.map((c) => c.card_id) || [cid]); return qtyOf(cid); } });
     else if (t.id === 'suggestToggle') { showAllSuggestions = !showAllSuggestions; fitSuggestions(); }
     else if (t.dataset.card) showDeckCard(t);
