@@ -742,6 +742,7 @@ async function renderDeck(id, openCard) {
         <div class="deck-card-thumb" data-suggest="${esc(x.card_id)}" data-tip="${esc(x.card_id)}">
           ${x.image ? `<img src="${esc(x.image)}" alt="${esc(x.name)}" loading="lazy">` : `<div class="noimg">${esc(x.name)}</div>`}
           ${x.line.length > 1 ? `<span class="suggest-line">line of ${x.line.length}</span>` : ''}
+          ${x.in_use ? `<span class="deck-card-short rule-shared_copies" title="${esc(`Ranked lower: every copy you own is in your other decks (${x.other_decks.map((d) => `${d.qty} in ${d.name}`).join(', ')})`)}">in use</span>` : ''}
           ${x.unpaid?.length ? `<span class="deck-card-short ribbon-right" title="${esc(`Ranked lower: ${x.unpaid.join('; ')}, not in the deck`)}">off-type</span>` : ''}
           <button class="small suggest-add" data-inc="${esc(x.line.map((c) => c.card_id).join(' '))}" aria-label="${x.line.length > 1 ? 'Add one of each' : 'Add to deck'}">+</button>
         </div>`).join('')}</div>` : '';
@@ -768,7 +769,7 @@ async function renderDeck(id, openCard) {
   };
   attachTip(view.querySelector('#suggestions'), (cid) => {
     const x = suggestions[cid];
-    return x && `<b>${esc(x.name)}</b><br>${esc(x.reason)}${x.unpaid?.length ? `<br>Ranked lower: ${esc(x.unpaid.join('; '))}, not in the deck` : ''}<br><span class="muted">own ${x.owned}${qtyOf(cid) ? ` · ${qtyOf(cid)} in this deck` : ''}</span>`;
+    return x && `<b>${esc(x.name)}</b><br>${esc(x.reason)}${x.in_use ? '<br>Ranked lower: every copy you own is in use in your other decks' : ''}${x.unpaid?.length ? `<br>Ranked lower: ${esc(x.unpaid.join('; '))}, not in the deck` : ''}<br><span class="muted">own ${x.owned}${qtyOf(cid) ? ` · ${qtyOf(cid)} in this deck` : ''}</span>`;
   });
 
   let searchSeq = 0;

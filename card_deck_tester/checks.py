@@ -362,6 +362,16 @@ def tallies(deck, game_tallies):
     return [{"label": t.label, "count": sum(q for c, q in deck if t.selector.matches(c))} for t in game_tallies]
 
 
+def mark_in_use(suggestions, others):
+    """Each suggestion gets `other_decks` (the other active decks using it, for its shared-copies heads-up) and
+    `in_use`: they already use every copy owned. In use ranks lower, but above off-type (`unpaid`): free, in use,
+    off-type, both; needed pieces stay first. others: {card id: [(deck name, qty, deck id)]}."""
+    for s in suggestions:
+        s["other_decks"] = [{"id": i, "name": name, "qty": n} for name, n, i in others.get(s["card_id"], [])]
+        s["in_use"] = not s["needed"] and s["owned"] > 0 and sum(d["qty"] for d in s["other_decks"]) >= s["owned"]
+    suggestions.sort(key=lambda s: (not s["needed"], 2 * bool(s["unpaid"]) + s["in_use"]))
+
+
 async def check_deck(game, entries, others=None):
     """entries: [(card id, qty)]. others: {card id: [(other deck name, qty)]}, the game's other decks, for
     cards shared beyond what is owned."""
@@ -372,8 +382,7 @@ async def check_deck(game, entries, others=None):
     owned = [(c, await game.rules_for(c)) for c in owned_cards.values()]
     result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections, game.any_resource)
     result["issues"] += shared_copies([(c, q) for c, q, _ in deck], owned_qty, others or {})
-    for s in result["suggestions"]:     # other active decks using a suggested card, for its shared-copies heads-up
-        s["other_decks"] = [{"id": i, "name": name, "qty": n} for name, n, i in (others or {}).get(s["card_id"], [])]
+    mark_in_use(result["suggestions"], others or {})
     result["tallies"] = tallies([(c, q) for c, q, _ in deck], game.tallies)
     order = {"error": 0, "warning": 1, "info": 2}
     result["issues"].sort(key=lambda i: order[i["level"]])

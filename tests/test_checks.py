@@ -2,7 +2,7 @@
 Thornback -> Bramblequeen), a Grow Potion skips a stage, the Moss Clan rewards an all-clan
 deck, and creatures pay costs with Sun or Rain crystals."""
 
-from card_deck_tester.checks import check, leads_to, unmet_in_collection
+from card_deck_tester.checks import check, leads_to, mark_in_use, unmet_in_collection
 from card_deck_tester.model import (AllMust, Card, CardRules, Condition, Cost, Limit, Provides, Requirement,
                                     Route, Section, Selector, Want)
 
@@ -330,3 +330,14 @@ def test_leads_to_lists_unowned_names_after_owned_ones():
     owned = [(thorn_card, thorn_rules, 2)]
     assert leads_to(SPROUT[0], owned, SPROUT[1], {"Grows into": ["Bramblequeen", "Thornback"]}) == [
         {"label": "Grows into", "cards": [{"name": "Thornback", "owned": 2}, {"name": "Bramblequeen", "owned": 0}]}]
+
+
+def test_in_use_suggestions_rank_below_free_ones_but_above_off_type():
+    row = lambda cid, owned, unpaid=(), needed=False: {"card_id": cid, "owned": owned, "unpaid": list(unpaid), "needed": needed}
+    sug = [row("both", 1, ["Bite needs {D}"]), row("off", 2, ["Bite needs {D}"]), row("used", 2), row("free", 3),
+           row("part", 3), row("need", 1, needed=True)]
+    others = {"both": [("Pears", 1, 7)], "used": [("Pears", 1, 7), ("Plums", 1, 8)], "part": [("Pears", 2, 7)], "need": [("Pears", 1, 7)]}
+    mark_in_use(sug, others)
+    assert [s["card_id"] for s in sug] == ["need", "free", "part", "used", "off", "both"]
+    assert [s["in_use"] for s in sug] == [False, False, False, True, False, True]
+    assert sug[3]["other_decks"] == [{"id": 7, "name": "Pears", "qty": 1}, {"id": 8, "name": "Plums", "qty": 1}]
