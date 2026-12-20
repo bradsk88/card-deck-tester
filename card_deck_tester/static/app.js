@@ -87,10 +87,25 @@ async function showCard(game, id, opts = {}) {
   let want = at;                       // the card asked for; ahead of `at` while one loads
   const dlg = document.createElement('dialog');
   dlg.className = list.length > 1 ? 'card-dialog stepping' : 'card-dialog';
+  // Card details by list index, fetched once; the cards 2 either side of the shown one are fetched
+  // ahead, with their large images, so a step usually has nothing to wait for
+  const loaded = new Map();
+  const load = (i) => {
+    if (!loaded.has(i)) {
+      const e = list[i];
+      loaded.set(i, api(`/api/games/${encodeURIComponent(e.game)}/cards/${encodeURIComponent(e.id)}`)
+        .catch((err) => { loaded.delete(i); throw err; }));
+    }
+    return loaded.get(i);
+  };
+  const preload = (i) => {
+    for (let j = Math.max(0, i - 2); j <= Math.min(list.length - 1, i + 2); j++) {
+      if (j !== i) load(j).then((card) => { if (card.image_large) new Image().src = card.image_large; }).catch(() => {});
+    }
+  };
   async function show(i) {
     const mine = ++seq;
-    const e = list[i];
-    const card = await api(`/api/games/${encodeURIComponent(e.game)}/cards/${encodeURIComponent(e.id)}`);
+    const card = await load(i);
     if (mine !== seq) return;          // a later step already started
     at = i;
     c = card;
@@ -98,12 +113,14 @@ async function showCard(game, id, opts = {}) {
         <button type="button" data-step="-1" title="Previous card (←)" ${at ? '' : 'disabled'}>‹</button>
         <span class="muted">${at + 1} of ${list.length}</span>
         <button type="button" data-step="1" title="Next card (→)" ${at < list.length - 1 ? '' : 'disabled'}>›</button></div>` : ''}
-      ${c.image_large || c.image ? `<img src="${esc(c.image_large || c.image)}">` : ''}
+      ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
+        <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}</div>
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
+    if (list.length > 1) preload(i);
   }
   const step = (d) => {
     const i = want + d;
