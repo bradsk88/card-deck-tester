@@ -150,7 +150,7 @@ async function renderBattle(deckId) {
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
     board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span></div>${side(seat)}
-      <div class="bt-banner" hidden></div>`;
+      <div class="bt-banner" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
     zoneEls = {};
     board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
     mid = board.querySelector('.bt-mid');
@@ -290,6 +290,10 @@ async function renderBattle(deckId) {
       const show = picks && Number(p) === seat && kinds[zk].kind === 'slot' && !s.z[p][zk].length && !ask.options.some((o) => o.id === 'end');
       if (slot) slot.innerHTML = show ? `<div class="bt-hint">${esc(ask.prompt)}<small>Click a glowing card</small></div>` : '';
     }
+    // The move that plays no card (End turn, Done) is a big button in the table's corner
+    const next = board.querySelector('.bt-next'), go = ask && ask.options.find((o) => !o.uids.length && !o.off && !o.id.startsWith('attack:'));
+    next.hidden = !go;
+    if (go) { next.textContent = go.label; next.dataset.next = go.id; }
   }
   function markMoves() {
     const can = new Set(optionsNow().filter((o) => !o.off && o.uids.length && !o.id.startsWith('attack:')).map((o) => String(o.uids[0])));   // attacks are buttons of their own
@@ -444,6 +448,8 @@ async function renderBattle(deckId) {
   scrub.addEventListener('input', () => { pause(); goTo(Number(scrub.value)); showMove(); });
   logEl.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) { pause(); goTo(Number(li.dataset.i) + 1); showMove(); } });
   board.addEventListener('click', (e) => {
+    const next = e.target.closest('[data-next]');
+    if (next) return liveStep(next.dataset.next);
     const el = e.target.closest('.bt-card');
     if (!el || el.classList.contains('down')) return;
     if (live && busy) return;

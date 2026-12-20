@@ -326,3 +326,8 @@ button.link:hover { text-decoration: underline; }
   text-align: center; font-size: calc(12px * var(--k)); font-weight: 600; color: var(--accent); border: 2px dashed var(--accent); border-radius: 5px; animation: bt-hint 1.6s ease-in-out infinite; }
 .bt-hint small { font-size: calc(10px * var(--k)); font-weight: 400; color: var(--muted); }
 @keyframes bt-hint { 50% { border-color: rgba(224, 180, 58, 0.35); } }
+/* as wide as the side column, so it never covers the hand */
+.bt-next { position: absolute; right: 22px; bottom: 22px; z-index: 9000; width: calc(124px * var(--k));
+  padding: calc(8px * var(--k)) 6px; font-size: calc(13px * var(--k)); font-weight: 700; color: #1a1a1a; background: var(--accent);
+  border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(224, 180, 58, 0.25); cursor: pointer; }
+.bt-next:hover { filter: brightness(1.1); }
