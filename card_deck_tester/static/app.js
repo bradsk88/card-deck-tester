@@ -193,7 +193,8 @@ async function showCard(game, id, opts = {}) {
         <span class="muted">${at + 1} of ${list.length}</span>
         <button type="button" data-step="1" title="Next card (→)" ${at < list.length - 1 ? '' : 'disabled'}>›</button></div>` : ''}
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
-        <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
+        <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>`
+        : `<div class="card-img card-noimg">${esc(c.name)}</div>`}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
       <div class="card-issues">${issueBars(c)}</div>
       ${(c.collection_gaps || []).map((m) => `<div class="card-issue error rule-cant-use">✖ ${esc(m)}</div>`).join('')}
@@ -820,7 +821,7 @@ async function renderDeck(id, openCard) {
   }
 
   view.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],.card img');
+    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],.card img,.card .noimg');
     if (!t) return;
     if (t.dataset.action === 'add') setQty(t.dataset.id, qtyOf(t.dataset.id) + 1);
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
@@ -830,7 +831,7 @@ async function renderDeck(id, openCard) {
       { inDeck: qtyOf, issuesFor: suggestionBar, onAdd: async (cid) => { await addEach(suggestions[cid]?.line.map((c) => c.card_id) || [cid]); return qtyOf(cid); } });
     else if (t.id === 'suggestToggle') { showAllSuggestions = !showAllSuggestions; fitSuggestions(); }
     else if (t.dataset.card) showDeckCard(t);
-    else if (t.matches('.card img')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }),
+    else if (t.matches('.card img, .card .noimg')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }),
       { inDeck: qtyOf, issuesFor: resultIssues, onAdd: async (cid) => { await setQty(cid, qtyOf(cid) + 1); return qtyOf(cid); } });
   });
   // Hovering a check highlights the cards it is about
