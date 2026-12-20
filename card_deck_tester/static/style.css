@@ -95,7 +95,8 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 
 /* Deck page: the built deck as a card grid (styling borrowed from card-hub's deck view), checks on the right */
 .deck-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 16px; align-items: start; }
-.deck-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* stays at the top of the deck column while its cards scroll by */
+.deck-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 8px 0; }
 .deck-header h2 { margin: 0; }
 .deck-header .spacer { flex: 1; }
 .deck-rules { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
