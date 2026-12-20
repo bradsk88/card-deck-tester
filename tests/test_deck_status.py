@@ -42,3 +42,21 @@ def test_a_deck_made_here_starts_as_a_draft(decks, monkeypatch):
 def test_unknown_status_is_refused(decks):
     with pytest.raises(HTTPException):
         main.set_deck_status(decks["Apples"], DeckStatus(status="retired"))
+
+
+def test_a_deck_lab_is_still_building_is_hidden_until_finished(decks, monkeypatch):
+    from card_deck_tester.lab import api as lab
+    monkeypatch.setattr(main, "latest_analysis", lambda deck_id: None)
+    with db.connect() as c:
+        c.execute("UPDATE decks SET status = 'lab' WHERE id = ?", (decks["Plums"],))
+    assert "Plums" not in [d["name"] for d in main.list_decks()]
+    assert "Plums" not in [n for n, *_ in main.other_decks_cards(decks["Apples"], "orchard")["o-1"]]
+    # a kept swap: one copy out, one in
+    lab.lab_swap(decks["Plums"], lab.SwapRequest(out="o-1", put_in="o-2"))
+    lab.lab_swap(decks["Plums"], lab.SwapRequest(out="o-1", put_in="o-2"))
+    assert main.deck_row(decks["Plums"])[1] == [("o-2", 2)]
+    with pytest.raises(HTTPException):
+        lab.lab_swap(decks["Apples"], lab.SwapRequest(out="o-1", put_in="o-2"))   # only a deck still building
+    lab.lab_finish(decks["Plums"])
+    assert main.deck_row(decks["Plums"])[0]["status"] == "draft"
+    assert "Plums" in [d["name"] for d in main.list_decks()]

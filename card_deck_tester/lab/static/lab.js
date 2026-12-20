@@ -475,15 +475,23 @@ async function showBestDeck(game, card) {
 }
 
 // Build a deck around a card: the server grows a first deck from the collection (the card and its line, the checks'
-// suggestions, the resources the line uses, more copies, other owned cards that fit) and saves it as a draft. The
-// dialog lists what went in, one tile per card with why it came in first, and opens the new deck.
+// suggestions, the resources the line uses, more copies, other owned cards that fit) and keeps it hidden while
+// selection rounds improve it. Each round takes the collection's next best candidate (lab-candidates), trials it in
+// place of each deck card (not the card built around or its line), replays the best swap and the deck as it is on
+// fresh games, and keeps the swap only if it wins by more than luck. Thoroughness sets how many rounds. Only then
+// does the deck become a draft; closing the dialog before that deletes it.
+const BUILD_GAMES = 10;   // games per swap in a round
+const buildRounds = (t) => 2 * t;
 async function showBuildDeck(game, card) {
+  const battles = gameOf(game).battles;
   const inUse0 = localStorage.getItem('labBuildInUse') !== '0', fill0 = localStorage.getItem('labBuildFill') !== '0';
+  const t0 = Number(localStorage.getItem('labBuildThorough')) || 4;
   const dlg = document.createElement('dialog');
   dlg.className = 'build-dialog lab-dialog';
   dlg.innerHTML = `${LAB_TAG}<h2>Build a deck around ${esc(card.name)}</h2>
     <div class="build-setup">
-      <p class="muted">Starts from ${esc(card.name)} and what it needs, then adds your collection's best suggestions for the deck, the resource cards its costs use, more copies, and other cards you own that fit, until the deck is full. It is saved as a new draft deck.</p>
+      <p class="muted">Starts from ${esc(card.name)} and what it needs, and fills a deck from your collection: its best suggestions, the resource cards its costs use, more copies, other cards you own that fit.${battles ? ` Then selection rounds improve it: each round tries your collection's next best card in place of each deck card in test battles, and keeps the best swap only if it wins clearly more on new games.` : ''} The deck appears in your decks as a draft when it is done.</p>
+      ${battles ? `<label>Thoroughness <input type="range" id="bThorough" min="1" max="10" value="${t0}"> <b id="bThoroughOut"></b></label>` : ''}
       <label><input type="checkbox" id="bInUse" ${inUse0 ? 'checked' : ''}> Use cards already in your other decks</label>
       <label><input type="checkbox" id="bFill" ${fill0 ? 'checked' : ''}> Top up a short deck with resource cards that have no copy limit, even ones you don't own</label>
       <div class="dialog-actions"><button type="button" class="primary" id="bRun">Build the deck</button></div>
@@ -492,10 +500,15 @@ async function showBuildDeck(game, card) {
     <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   document.body.append(dlg);
   const $d = (sel) => dlg.querySelector(sel);
-  let built = null;
-  dlg.addEventListener('close', () => dlg.remove());
+  let built = null, done = false, stop = false;
+  dlg.addEventListener('close', () => {
+    stop = true;
+    if (built && !done) api(`/api/decks/${built.deck_id}`, { method: 'DELETE' }).catch(() => {});   // never shown: gone
+    dlg.remove();
+  });
   dlg.addEventListener('click', (ev) => {
     if (ev.target === dlg || ev.target.closest('.dialog-x')) return dlg.close();
+    if (ev.target.closest('#bStop')) { stop = true; ev.target.disabled = true; ev.target.textContent = 'Stopping after this test…'; return; }
     if (ev.target.closest('#bOpen')) {
       document.querySelectorAll('dialog[open]').forEach((d) => d.close());
       location.hash = `#/deck/${built.deck_id}`;
@@ -504,30 +517,100 @@ async function showBuildDeck(game, card) {
     const t = ev.target.closest('.card[data-id]');
     if (t) showCardFrom(dlg.querySelectorAll('.build-out .card[data-id]'), t, (n) => ({ game, id: n.dataset.id }));
   });
+  const showT = () => {
+    const r = buildRounds(Number($d('#bThorough').value));
+    $d('#bThoroughOut').textContent = `${r} selection rounds`;
+  };
+  if (battles) { $d('#bThorough').oninput = showT; showT(); }
+
   $d('#bRun').onclick = async () => {
     const inUse = $d('#bInUse').checked, fill = $d('#bFill').checked;
+    const thorough = battles ? Number($d('#bThorough').value) : 0, rounds = buildRounds(thorough);
     localStorage.setItem('labBuildInUse', inUse ? '1' : '0');
     localStorage.setItem('labBuildFill', fill ? '1' : '0');
-    $d('#bRun').disabled = true;
-    $d('#bRun').textContent = 'Building…';
+    if (battles) localStorage.setItem('labBuildThorough', thorough);
+    $d('.build-setup').hidden = true;
+    const out = $d('.build-out');
+    out.innerHTML = `<p class="muted build-head">Filling a first deck from your collection…</p>
+      <ol class="best-rows build-rounds">${Array.from({ length: rounds }, (_, i) => `<li class="best-row stencil" data-round="${i + 1}"><span class="best-name">Round ${i + 1}</span>
+        <span class="best-what muted">Waiting</span><span class="best-gain"></span><div class="tr-progress"><i></i></div></li>`).join('')}</ol>
+      ${rounds ? '<div class="dialog-actions"><button type="button" id="bStop">Stop and keep the deck so far</button></div>' : ''}`;
     try {
       built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { card_id: card.id, include_in_use: inUse, fill_uncapped: fill } });
-    } catch (err) {
-      $d('#bRun').disabled = false; $d('#bRun').textContent = 'Build the deck';
-      return toast(err.message);
+    } catch (err) { out.innerHTML = `<p class="trial-warn">⚠ ${esc(err.message)}</p>`; return; }
+    if (stop) return;
+    const head = out.querySelector('.build-head'), why = new Map(built.steps.map((s) => [s.id, s.reason]));
+    for (const s of [...built.steps].reverse()) why.set(s.id, s.reason);   // a card's first reason
+    const tried = new Set(), kept = [];
+    const started = performance.now();
+    let r = 0;
+    for (r = 1; r <= rounds && !stop; r++) {
+      const row = out.querySelector(`[data-round="${r}"]`), what = row.querySelector('.best-what'), bar = row.querySelector('.tr-progress i');
+      row.classList.remove('stencil'); row.classList.add('busy');
+      head.textContent = `Round ${r} of ${rounds}${r > 1 ? ` · about ${Math.max(1, Math.round((performance.now() - started) / (r - 1) * (rounds - r + 1) / 60000))} min left` : ''}`;
+      try {
+        const cands = await api(`/api/decks/${built.deck_id}/lab-candidates?include_in_use=${inUse}`);
+        const c = cands.find((x) => !tried.has(x.id));
+        if (!c) {
+          row.classList.remove('busy'); row.classList.add('skipped');
+          what.textContent = 'Nothing more in your collection to try';
+          out.querySelectorAll('.best-row.stencil').forEach((x) => x.remove());
+          break;
+        }
+        tried.add(c.id);
+        const go = (body, n = BUILD_GAMES, seed = r * 1000) => api(`/api/decks/${built.deck_id}/trial`, { method: 'POST', body: { card_id: c.id, n, seed, opponents: oppIds, ...body } });
+        let oppIds = null;
+        what.textContent = `Trying ${c.name} (${c.reason})`;
+        const base = await go({});
+        oppIds = base.opponents ? base.opponents.map((o) => o.id) : null;
+        const swaps = base.swaps.filter((sw) => !built.kept.includes(sw.id));
+        const steps = swaps.length + 2;
+        let n = 0;
+        const rs = [];
+        for (const sw of swaps) {
+          if (stop) break;
+          rs.push({ sw, res: await go({ outs: [sw.id], ins: [c.id] }) });
+          bar.style.width = `${Math.round(100 * ++n / steps)}%`;
+          what.textContent = `Trying ${c.name} in place of each card · ${n} of ${swaps.length}`;
+        }
+        if (stop || !rs.length) { row.classList.remove('busy'); row.classList.add('skipped'); what.textContent = stop ? 'Stopped' : `Trying ${c.name}: nothing to swap it for`; continue; }
+        rs.sort((a, b) => labScore(b.res) - labScore(a.res));
+        const best = rs[0];
+        what.textContent = `Rechecking ${c.name} in place of ${best.sw.name} on new games…`;
+        const seed = TRIAL_RECHECK_SEED + r * 1000;
+        const base2 = await go({}, TRIAL_RECHECK_GAMES, seed);
+        bar.style.width = `${Math.round(100 * ++n / steps)}%`;
+        const best2 = await go({ outs: [best.sw.id], ins: [c.id] }, TRIAL_RECHECK_GAMES, seed);
+        bar.style.width = '100%';
+        const gain = labScore(best2) - labScore(base2), played = (best2.played_in || {})[c.id] || 0;
+        const keep = gain > LAB_BAND && played > 0;
+        row.classList.remove('busy'); row.classList.add(keep ? 'good' : gain < -LAB_BAND ? 'bad' : 'even');
+        row.querySelector('.best-gain').innerHTML = `<b>${labSigned(gain)}</b> <span class="muted">${best2.wins[0]} vs ${base2.wins[0]}</span>`;
+        if (keep) {
+          await api(`/api/decks/${built.deck_id}/lab-swap`, { method: 'POST', body: { out: best.sw.id, put_in: c.id } });
+          kept.push({ r, c, out: best.sw });
+          why.set(c.id, `Round ${r}: in place of one ${best.sw.name}`);
+          what.innerHTML = `✔ Kept: ${esc(c.name)} in place of one ${esc(best.sw.name)}<span class="muted"> · played in ${played} of ${TRIAL_RECHECK_GAMES}</span>`;
+        } else {
+          what.innerHTML = `✖ Not kept: ${esc(c.name)}'s best swap (for one ${esc(best.sw.name)}) ${played ? (gain < -LAB_BAND ? 'lost games' : `is within ${LAB_BAND} wins, which can be luck`) : 'was never played'}`;
+        }
+      } catch (err) {
+        row.classList.remove('busy'); row.classList.add('skipped');
+        what.textContent = `Round not played: ${err.message}`;
+      }
     }
-    $d('.build-setup').hidden = true;
-    const byId = new Map();
-    for (const s of built.steps) {
-      const x = byId.get(s.id) || byId.set(s.id, { ...s, qty: 0 }).get(s.id);
-      x.qty++;
-    }
-    const total = built.size - built.short;
-    $d('.build-out').innerHTML = `<p class="build-head"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards · saved as a draft</p>
-      ${built.short ? `<p class="trial-warn">⚠ ${built.short} short: your collection has nothing more that fits${inUse ? '' : ' and is free'}.</p>` : ''}
+    if (!dlg.open) return;
+    out.querySelectorAll('.best-row.stencil').forEach((x) => x.remove());
+    out.querySelector('#bStop')?.parentElement.remove();
+    await api(`/api/decks/${built.deck_id}/lab-finish`, { method: 'POST' });
+    done = true;
+    const deck = await api(`/api/decks/${built.deck_id}`);
+    const total = deck.cards.reduce((t, x) => t + x.quantity, 0), playedRounds = out.querySelectorAll('.best-row:not(.skipped)').length;
+    head.innerHTML = `<b>${esc(built.name)}</b> · ${total} of ${built.size} cards · saved as a draft${rounds ? ` · ${kept.length} of ${playedRounds} round${playedRounds === 1 ? '' : 's'} changed it · ${Math.round((performance.now() - started) / 1000)} s` : ''}`;
+    out.insertAdjacentHTML('beforeend', `${built.short ? `<p class="trial-warn">⚠ ${built.short} short: your collection has nothing more that fits${inUse ? '' : ' and is free'}.</p>` : ''}
       ${built.issues.length ? `<p class="trial-warn">⚠ ${built.issues.map((i) => esc(i.message)).join(' · ')}</p>` : ''}
-      <div class="results build-tiles">${[...byId.values()].map((x) => `<div class="build-tile">${cardTile(x)}<div class="build-why"><b>${x.qty}×</b> ${esc(x.reason)}</div></div>`).join('')}</div>
-      <div class="dialog-actions"><button type="button" class="primary" id="bOpen">Open the deck</button></div>`;
+      <div class="results build-tiles">${deck.cards.map((x) => `<div class="build-tile">${cardTile(x)}<div class="build-why"><b>${x.quantity}×</b> ${esc(why.get(x.id) || '')}</div></div>`).join('')}</div>
+      <div class="dialog-actions"><button type="button" class="primary" id="bOpen">Open the deck</button></div>`);
   };
   dlg.showModal();
 }

@@ -5,7 +5,8 @@ from pydantic import BaseModel
 
 from .. import battle, db
 from .. import main as core
-from .build import build_deck, resource_share
+from ..checks import check_deck
+from .build import build_deck, copy_cap, resource_share
 from .lines import trial_line
 
 router = APIRouter()
@@ -104,7 +105,7 @@ async def trial_opponents(deck_id, game):
     """Who a trial plays when no opponent is picked: the deck itself as it is (a mirror match), then the game's other
     active decks (not drafts) that have cards, by name. Their checks don't matter: a deck with errors still plays."""
     with db.connect() as conn:
-        others = conn.execute("SELECT d.id FROM decks d WHERE d.game = ? AND d.id != ? AND d.status IS NOT 'draft'"
+        others = conn.execute("SELECT d.id FROM decks d WHERE d.game = ? AND d.id != ? AND d.status IS NULL"
                               " AND EXISTS (SELECT 1 FROM deck_cards c WHERE c.deck_id = d.id) ORDER BY d.name",
                               (game, deck_id)).fetchall()
     return [deck_id] + [r["id"] for r in others]
@@ -120,14 +121,17 @@ class BuildRequest(BaseModel):
 
 @router.post("/api/games/{game_key}/lab-build")
 async def lab_build(game_key: str, req: BuildRequest):
-    """Build a first deck around a card from the collection (`build.build_deck`) and save it as a draft named
-    "<card> (Deck Lab)". The resource share is the user's active decks' average. -> {deck_id, name, size, short,
-    steps: [{id, name, image, reason}], ok, issues} (the new deck's checks)."""
+    """Build a first deck around a card from the collection (`build.build_deck`) and save it, hidden (status 'lab',
+    in no list), as "<card> (Deck Lab)", for the browser's selection rounds (`lab-candidates`, the trial) to improve;
+    `lab-finish` then makes it a draft. Lab decks a day old are left from closed tabs and are deleted here. The
+    resource share is the user's active decks' average. -> {deck_id, name, size, short, kept: [card ids of the card
+    and its line], steps: [{id, name, image, reason}], ok, issues} (the new deck's checks)."""
     g = core.game_or_404(game_key)
     card = (await g.get_cards([req.card_id])).get(req.card_id)
     if not card:
         raise HTTPException(404, "card not found")
     with db.connect() as conn:
+        conn.execute("DELETE FROM decks WHERE status = 'lab' AND updated_at < datetime('now', '-1 day')")
         mine = [r["id"] for r in conn.execute("SELECT id FROM decks WHERE game = ? AND status IS NULL", (g.key,))]
     with db.connect() as conn:
         held = [r["card_id"] for r in conn.execute(
@@ -141,7 +145,7 @@ async def lab_build(game_key: str, req: BuildRequest):
     built = await build_deck(g, card, others, req.include_in_use, req.fill_uncapped, resource_share(decks), seen)
     name = f"{card.name} (Deck Lab)"
     with db.connect() as conn:
-        deck_id = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'draft')",
+        deck_id = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'lab')",
                                (g.key, name, f"Built around {card.name} ({card.id}) by Deck Lab")).lastrowid
         conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
                          [(deck_id, c.id, q) for c, q in built["cards"]])
@@ -150,6 +154,73 @@ async def lab_build(game_key: str, req: BuildRequest):
     have = built["size"] - built["short"]
     sized = {lim.message.format(have=have, name=None, min=lim.min, max=lim.max) for lim in g.limits
              if lim.selector is None and lim.per == "total"}
+    kept = [c.id for c, why in built["steps"] if why == "The card to build around" or why.startswith("Needed for ")]
     return {"deck_id": deck_id, "name": name, "size": built["size"], "short": built["short"], "ok": checked["ok"],
+            "kept": list(dict.fromkeys(kept)),
             "issues": [i for i in checked["issues"] if i["level"] == "error" and i["message"] not in sized],
             "steps": [{"id": c.id, "name": c.name, "image": c.image, "reason": why} for c, why in built["steps"]]}
+
+
+@router.get("/api/decks/{deck_id}/lab-candidates")
+async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int = 12):
+    """Cards a selection round may swap into the deck, best first: the deck checks' suggestions from the collection
+    that are one card (no line to bring), that the deck's resources can pay for, and that have a free copy (or, with
+    `include_in_use`, any owned copy), and, for a resource card, that provide only what the deck's do; then another copy of each deck card that isn't a resource card, while owned
+    copies and the copy limit allow. -> [{id, name, image, reason}]"""
+    g, rows = await core.deck_rows(deck_id)
+    others = core.other_decks_cards(deck_id, g.key)
+    result = await check_deck(g, [(c.id, q) for c, q in rows], others)
+    owned = core.collection.owned_counts(g.key)
+    used = {cid: sum(u[1] for u in uses) for cid, uses in others.items()}
+    free = lambda cid: owned.get(cid, 0) - (0 if include_in_use else used.get(cid, 0))
+    rules = {c.id: await g.rules_for(c) for c, _ in rows}
+    kinds = set().union(*(r.provides.resources for r in rules.values() if r.provides))
+    cands = await g.get_cards([s["card_id"] for s in result["suggestions"]])
+
+    async def on_kind(cid):   # a resource card provides only what the deck's resource cards do (as the build keeps it)
+        p = cid in cands and (await g.rules_for(cands[cid])).provides
+        return not p or not kinds or p.resources <= kinds
+    out = [{"id": s["card_id"], "name": s["name"], "image": s["image"], "reason": s["reason"]}
+           for s in result["suggestions"]
+           if len(s["line"]) == 1 and not s.get("unpaid") and free(s["card_id"]) > 0
+           and (include_in_use or not s.get("in_use")) and await on_kind(s["card_id"])]
+    for c, q in rows:
+        cap = copy_cap(g.limits, c)
+        if not rules[c.id].provides and q < free(c.id) and (cap is None or q < cap):
+            out.append({"id": c.id, "name": c.name, "image": c.image, "reason": f"Another copy ({q} in the deck)"})
+    return out[:max(1, limit)]
+
+
+@router.post("/api/decks/{deck_id}/lab-finish")
+def lab_finish(deck_id: int):
+    """A Lab deck's selection rounds are done: it becomes a draft, in the decks list."""
+    core.deck_row(deck_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE decks SET status = 'draft', updated_at = datetime('now') WHERE id = ? AND status = 'lab'",
+                     (deck_id,))
+    return {"ok": True}
+
+
+class SwapRequest(BaseModel):
+    out: str
+    put_in: str
+
+
+@router.post("/api/decks/{deck_id}/lab-swap")
+def lab_swap(deck_id: int, req: SwapRequest):
+    """A selection round keeps a swap: one copy of `out` leaves the Lab deck and one of `put_in` comes in."""
+    d, entries = core.deck_row(deck_id)
+    if d["status"] != "lab":
+        raise HTTPException(400, "only a deck Deck Lab is still building")
+    qty = dict(entries)
+    if not qty.get(req.out):
+        raise HTTPException(400, "that card isn't in the deck")
+    with db.connect() as conn:
+        if qty[req.out] == 1:
+            conn.execute("DELETE FROM deck_cards WHERE deck_id = ? AND card_id = ?", (deck_id, req.out))
+        else:
+            conn.execute("UPDATE deck_cards SET quantity = quantity - 1 WHERE deck_id = ? AND card_id = ?", (deck_id, req.out))
+        conn.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, 1) ON CONFLICT (deck_id, card_id)"
+                     " DO UPDATE SET quantity = quantity + 1", (deck_id, req.put_in))
+        conn.execute("UPDATE decks SET updated_at = datetime('now') WHERE id = ?", (deck_id,))
+    return {"ok": True}
