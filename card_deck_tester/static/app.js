@@ -461,6 +461,15 @@ async function renderDeck(id, openCard) {
   let resultRows = {};
   const withUse = (c) => ({ ...c, in_use: [...(qtyOf(c.id) ? [{ name: 'this deck', qty: qtyOf(c.id) }] : []),
     ...(c.other_decks || []).map((d) => ({ name: `“${d.name}”`, qty: d.qty }))] });
+  // An add-search popup: the card's checks if it's in the deck; if not, a heads-up when your active decks
+  // already use every copy you own (worded like the shared-copies check, with the same per-deck lines)
+  function resultIssues(cid) {
+    if (cardIssues[cid]) return cardIssues[cid];
+    const c = resultRows[cid], uses = (c?.other_decks || []).map((d) => ({ qty: d.qty, deck: { id: d.id, name: d.name } }));
+    const used = uses.reduce((n, u) => n + u.qty, 0);
+    if (!c || !c.owned || used < c.owned) return [];
+    return [{ level: 'warning', rule: 'shared_copies', uses, message: `You own ${c.owned} ${c.name}, but your decks already use ${used}:` }];
+  }
   function refreshBadges() {
     view.querySelectorAll('#results .card[data-id]').forEach((el) => {
       const c = resultRows[el.dataset.id];
@@ -600,7 +609,7 @@ async function renderDeck(id, openCard) {
     else if (t.dataset.show) showCardFrom(view.querySelectorAll('#suggestions [data-show]'), t, (x) => ({ game: deck.game, id: x.dataset.show }));
     else if (t.dataset.card) showDeckCard(t);
     else if (t.matches('.card img')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }),
-      { inDeck: qtyOf, onAdd: async (cid) => { await setQty(cid, qtyOf(cid) + 1); return qtyOf(cid); } });
+      { inDeck: qtyOf, issuesFor: resultIssues, onAdd: async (cid) => { await setQty(cid, qtyOf(cid) + 1); return qtyOf(cid); } });
   });
   // Hovering a check highlights the cards it is about
   const issues = view.querySelector('#issues');
