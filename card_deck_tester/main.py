@@ -361,9 +361,18 @@ async def export_deck(deck_id: int, checks: bool = True):
     return export_text(d["name"], g.label, [(s.key, s.label) for s in g.sections], rows, result)
 
 
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+class RevalidatedStatic(StaticFiles):
+    """Static files the browser re-checks on every load (a 304 when unchanged), so a new build's
+    app.js and style.css show up without a hard reload."""
+    def file_response(self, *args, **kwargs):
+        res = super().file_response(*args, **kwargs)
+        res.headers["Cache-Control"] = "no-cache"
+        return res
+
+
+app.mount("/static", RevalidatedStatic(directory=STATIC), name="static")
 
 
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(STATIC, "index.html"))
+    return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
