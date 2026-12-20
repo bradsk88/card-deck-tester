@@ -96,9 +96,14 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
   .deck-card-thumb img, .deck-card-thumb .noimg { height: 130px; }
 }
 .deck-page #syncStatus { margin: 6px 0 0; font-size: 12px; }
+.sync-dialog { width: min(560px, 92vw); padding-top: 12px; }
+.sync-dialog h2 { margin: 0 0 12px; }
+.sync-action { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; margin-top: 10px; }
+.sync-action button { width: 100%; }
+.sync-dialog #syncStatus { margin-top: 14px; }
 .deck-page #syncStatus:empty { display: none; }
 .deck-page:not(.editing) #rename { display: none; }   /* renaming lives behind Edit deck */
-.deck-page.editing #sync, .deck-page.editing #drawHand { display: none; }   /* while editing: a sync would overwrite edits to a card-hub deck */
+.deck-page.editing #syncMenu, .deck-page.editing #drawHand { display: none; }   /* while editing: a sync would overwrite edits to a card-hub deck */
 
 /* Opening-hand dialog */
 .hand-dialog { width: min(960px, 92vw); max-width: none; }

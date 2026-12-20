@@ -320,16 +320,24 @@ async function renderDeck(id) {
           <h2 id="deckTitle"></h2>
           <span class="muted" id="deckMeta"></span>
           <span class="spacer"></span>
-          <button id="sync" data-label="Sync from card-hub" title="Sync cards and decks from card-hub, then reload this deck">Sync from card-hub</button>
-          <button id="push" title="Write this deck to card-hub. Cards you don't own go on your card-hub want list.">Push to card-hub</button>
+          <button id="syncMenu" title="Sync from or push to card-hub, or export the list">Sync</button>
           <button id="drawHand" title="Shuffle and draw a random opening hand">Draw hand</button>
           <button class="primary" id="edit">Edit deck</button>
           <button id="rename">Rename</button>
           <button id="history" title="Earlier versions of this deck, saved before each change">History</button>
-          <a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
           <button id="delete">Delete</button>
         </div>
-        <p id="syncStatus"></p>
+        <dialog class="sync-dialog" id="syncDialog">
+          <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
+          <h2>Sync</h2>
+          <div class="sync-action"><button id="sync" data-label="Sync from card-hub">Sync from card-hub</button>
+            <span class="muted">Get your cards and decks from card-hub, then reload this deck.</span></div>
+          <div class="sync-action"><button id="push">Push to card-hub</button>
+            <span class="muted">Write this deck to card-hub. Cards you don't own go on your card-hub want list.</span></div>
+          <div class="sync-action"><a href="/api/decks/${id}/export" target="_blank"><button>Export list</button></a>
+            <span class="muted">Open the deck as a text list, to copy or save.</span></div>
+          <p id="syncStatus"></p>
+        </dialog>
         <p id="importNote" class="import-note" hidden></p>
         <div class="panel add-panel" id="addPanel" hidden>
           <div class="row">
@@ -470,6 +478,10 @@ async function renderDeck(id) {
   view.querySelector('#edit').onclick = () => setEditing(!editing);
   view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name, renderAnalysis);
   view.querySelector('#history').onclick = () => showHistory(id, refresh);
+  // Sync from, push to and export sit in one dialog; it stays in the page, so a sync's progress keeps updating while it's closed
+  const syncDialog = view.querySelector('#syncDialog');
+  view.querySelector('#syncMenu').onclick = () => syncDialog.showModal();
+  syncDialog.querySelector('.dialog-x').onclick = () => syncDialog.close();
   view.querySelector('#push').onclick = async (e) => {
     const btn = e.currentTarget, el = view.querySelector('#syncStatus');
     const push = async (force) => {
@@ -584,7 +596,7 @@ async function renderBrowse(rows, unresolved, tabs) {
 }
 
 // The card-hub sync bar (cards and decks in one sync), shown on the Decks and Collection pages.
-// The deck page has its own #sync button (with a shorter data-label) and #syncStatus.
+// The deck page has its own #sync button (with a shorter data-label) and #syncStatus, in its Sync dialog.
 const syncBar = () => `<div class="row sync-bar"><button class="primary" id="sync">Sync cards and decks from card-hub</button>
   <span id="syncStatus"></span></div>`;
 
