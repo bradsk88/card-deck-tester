@@ -201,7 +201,10 @@ def test_suggests_other_printings_with_new_costs():
     qty = {c.id: 2 for c, _ in owned}
     r = run(deck((SPROUT, 2), (THORN, 2)), owned=owned, owned_qty=qty)
     assert [(s["card_id"], s["reason"]) for s in r["suggestions"]] == [
-        ("s-5", "Another printing (s-5): Leaf Toss, not on the deck's Sproutling (2 in the deck)")]
+        ("s-5", "Another printing (s-5): Leaf Toss, not on the deck's Sproutling (2 in the deck)"),
+        # Thornback needs Sproutling, so the other versions are offered too, whatever their moves cost
+        ("s-4", "More Sproutling for Thornback (2 in the deck)"),
+        ("s-6", "More Sproutling for Thornback (2 in the deck)")]
 
     r = run(deck((SPROUT, 3), (THORN, 2)), owned=owned, owned_qty=qty)   # the copy limit (3) is reached
     assert r["suggestions"] == []
@@ -224,3 +227,17 @@ def test_opportunity_want_suggests_without_an_issue():
     r = run(deck(((card, rules), 3), (SPROUT, 3)), owned=[POTION], owned_qty={"p-1": 2})
     assert "want" not in rules_hit(r)
     assert any(s["name"] == "Grow Potion" and s["reason"] == "Helps Mossbeak" for s in r["suggestions"])
+
+
+def test_met_requirement_still_suggests_other_versions_of_what_it_needs():
+    """Two owned Thornbacks; one is in the deck for Bramblequeen. The other is still suggested, even though
+    its move costs Rain the deck can't pay, until the deck holds 3 (the copy limit)."""
+    thorn_b = grown(creature("s-7", "Thornback", grows_from=True, cost=("rain",)), Route([needs("Sproutling")]))
+    owned = [THORN, thorn_b, SPROUT]
+    qty = {"s-1": 4, "s-2": 1, "s-7": 1}
+    r = run(deck((SPROUT, 2), (THORN, 1), (QUEEN, 1)), owned=owned, owned_qty=qty)
+    assert ("s-7", "More Thornback for Bramblequeen (1 in the deck)") in [(s["card_id"], s["reason"]) for s in r["suggestions"]]
+    assert "want" not in rules_hit(r) and "requirement" not in rules_hit(r)
+
+    r = run(deck((SPROUT, 2), (THORN, 3), (QUEEN, 1)), owned=owned, owned_qty=qty)
+    assert "s-7" not in [s["card_id"] for s in r["suggestions"]]

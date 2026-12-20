@@ -60,13 +60,14 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
                 return None
         return out + [card]
 
-    def suggest(card, reason, needed=False):
-        """`needed`: the deck can't be played without it, so it is suggested whatever it costs."""
+    def suggest(card, reason, needed=False, any_cost=False):
+        """`needed`: the deck can't be played without it, so it is suggested whatever it costs.
+        `any_cost`: suggested whatever it costs, but not needed (more of a piece a line already has)."""
         if card.id in deck_ids or any(s["card_id"] == card.id for s in suggestions):
             return
         rules = owned_rules.get(card.id, CardRules())
         cards = line(card, rules)
-        if cards is None or (not needed and not payable(card, rules)):
+        if cards is None or (not needed and not any_cost and not payable(card, rules)):
             return
         suggestions.append({"card_id": card.id, "name": " → ".join(c.name for c in cards), "reason": reason,
                             "owned": owned_qty.get(card.id, 0), "needed": needed,
@@ -94,6 +95,12 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
             if (lim.min is not None and have < lim.min) or (lim.max is not None and have > lim.max):
                 msg = lim.message.format(have=have, name=name, min=lim.min, max=lim.max)
                 issues.append(issue("error", "limit", msg, ids if lim.max is not None else ()))
+
+    def at_copy_limit(oc):
+        """The deck already holds as many cards named like `oc` as a per-name limit allows."""
+        have = sum(q for c, q, _ in entries if c.name == oc.name)
+        return any(lim.per == "name" and lim.max is not None and (lim.selector is None or lim.selector.matches(oc))
+                   and have >= lim.max for lim in limits)
 
     # --- Requirements ----------------------------------------------------------------
     for c, q, rules in entries:
@@ -160,14 +167,23 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         if oc.name not in deck_labels or oc.id in deck_ids:
             continue
         have = sum(q for c, q, _ in entries if c.name == oc.name)
-        if any(lim.per == "name" and lim.max is not None and (lim.selector is None or lim.selector.matches(oc))
-               and have >= lim.max for lim in limits):
+        if at_copy_limit(oc):
             continue
         usable = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(oc)))
         new = [cost for cost in r.costs if cost.label not in deck_labels[oc.name] and cost.resources <= usable]
         if new:
             labels = ", ".join(dict.fromkeys(cost.label for cost in new))
             suggest(oc, f"Another printing ({oc.id}): {labels}, not on the deck's {oc.name} ({have} in the deck)")
+
+    # A met requirement still suggests other owned versions of what it needs (another printing of the
+    # card it grows from), whatever their costs, until the copy limit
+    for c, _, rules in entries:
+        for req in rules.requirements:
+            met = [all(count(cond.selector) >= cond.min for cond in route.conditions) for route in req.routes]
+            for cond in (req.routes[met.index(True)].conditions if any(met) else []):
+                for oc, _ in owned:
+                    if cond.selector.matches(oc) and not at_copy_limit(oc):
+                        suggest(oc, f"More {cond.label} for {c.name} ({count(cond.selector)} in the deck)", any_cost=True)
 
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
