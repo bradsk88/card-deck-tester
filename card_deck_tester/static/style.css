@@ -153,6 +153,8 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .hand-draws-details > summary { cursor: pointer; margin-top: 12px; }
 .hand-draws-details > summary h3 { display: inline; margin: 0; }
 .deck-analysis-meta { font-size: 12px; margin: 2px 0 6px; }
+.deck-analysis-about { font-size: 12px; margin: 0 0 6px; }
+.deck-row-norun { font-size: 12px; }
 #analysis .hand-chart { min-width: 0; }
 .hand-draws { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
 .hand-draw .deck-card-grid { display: block; }

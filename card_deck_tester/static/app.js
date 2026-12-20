@@ -18,8 +18,15 @@ async function api(path, opts = {}) {
 }
 
 let GAMES = [];
-const gameOf = (key) => GAMES.find((g) => g.key === key) || { key, label: key, sections: [], unpaid_label: "can't pay", variant_word: 'version' };
+const gameOf = (key) => GAMES.find((g) => g.key === key) || { key, label: key, sections: [], unpaid_label: "can't pay", variant_word: 'version', measure: 'points' };
 const upFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+// Analyze's chart has one name everywhere, from the game's measure ("Damage by turn"), and one line saying what it is
+const byTurn = (g) => `${upFirst(g.measure || 'points')} by turn`;
+const aboutByTurn = (g) => g.solo
+  ? `Average ${g.measure} per turn when your deck plays 100 games alone, going first, by the Battle rules, against an opponent that does nothing.`
+  : `Average ${g.measure || 'points'} per turn over 100 random opening hands.`;
+// A saved run's unit: solo games, or (older runs) opening hands each estimated on its own
+const runsOf = (a) => `${a.n} ${a.method === 'solo' ? (a.n === 1 ? 'game' : 'games') : (a.n === 1 ? 'hand' : 'hands')}${a.method === 'solo' ? '' : ' (old method)'}`;
 
 function toast(msg) {
   const t = document.getElementById('toast');
@@ -81,13 +88,13 @@ async function showHistory(deckId, onRestore) {
   const render = () => {
     const any = hist.some((v) => v.analysis);
     dlg.innerHTML = `<h2>History</h2>
-      ${hist.length ? `<p class="muted">A copy is saved before each change. The changes listed are what happened after that copy.${any ? ' Tick Compare on versions to see their Analyze runs on one chart.' : ''}</p>
+      ${hist.length ? `<p class="muted">A copy is saved before each change. The changes listed are what happened after that copy.${any ? ` Tick Compare on versions to see their ${esc(upFirst(hist.find((v) => v.analysis).analysis.measure).toLowerCase())} by turn on one chart.` : ''}</p>
       <div class="history-compare" hidden></div>
-      <ul class="history">${hist.map((v) => `<li><div>${v.analysis ? `<label class="history-pick" title="Show this version's Analyze run on the chart above"><input type="checkbox" data-compare="${v.id}"> Compare</label>` : ''}<b>${esc(when(v.created_at))}</b> · ${esc(v.label)} · ${v.card_count} cards${v.name ? ` · “${esc(v.name)}”` : ''}${v.analysis ? ` · <span class="history-brief" title="Average ${esc(v.analysis.measure)} per turn over ${v.analysis.n} hands">${brief(v.analysis)}</span>` : ''}</div>
+      <ul class="history">${hist.map((v) => `<li><div>${v.analysis ? `<label class="history-pick" title="Show this version's Analyze run on the chart above"><input type="checkbox" data-compare="${v.id}"> Compare</label>` : ''}<b>${esc(when(v.created_at))}</b> · ${esc(v.label)} · ${v.card_count} cards${v.name ? ` · “${esc(v.name)}”` : ''}${v.analysis ? ` · <span class="history-brief" title="Average ${esc(v.analysis.measure)} per turn over ${runsOf(v.analysis)}">${brief(v.analysis)}</span>` : ''}</div>
         <div class="history-changes">Then: ${changes(v)}</div>
         <button class="small" data-restore="${v.id}">Restore this version</button>${v.analysis ? `
         <button class="small" data-analysis title="The Analyze run made on exactly these cards">Analysis</button>
-        <div class="history-analysis" hidden><div class="muted">Average ${esc(v.analysis.measure)} per turn · ${v.analysis.n} hands · ${esc(when(v.analysis.created_at))}</div>
+        <div class="history-analysis" hidden><div class="muted">${esc(upFirst(v.analysis.measure))} by turn · ${runsOf(v.analysis)} · ${esc(when(v.analysis.created_at))}</div>
           <div class="hand-chart">${lineChart(v.analysis.average)}</div></div>` : ''}</li>`).join('')}</ul>`
       : '<p class="muted">No earlier versions yet. One is saved before each change to this deck.</p>'}
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
@@ -103,7 +110,7 @@ async function showHistory(deckId, onRestore) {
     const series = [...(now && now.n ? [{ values: now.average, label: now.changed ? 'Latest run (deck changed since)' : 'Now' }] : []),
       ...picked.map((v) => ({ values: v.analysis.average, label: when(v.created_at) }))]
       .map((sr, i) => ({ ...sr, color: SERIES_COLORS[i % SERIES_COLORS.length] }));
-    box.innerHTML = `<div class="muted">Average ${esc(picked[0].analysis.measure)} per turn</div>${compareChart(series)}`;
+    box.innerHTML = `<div class="muted">${esc(upFirst(picked[0].analysis.measure))} by turn</div>${compareChart(series)}`;
   }
   dlg.addEventListener('change', (e) => { if (e.target.matches('[data-compare]')) drawCompare(); });
   dlg.addEventListener('click', async (e) => {
@@ -341,8 +348,7 @@ async function showVariants(game, name) {
 
 // A random opening hand for a deck, in a dialog; Draw again reshuffles in place. The faint "debug" link
 // shows the drawn hand and its warnings as plain text, to paste into a bug report.
-// `onAnalyzed(analysis)` is called after an Analyze run, which the server saves on the deck.
-async function showHand(deckId, game, deckName, onAnalyzed) {
+async function showHand(deckId, game, deckName) {
   const dlg = document.createElement('dialog');
   dlg.className = 'hand-dialog';
   const thumbs = (cards) => `<div class="deck-card-grid">${cards.map((c) => `
@@ -372,7 +378,7 @@ async function showHand(deckId, game, deckName, onAnalyzed) {
     // Plain words for a redraw: the hand was shuffled back and drawn again
     const redrew = h.redraws ? `Redrew ${h.redraws === 1 ? 'once' : `${h.redraws} times`}: ${h.redraws === 1 ? 'the first hand' : 'earlier hands'} had no ${h.needs_label}.` : '';
     // The game's number per turn (its `measure`), charted in the room beside the last set-aside group
-    const chart = h.damage && h.damage.length ? `<div class="hand-chart"><div class="muted">${esc(cap(h.measure || 'score'))} per turn</div>${lineChart(h.damage)}</div>` : '';
+    const chart = h.damage && h.damage.length ? `<div class="hand-chart"><div class="muted" title="${esc(h.draws_note || '')}">${esc(byTurn(gameOf(game)))}, this hand</div>${lineChart(h.damage)}</div>` : '';
     report = debugText(h, `${h.hand.length} cards from a ${h.deck_size}-card deck`, redrew);
     showDebug(false);
     body.innerHTML = `<p class="muted">${h.hand.length} cards from a ${h.deck_size}-card deck${redrew ? ` · <span class="hand-redrew">${esc(redrew)}</span>` : ''}</p>
@@ -390,8 +396,6 @@ async function showHand(deckId, game, deckName, onAnalyzed) {
     body.querySelector('.hand-draws-details')?.addEventListener('toggle', (e) => localStorage.setItem('handDrawsOpen', e.target.open ? '1' : '0'));
   }
   dlg.innerHTML = `<div class="row"><h2 style="margin:0">Opening hand</h2><span class="spacer"></span>
-      <label class="muted">Hands <input id="handsN" type="number" value="100" min="1" max="1000"></label>
-      <button id="analyze" title="Draw this many hands and chart the average per turn">Analyze</button>
       <button class="primary" id="again">Draw again</button></div>
     <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
     <div class="hand-body"><p class="muted">Shuffling…</p></div>
@@ -417,22 +421,6 @@ async function showHand(deckId, game, deckName, onAnalyzed) {
   dlg.addEventListener('close', () => dlg.remove());
   dlg.querySelector('#again').onclick = draw;
   dlg.querySelector('.dialog-x').onclick = () => dlg.close();
-  // Many hands, no listing: only the average per turn
-  dlg.querySelector('#analyze').onclick = async () => {
-    const body = dlg.querySelector('.hand-body'), n = dlg.querySelector('#handsN').value || 100;
-    body.innerHTML = `<p class="muted">Drawing ${esc(String(n))} hands…</p>`;
-    let a;
-    try { a = await api(`/api/decks/${deckId}/analyze?n=${encodeURIComponent(n)}`, { method: 'POST' }); } catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
-    if (!a.n) { body.innerHTML = `<p class="muted">${esc(a.note)}</p>`; return; }
-    report = [`Analyze debug · ${new Date().toISOString()}`, `Deck: ${deckName || ''} (id ${deckId}, game ${game})`,
-      `Average ${a.measure} per turn over ${a.n} hands:`, ...a.average.map((v, i) => `  Turn ${i + 1}: ${v}`),
-      ...(a.note ? [`Assumes: ${a.note}`] : [])].join('\n');
-    showDebug(false);
-    body.innerHTML = `<h3>Average ${esc(a.measure)} per turn over ${a.n} hands</h3>
-      <div class="hand-chart hand-chart-wide">${lineChart(a.average, 640)}</div>
-      ${a.note ? `<p class="muted hand-draws-note">${esc(a.note)}</p>` : ''}<p class="muted">Saved on the deck.</p>`;
-    if (onAnalyzed) onAnalyzed(a);
-  };
   dlg.querySelector('.hand-body').onclick = (e) => {
     const t = e.target.closest('[data-card]');
     if (t) showCardFrom(dlg.querySelectorAll('.hand-body [data-card]'), t, (x) => ({ game, id: x.dataset.card }));
@@ -444,15 +432,16 @@ async function showHand(deckId, game, deckName, onAnalyzed) {
 // --- Decks list ----------------------------------------------------------------------
 
 // A deck's saved analysis in its list row: a small line of the average per turn and its last turn's value.
-function analysisCell(a) {
+function analysisCell(a, g) {
+  if (!a) return `<span class="muted deck-row-norun" title="${esc(aboutByTurn(g))}">${esc(byTurn(g))}: not run</span>`;
   const W = 140, H = 32, top = Math.max(...a.average, 1);
   const x = (i) => 3 + (a.average.length > 1 ? i * (W - 6) / (a.average.length - 1) : (W - 6) / 2);
   const y = (v) => 3 + (H - 6) * (1 - v / top);
   const last = a.average[a.average.length - 1] ?? 0;
-  return `<div class="deck-row-analysis" title="Average ${esc(a.measure)} per turn over ${a.n} hands: ${a.average.map((v, i) => `T${i + 1} ${v}`).join(', ')}">
+  return `<div class="deck-row-analysis" title="${esc(byTurn(g))}: average ${esc(a.measure)} per turn over ${runsOf(a)}: ${a.average.map((v, i) => `T${i + 1} ${v}`).join(', ')}">
     <svg class="line-chart spark" viewBox="0 0 ${W} ${H}"><polyline class="line" points="${a.average.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
       <circle class="dot" cx="${x(a.average.length - 1)}" cy="${y(last)}" r="2.5"/></svg>
-    <div class="muted"><b class="spark-value">${last}</b> ${esc(a.measure)} by T${a.average.length}<br>avg of ${a.n} hands${a.changed ? ' · <span class="hand-redrew">deck changed</span>' : ''}</div>
+    <div class="muted"><b class="spark-value">${last}</b> ${esc(a.measure)} by T${a.average.length}<br>avg of ${runsOf(a)}${a.changed ? ' · <span class="hand-redrew">deck changed</span>' : ''}</div>
   </div>`;
 }
 
@@ -473,8 +462,8 @@ async function renderDecks() {
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
-        .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${d.analysis ? analysisCell(d.analysis) : ''}</div>
+      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
+        .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${analysisCell(d.analysis, gameOf(d.game))}</div>
         <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
   view.querySelector('#create').onclick = async () => {
@@ -494,7 +483,8 @@ async function renderDecks() {
         + (warnings ? `<span class="check-count warning" title="${warnings} warning${warnings === 1 ? '' : 's'}">⚠ ${warnings}</span>` : '');
     } catch { /* a deck whose game plugin is gone: no counts */ }
   });
-  // ⋯ on a row: Analyze (its saved analysis updates in the row) or Sync (the deck's Sync dialog). While a menu is
+  // ⋯ on a row: Analyze (its saved analysis updates in the row), Battle (this deck as You), Sync (the deck's Sync
+  // dialog) or draft/active. While a menu is
   // open, a click on a row only closes it.
   view.querySelectorAll('.deck-row-more').forEach((btn) => {
     btn.onclick = () => {
@@ -503,8 +493,9 @@ async function renderDecks() {
       if (open) return;
       const menu = document.createElement('div');
       menu.className = 'row-menu';
-      const draft = row.classList.contains('draft');
-      menu.innerHTML = `<button data-do="analyze">Analyze</button><button data-do="sync">Sync</button>
+      const draft = row.classList.contains('draft'), g = gameOf(row.dataset.game);
+      menu.innerHTML = `<button data-do="analyze" title="${esc(aboutByTurn(g))}">Analyze ${esc(byTurn(g).toLowerCase())}</button>
+        ${g.battles ? '<button data-do="battle" title="Play a test battle with this deck">Battle</button>' : ''}<button data-do="sync">Sync</button>
         <button data-do="status" title="Only active decks count as using your copies of a card">${draft ? 'Mark active' : 'Mark as draft'}</button>`;
       row.appendChild(menu);
       menu.onclick = async (e) => {
@@ -512,16 +503,17 @@ async function renderDecks() {
         if (!what) return;
         menu.remove();
         if (what === 'sync') return openSyncDialog(id, renderDecks);
+        if (what === 'battle') { location.hash = `#/battle/${id}`; return; }
         if (what === 'status') {
           try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: { status: draft ? 'active' : 'draft' } }); }
           catch (err) { toast(err.message); }
           return renderDecks();
         }
         const cell = row.querySelector('.deck-row-cell'), before = cell.innerHTML;
-        cell.innerHTML = '<span class="muted">Drawing 100 hands…</span>';
+        cell.innerHTML = `<span class="muted">${g.solo ? 'Playing 100 games…' : 'Drawing 100 hands…'}</span>`;
         try {
           const a = await api(`/api/decks/${id}/analyze?n=100`, { method: 'POST' });
-          cell.innerHTML = a.n ? analysisCell(a) : `<span class="muted">${esc(a.note)}</span>`;
+          cell.innerHTML = a.n ? analysisCell(a, g) : `<span class="muted">${esc(a.note)}</span>`;
         } catch (err) { cell.innerHTML = before; toast(err.message); }
       };
     };
@@ -543,6 +535,7 @@ async function renderDeck(id, openCard) {
           <span class="spacer"></span>
           <button id="syncMenu" title="Sync from or push to card-hub, or export the list">Sync</button>
           <button id="drawHand" title="Shuffle and draw a random opening hand">Draw hand</button>
+          <button id="battle" title="Play a test battle with this deck" hidden>Battle</button>
           <button class="primary" id="edit">Edit deck</button>
           <button id="discard" title="Put the cards back as they were when you clicked Edit deck" hidden>Discard changes</button>
           <button id="rename">Rename</button>
@@ -685,6 +678,7 @@ async function renderDeck(id, openCard) {
     view.querySelector('#deckTitle').textContent = deck.name;
     view.querySelector('#deckStatus').value = deck.status === 'draft' ? 'draft' : 'active';
     const total = deck.cards.reduce((n, c) => n + c.quantity, 0);
+    view.querySelector('#battle').hidden = !gameOf(deck.game).battles;
     view.querySelector('#deckMeta').textContent = `${total} cards · ${gameOf(deck.game).label}${deck.source === 'cardhub' ? ' · from card-hub' : ''}`;
     const note = view.querySelector('#importNote');
     const lines = [];
@@ -697,12 +691,22 @@ async function renderDeck(id, openCard) {
     renderAnalysis(await api(`/api/decks/${id}/analysis`));
   }
 
-  // The latest saved Analyze run, under the checks
+  // Damage by turn (the game's measure), under the checks: what it is, the latest saved run's chart, and
+  // Analyze (no run yet) or Run again
   function renderAnalysis(a) {
     const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-    view.querySelector('#analysis').innerHTML = a ? `<h3>Average ${esc(a.measure)} per turn</h3>
-      <div class="muted deck-analysis-meta">${a.n} hands · ${esc(when(a.created_at))}${a.changed ? ' · <span class="hand-redrew">deck changed since; Draw hand → Analyze to update</span>' : ''}</div>
-      <div class="hand-chart">${lineChart(a.average)}</div>` : '';
+    const g = gameOf(deck.game), box = view.querySelector('#analysis'), run = a && a.n ? a : null;
+    box.innerHTML = `<h3>${esc(byTurn(g))}</h3>
+      <p class="muted deck-analysis-about">${esc(aboutByTurn(g))}</p>
+      ${run ? `<div class="muted deck-analysis-meta">${runsOf(run)} · ${esc(when(run.created_at))}${run.changed ? ' · <span class="hand-redrew">deck changed since</span>' : ''}</div>
+      <div class="hand-chart">${lineChart(run.average)}</div>` : a && a.note ? `<p class="muted">${esc(a.note)}</p>` : ''}
+      <button id="analyzeRun" class="${run && !run.changed ? '' : 'primary'}">${run ? 'Run again' : 'Analyze'}</button>`;
+    box.querySelector('#analyzeRun').onclick = async (e) => {
+      e.target.disabled = true;
+      e.target.textContent = g.solo ? 'Playing 100 games…' : 'Drawing 100 hands…';
+      try { renderAnalysis(await api(`/api/decks/${id}/analyze?n=100`, { method: 'POST' })); }
+      catch (err) { toast(err.message); renderAnalysis(a); }
+    };
   }
 
   async function revalidate() {
@@ -834,7 +838,8 @@ async function renderDeck(id, openCard) {
     await refresh();
     toast('Changes discarded. The edited deck is saved in History.');
   };
-  view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name, renderAnalysis);
+  view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name);
+  view.querySelector('#battle').onclick = () => { location.hash = `#/battle/${id}`; };
   view.querySelector('#history').onclick = () => showHistory(id, refresh);
   view.querySelector('#syncMenu').onclick = () => openSyncDialog(id, refresh);
   view.querySelector('#go').onclick = search;
@@ -1133,7 +1138,7 @@ async function route() {
     const m = hash.match(/^#\/deck\/(\d+)(?:\/card\/(.+))?/);
     if (m) await renderDeck(m[1], m[2] && decodeURIComponent(m[2]));
     else if (hash.startsWith('#/collection')) await renderCollection();
-    else if (hash.startsWith('#/battle')) await renderBattle();
+    else if (hash.startsWith('#/battle')) await renderBattle(Number(hash.match(/^#\/battle\/(\d+)/)?.[1]) || null);
     else if (hash.startsWith('#/sync')) await renderSync();
     else if (hash.startsWith('#/settings')) {
       const g = hash.match(/^#\/settings\/game\/(.*)$/);

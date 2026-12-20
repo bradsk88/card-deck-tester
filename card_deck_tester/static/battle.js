@@ -53,12 +53,18 @@ function btStates(b) {
   return states;
 }
 
-async function renderBattle() {
+// `deckId`: a deck to play as You (from a deck page or row); the opponent stays the last one used, unless that is
+// this deck, then the last You.
+async function renderBattle(deckId) {
   const games = GAMES.filter((g) => g.battles);
   if (!games.length) { view.innerHTML = '<p class="muted">No game here has test battles yet.</p>'; return; }
   const decks = (await api('/api/decks')).filter((d) => games.some((g) => g.key === d.game));
   if (decks.length < 1) { view.innerHTML = '<p class="muted">Make a deck first: a battle plays two decks against each other.</p>'; return; }
-  const saved = JSON.parse(localStorage.getItem('battleDecks') || '[]');
+  let saved = JSON.parse(localStorage.getItem('battleDecks') || '[]');
+  if (deckId && decks.some((d) => d.id === deckId)) {
+    const opp = [saved[1], saved[0], ...decks.map((d) => d.id)].find((x) => x !== deckId && decks.some((d) => d.id === x));
+    saved = [deckId, opp ?? deckId];
+  }
   const pick = (i) => (decks.find((d) => d.id === saved[i]) || decks[Math.min(i, decks.length - 1)]).id;
   const options = (sel) => decks.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
 

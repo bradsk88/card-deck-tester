@@ -49,6 +49,7 @@ class Game:
     battle_zones = []   # [battle.BattleZone] for one player's side; empty = the game has no test battles
     variant_word = "version"   # one of several cards sharing a name (another set's version of it)
     unpaid_label = "can't pay"   # tag on a recommendation with a cost the deck's resources can't pay
+    measure = "points"   # what an attack achieves (Table.score), charted per turn by Analyze, e.g. "apples picked"
 
     def __init__(self):
         self.cache = Cache(self.key)
@@ -93,6 +94,13 @@ class Game:
         """Play one test battle on `table` (a battle.Table holding both decks, unshuffled, in "deck") until
         someone wins: shuffle, deal, take turns (`table.next_turn`), move pieces, and finish with `table.end`."""
         raise NotImplementedError
+
+    def solo_opponent(self):
+        """-> (name, [Card]) for the side a deck plays against in a solo game (Analyze): cards that just sit there
+        to be scored against. None = the game has no solo games (Analyze uses `simulate_turns`). `play_battle`
+        sees a solo game as `table.solo_turns` set: player 1 takes no actions, and the game stops after that many
+        of player 0's turns."""
+        return None
 
     async def card_rules(self, card):
         """-> CardRules for one card. Override to describe requirements, wants, costs, resources."""

@@ -14,6 +14,7 @@ from . import battle, collection, db, game as games, versions
 from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text
 from .hand import draw_opening_hand
+from .model import TurnNotes
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
@@ -41,7 +42,8 @@ def card_json(card, owned_qty=None, full=False):
 @app.get("/api/games")
 def list_games():
     return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
-             "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones)}
+             "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones),
+             "measure": g.measure, "solo": plays_solo(g)}
             for g in games.games().values()]
 
 
@@ -399,7 +401,15 @@ async def draw_hand(deck_id: int):
     o = g.opening_hand
     r = draw_opening_hand(rows, o)
     brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
-    turns = await g.simulate_turns(r["hand"], r["set_aside"], r["draws"]) if r["draws"] else None
+    if not r["draws"]:
+        turns = None
+    elif plays_solo(g):   # this exact hand and deck order played as a solo game; draws are what each turn drew
+        t = await battle.solo(g, r["order"], "Your deck", len(r["draws"]), stacked=True)
+        played = battle.solo_turns(t)
+        r["draws"] = [c for c, _ in played if c]
+        turns = TurnNotes([line for c, line in played if c], solo_note(g, 1), damage=battle.solo_scores(t), measure=g.measure)
+    else:
+        turns = await g.simulate_turns(r["hand"], r["set_aside"], r["draws"])
     lines = turns.lines if turns else []
     return {"hand": [brief(c) for c in r["hand"]], "redraws": r["redraws"], "needs_label": o.needs_label,
             "set_aside": [{"label": label, "cards": [brief(c) for c in cs]} for label, cs in r["set_aside"]],
@@ -421,6 +431,17 @@ async def analyze(deck_id: int, n: int = 100):
     The result is saved on the deck; GET .../analysis returns the latest."""
     n = max(1, min(n, 1000))
     g, rows = await deck_rows(deck_id)
+    if plays_solo(g):
+        n = min(n, 500)
+        deck = [c for c, q in rows for _ in range(q)]
+        if not deck:
+            return {"n": 0, "average": [], "measure": "", "note": "The deck has no cards."}
+        turns = g.opening_hand.turn_draws
+        totals = [0] * turns
+        for i in range(n):
+            for k, v in enumerate(battle.solo_scores(await battle.solo(g, deck, "Your deck", turns, seed=i))):
+                totals[k] += v
+        return save_analysis(deck_id, n, g.measure, [round(t / n, 1) for t in totals], solo_note(g, n), "solo")
     totals, measure, note = [], "", ""
     for _ in range(n):
         r = draw_opening_hand(rows, g.opening_hand)
@@ -433,10 +454,25 @@ async def analyze(deck_id: int, n: int = 100):
         totals += [0] * (len(turns.damage) - len(totals))
         for i, v in enumerate(turns.damage):
             totals[i] += v
-    average = [round(t / n, 1) for t in totals]
+    return save_analysis(deck_id, n, measure, [round(t / n, 1) for t in totals], note, None)
+
+
+def plays_solo(g):
+    """Whether Analyze and Draw hand play solo games (the game has battles and an opponent to score against)."""
+    return bool(getattr(g, "battle_zones", None) and getattr(g, "solo_opponent", None) and g.solo_opponent())
+
+
+def solo_note(g, n):
+    games = "one game" if n == 1 else f"{n} games"
+    return (f"The deck plays {games} alone, going first, against an opponent that does nothing; each number is the "
+            f"{g.measure} it scores that turn{'' if n == 1 else ', averaged'}. Played by the same rules as Battle.")
+
+
+def save_analysis(deck_id, n, measure, average, note, method):
+    """method: "solo" (solo games, as Battle plays) or None (older runs: the game's simulate_turns per hand)."""
     with db.connect() as conn:
-        conn.execute("INSERT INTO deck_analyses (deck_id, n, measure, average, note, cards) VALUES (?, ?, ?, ?, ?, ?)",
-                     (deck_id, n, measure, json.dumps(average), note, json.dumps(versions.entries(conn, deck_id))))
+        conn.execute("INSERT INTO deck_analyses (deck_id, n, measure, average, note, cards, method) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     (deck_id, n, measure, json.dumps(average), note, json.dumps(versions.entries(conn, deck_id)), method))
     return latest_analysis(deck_id)
 
 
@@ -486,7 +522,7 @@ def analyses_by_cards(deck_id):
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM deck_analyses WHERE deck_id = ? ORDER BY id", (deck_id,)).fetchall()
     return {json.dumps(json.loads(a["cards"])): {"n": a["n"], "measure": a["measure"], "average": json.loads(a["average"]),
-            "created_at": a["created_at"].replace(" ", "T") + "Z"} for a in rows}
+            "method": a["method"], "created_at": a["created_at"].replace(" ", "T") + "Z"} for a in rows}
 
 
 def latest_analysis(deck_id):
@@ -495,7 +531,7 @@ def latest_analysis(deck_id):
         if not a:
             return None
         now = versions.entries(conn, deck_id)
-    return {"n": a["n"], "measure": a["measure"], "average": json.loads(a["average"]), "note": a["note"] or "",
+    return {"n": a["n"], "measure": a["measure"], "average": json.loads(a["average"]), "note": a["note"] or "", "method": a["method"],
             "created_at": a["created_at"].replace(" ", "T") + "Z", "changed": [list(e) for e in now] != json.loads(a["cards"])}
 
 

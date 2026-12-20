@@ -7,7 +7,7 @@ MAX_REDRAWS = 100
 
 def draw_opening_hand(rows, opening, rng=random):
     """rows: [(Card, qty)]. -> {"hand": [Card], "redraws": n, "set_aside": [(label, [Card])], "draws": [Card],
-    "note": str | None}. `redraws`: hands shuffled back for lacking a `needs` card."""
+    "order": [Card] (the whole deck in dealing order), "note": str | None}. `redraws`: hands shuffled back for lacking a `needs` card."""
     deck = [c for c, q in rows for _ in range(q)]
     note = None
     if len(deck) < opening.size:
@@ -24,9 +24,11 @@ def draw_opening_hand(rows, opening, rng=random):
         redraws += 1
         if redraws >= MAX_REDRAWS:
             break
+    order = list(deck)
     rest = deck[opening.size:]
     set_aside = []
     for label, count in opening.set_aside:
         set_aside.append((label, rest[:count]))
         rest = rest[count:]
-    return {"hand": hand, "redraws": redraws, "set_aside": set_aside, "draws": rest[:opening.turn_draws], "note": note}
+    return {"hand": hand, "redraws": redraws, "set_aside": set_aside, "draws": rest[:opening.turn_draws],
+            "order": order, "note": note}

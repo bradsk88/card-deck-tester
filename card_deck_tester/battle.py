@@ -57,6 +57,10 @@ class Table:
         self.reason = ""
         self.steps = []
         self._open = None
+        self.solo_turns = None      # a solo game (see `solo`): stop after this many of player 0's turns
+        self.stacked = False        # the decks are already in the order to deal (don't shuffle them)
+        self.turn_players = [None]  # whose turn each turn number was
+        self.scores = {}            # {turn number: what was scored that turn} (see `score`)
         self.pieces = {}
         self.players = [{z.key: [] for z in zones} for _ in decks]
         for p, cards in enumerate(decks):
@@ -99,8 +103,18 @@ class Table:
         self.turn += 1
         if self.turn > MAX_TURNS:
             raise TurnLimit()
+        self.turn_players.append(player)
         with self.step(f"Turn {self.turn}: {self.names[player]}", player):
             self._op({"op": "turn", "n": self.turn, "p": player})
+
+    def score(self, n):
+        """Count `n` towards this turn's score (what `Game.measure` names: what an attack achieves). Solo games
+        average it per turn."""
+        self.scores[self.turn] = self.scores.get(self.turn, 0) + n
+
+    def own_turns(self, player=0):
+        """The turn numbers that were `player`'s, in order."""
+        return [n for n, p in enumerate(self.turn_players) if p == player]
 
     def flip(self, label=""):
         """A coin flip, shown on the table. -> True for heads."""
@@ -206,6 +220,48 @@ async def play(game, decks, names, seed=None):
     if table.winner is None and not table.reason:
         table.end(None, "The game stopped without a winner.")
     return table
+
+
+async def solo(game, deck, name, turns, seed=None, stacked=False):
+    """A solo game: `deck` ([Card], one per copy) plays `turns` turns, going first, against the game's
+    `solo_opponent` (which does nothing). With `stacked`, `deck` is dealt in the order given. -> the finished Table."""
+    opp_name, opp_cards = game.solo_opponent()
+    table = Table(game.battle_zones, [deck, opp_cards], [name, opp_name], seed)
+    table.solo_turns, table.stacked = turns, stacked
+    try:
+        await game.play_battle(table)
+    except TurnLimit:
+        pass
+    if not table.reason:
+        table.end(None, f"{turns} turns played.")
+    return table
+
+
+def solo_scores(table):
+    """A solo game's score on each of player 0's turns, padded with 0 to `solo_turns` (turns not reached)."""
+    got = [table.scores.get(n, 0) for n in table.own_turns(0)][:table.solo_turns]
+    return got + [0] * (table.solo_turns - len(got))
+
+
+def solo_turns(table):
+    """Player 0's turns in a solo game: [(the card drawn first that turn, or None; the rest of the turn's log as
+    one line)]. The first move into a hand-kind zone is the turn's draw; its step and the game's end step are left
+    out of the line, and each sentence drops the player's name ("Varoom attacks...", "Attaches ...")."""
+    hands = {z.key for z in table.zones if z.kind == "hand"}
+    name = table.names[0] + " "
+    out = {n: [None, []] for n in table.own_turns(0)}
+    for st in table.steps:
+        turn = out.get(st["turn"])
+        if not turn or any(op["op"] in ("turn", "end") for op in st["ops"]):
+            continue
+        drew = next((op["uid"] for op in st["ops"] if op["op"] == "move" and op["zone"] in hands), None)
+        if turn[0] is None and drew is not None:
+            turn[0] = table.pieces[drew].card
+            continue
+        if st["log"]:
+            log = st["log"][len(name):] if st["log"].startswith(name) else st["log"]
+            turn[1].append(log[:1].upper() + log[1:])
+    return [(card, " ".join(lines)) for card, lines in out.values()][:table.solo_turns]
 
 
 async def play_many(game, decks, names, n, seed=0):
