@@ -468,7 +468,6 @@ async function renderDecks() {
   const decks = await api('/api/decks');
   view.innerHTML = `
     ${GAMES.length ? '' : '<p class="unresolved">No game plugins are installed. See the README for how to add one.</p>'}
-    ${syncBar()}
     <div class="row"><input id="newName" placeholder="New deck name">
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
@@ -477,7 +476,6 @@ async function renderDecks() {
         .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${d.analysis ? analysisCell(d.analysis) : ''}</div>
         <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
-  await wireSync(renderDecks);
   view.querySelector('#create').onclick = async () => {
     const name = view.querySelector('#newName').value.trim() || 'Untitled deck';
     const { id } = await api('/api/decks', { method: 'POST', body: { name, game: view.querySelector('#newGame').value } });
@@ -888,7 +886,6 @@ async function renderCollection() {
     <a href="#/collection/rows" class="${browsing ? '' : 'active'}">Rows</a></span>`;
   if (browsing) return renderBrowse(rows, unresolved, tabs);
   view.innerHTML = `
-    ${syncBar()}
     <div class="row">${tabs}
       <span class="muted">${rows.length} rows · ${rows.reduce((n, r) => n + r.quantity, 0)} cards${unresolved.length ? ` · <span class="unresolved">${unresolved.length} unmatched</span>` : ''}</span>
     </div>
@@ -900,7 +897,6 @@ async function renderCollection() {
         <button class="small" data-map="${r.id}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button>`}</td>
       <td class="muted">${esc(r.source)}</td></tr>`).join('')}
     </tbody></table>`;
-  await wireSync(renderCollection);
   const links = view.querySelectorAll('[data-show]');
   links.forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCardFrom(links, a, (x) => ({ game: x.dataset.game, id: x.dataset.show })); }; });
   view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset.map, b.dataset.name, b.dataset.game); });
@@ -923,7 +919,6 @@ async function renderBrowse(rows, unresolved, tabs) {
   const games = [...new Set(cards.map((e) => e.game))];
   const sections = games.flatMap((g) => gameOf(g).sections.map((x) => ({ value: `${g}|${x.key}`, label: games.length > 1 ? `${gameOf(g).label}: ${x.label}` : x.label })));
   view.innerHTML = `
-    ${syncBar()}
     <div class="row">${tabs}
       <input id="bq" placeholder="Filter by name" size="24">
       <select id="bsec"><option value="">All cards</option>${sections.map((x) => `<option value="${esc(x.value)}">${esc(x.label)}</option>`).join('')}</select>
@@ -932,7 +927,6 @@ async function renderBrowse(rows, unresolved, tabs) {
     </div>
     <p class="muted">Click a card to see it and start a deck around it.</p>
     <div class="results browse" id="bgrid"></div>`;
-  await wireSync(renderCollection);
   const grid = view.querySelector('#bgrid'), q = view.querySelector('#bq'), sec = view.querySelector('#bsec');
   const draw = () => {
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
@@ -941,7 +935,7 @@ async function renderBrowse(rows, unresolved, tabs) {
     view.querySelector('#bcount').textContent = `${shown.length} of ${cards.length} cards`;
     grid.innerHTML = shown.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)
 ).join('')
-      || `<p class="muted">${cards.length ? 'No cards match.' : 'No matched cards in your collection yet. Sync from card-hub, or match rows on the Rows tab.'}</p>`;
+      || `<p class="muted">${cards.length ? 'No cards match.' : `No matched cards in your collection yet. <a href="#/sync">Sync from card-hub</a>, or match rows on the Rows tab.`}</p>`;
   };
   q.oninput = draw;
   sec.onchange = draw;
@@ -949,13 +943,13 @@ async function renderBrowse(rows, unresolved, tabs) {
   draw();
 }
 
-// The card-hub sync bar (cards and decks in one sync), shown on the Decks and Collection pages.
-// A deck's own Sync dialog is openSyncDialog.
-const syncBar = () => `<div class="row sync-bar"><button class="primary" id="sync">Sync cards and decks from card-hub</button>
-  <span id="syncStatus"></span></div>`;
-
-async function wireSync(onDone) {
-  showSync.onDone = onDone;   // re-render the current page when a sync finishes
+// Sync page: one sync of the card-hub cards and decks. A deck's own Sync dialog is openSyncDialog.
+async function renderSync() {
+  view.innerHTML = `<div class="panel sync-page">
+    <p class="muted">Brings in your card-hub collection and decks. Each sync replaces an imported deck with its card-hub version.
+      The card-hub URL and token are in <a href="#/settings">Settings</a>.</p>
+    <div class="row sync-bar"><button class="primary" id="sync">Sync cards and decks from card-hub</button></div>
+    <p id="syncStatus"></p></div>`;
   view.querySelector('#sync').onclick = async () => { showSync(await api('/api/collection/sync', { method: 'POST' })); };
   showSync(await api('/api/collection/sync'));
 }
@@ -963,14 +957,13 @@ async function wireSync(onDone) {
 // Shows sync progress, or the last sync's result, and polls while a sync runs.
 function showSync(st) {
   const btn = view.querySelector('#sync'), el = view.querySelector('#syncStatus');
-  if (!btn || !el) return;              // left a page with a sync button
+  if (!btn || !el) return;              // left the Sync page
   btn.disabled = st.running;
   btn.textContent = st.running ? 'Syncing…' : (btn.dataset.label || 'Sync cards and decks from card-hub');
   clearTimeout(showSync.timer);
   if (st.running) {
     el.className = 'sync-status';
     el.textContent = st.total ? `${st.phase}: ${st.done} / ${st.total}` : `${st.phase}…`;
-    showSync.wasRunning = true;
     showSync.timer = setTimeout(async () => showSync(await api('/api/collection/sync')), 1000);
     return;
   }
@@ -978,7 +971,6 @@ function showSync(st) {
   if (!r) { el.textContent = ''; return; }
   el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
   el.textContent = lastSyncText(r);
-  if (showSync.wasRunning) { showSync.wasRunning = false; showSync.onDone?.(); }
 }
 
 // A finished sync's result in words.
@@ -1131,6 +1123,7 @@ async function route() {
     const m = hash.match(/^#\/deck\/(\d+)(?:\/card\/(.+))?/);
     if (m) await renderDeck(m[1], m[2] && decodeURIComponent(m[2]));
     else if (hash.startsWith('#/collection')) await renderCollection();
+    else if (hash.startsWith('#/sync')) await renderSync();
     else if (hash.startsWith('#/settings')) {
       const g = hash.match(/^#\/settings\/game\/(.*)$/);
       await renderSettings(g ? decodeURIComponent(g[1]) : undefined);
