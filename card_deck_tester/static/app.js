@@ -395,7 +395,7 @@ async function renderDeck(id) {
       </aside>
     </div>`;
 
-  let deck, flagged = {};
+  let deck, flagged = {}, short = {};
   let editing = false;
   const qtyOf = (cid) => (deck.cards.find((c) => c.id === cid) || {}).quantity || 0;
 
@@ -433,7 +433,7 @@ async function renderDeck(id) {
           <div class="deck-card-thumb ${flagged[c.id] || ''}" data-card="${esc(c.id)}" title="${esc(c.name)}">
             ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
             ${c.quantity > 1 ? `<span class="deck-card-qty">×${c.quantity}</span>` : ''}
-            ${c.owned < c.quantity ? `<span class="deck-card-short" title="You own ${c.owned}">own ${c.owned}</span>` : ''}
+            ${short[c.id] ? `<span class="deck-card-short" title="${esc(short[c.id].title)}">${esc(short[c.id].label)}</span>` : ''}
             <div class="deck-card-edit"><button class="small" data-dec="${esc(c.id)}" title="Remove one">−</button><button class="small" data-inc="${esc(c.id)}" title="Add one">+</button></div>
           </div>`).join('')}</div></div>`;
     }).join('') || '<p class="muted">This deck is empty. Use <b>Edit deck</b> to add cards.</p>';
@@ -466,9 +466,16 @@ async function renderDeck(id) {
 
   async function revalidate() {
     const v = await api(`/api/decks/${id}/validate`);
-    flagged = {};
+    flagged = {}; short = {};
     for (const i of v.issues) {           // outline the cards an error or warning is about
       if (i.level === 'info' || i.cards.length >= deck.cards.length) continue;   // whole-deck checks (e.g. size) outline nothing
+      if (i.rule === 'ownership' || i.rule === 'shared_copies') {   // too few copies: a corner ribbon, not an outline
+        for (const cid of i.cards) {
+          const c = deck.cards.find((x) => x.id === cid);
+          short[cid] = { label: i.rule === 'ownership' ? `own ${c ? c.owned : 0}` : 'shared', title: i.message };
+        }
+        continue;
+      }
       for (const cid of i.cards) if (flagged[cid] !== 'flag-error') flagged[cid] = `flag-${i.level}`;
     }
     renderCards();

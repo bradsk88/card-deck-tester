@@ -97,7 +97,9 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .deck-card-thumb img { width: 100%; height: 160px; object-fit: contain; display: block; background: #000; }
 .deck-card-thumb .noimg { height: 160px; display: flex; align-items: center; justify-content: center; padding: 6px; text-align: center; font-size: 12px; }
 .deck-card-qty { position: absolute; top: 4px; right: 4px; background: rgba(0,0,0,0.75); color: #fff; font-size: 0.7rem; font-weight: 700; padding: 2px 5px; border-radius: 4px; }
-.deck-card-short { position: absolute; bottom: 4px; left: 4px; background: var(--warning); color: #111; font-size: 0.65rem; font-weight: 700; padding: 1px 4px; border-radius: 4px; }
+/* too few copies owned (this deck, or all decks together): a ribbon across the top-left corner */
+.deck-card-short { position: absolute; top: 12px; left: -26px; width: 96px; transform: rotate(-45deg); text-align: center;
+  background: var(--warning); color: #111; font-size: 0.65rem; font-weight: 700; line-height: 1.5; box-shadow: 0 1px 3px rgba(0,0,0,0.5); pointer-events: auto; }
 .deck-card-edit { display: none; position: absolute; bottom: 4px; right: 4px; gap: 2px; }
 .deck-page.editing .deck-card-edit { display: flex; }
 @media (max-width: 900px) {
