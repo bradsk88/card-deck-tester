@@ -188,3 +188,20 @@ def test_suggests_whole_lines_the_resources_can_power():
     r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
     assert [(s["name"], s["reason"]) for s in r["suggestions"]] == [
         ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can power")]
+
+
+def test_suggests_other_printings_with_new_costs():
+    def sprout(id, attack, cost=("sun",)):
+        card, _ = creature(id, "Sproutling")
+        return card, CardRules(costs=[Cost(attack, set(cost))])
+    same = sprout("s-4", "Attack")                    # same move as the deck's copy
+    leafy = sprout("s-5", "Leaf Toss")                # a new move the Sun crystals pay for
+    soggy = sprout("s-6", "Splash", cost=["rain"])    # a new move nothing in the deck pays for
+    owned = [same, leafy, soggy]
+    qty = {c.id: 2 for c, _ in owned}
+    r = run(deck((SPROUT, 2), (THORN, 2)), owned=owned, owned_qty=qty)
+    assert [(s["card_id"], s["reason"]) for s in r["suggestions"]] == [
+        ("s-5", "Another printing (s-5): Leaf Toss, not on the deck's Sproutling (2 in the deck)")]
+
+    r = run(deck((SPROUT, 3), (THORN, 2)), owned=owned, owned_qty=qty)   # the copy limit (3) is reached
+    assert r["suggestions"] == []

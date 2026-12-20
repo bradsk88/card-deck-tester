@@ -150,6 +150,24 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         if uses:
             suggest(oc, f"Full line the deck's {', '.join(resource_label(u) for u in sorted(uses))} can power")
 
+    # Other printings you own of a card already in the deck, with costs (moves) the deck's printings
+    # don't have. A requirement names the card it needs, so any printing keeps a line working.
+    deck_labels = defaultdict(set)
+    for c, _, r in entries:
+        deck_labels[c.name] |= {cost.label for cost in r.costs}
+    for oc, r in owned:
+        if oc.name not in deck_labels or oc.id in deck_ids:
+            continue
+        have = sum(q for c, q, _ in entries if c.name == oc.name)
+        if any(lim.per == "name" and lim.max is not None and (lim.selector is None or lim.selector.matches(oc))
+               and have >= lim.max for lim in limits):
+            continue
+        usable = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(oc)))
+        new = [cost for cost in r.costs if cost.label not in deck_labels[oc.name] and cost.resources <= usable]
+        if new:
+            labels = ", ".join(dict.fromkeys(cost.label for cost in new))
+            suggest(oc, f"Another printing ({oc.id}): {labels}, not on the deck's {oc.name} ({have} in the deck)")
+
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
     suggestions = [s for s in suggestions if s["needed"] or s["card_id"] not in in_lines]
