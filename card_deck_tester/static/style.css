@@ -40,7 +40,9 @@ button.small { padding: 2px 8px; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); padding: 4px; }
 .row-menu button { border: none; background: none; text-align: left; padding: 6px 10px; cursor: pointer; color: var(--text); }
 .row-menu button:hover { background: var(--line); }
-.deck-meta span { white-space: nowrap; }   /* wrap between parts, never inside "card-hub" */
+.deck-meta span { white-space: nowrap; }
+.deck-row.draft .deck-row-name b { opacity: 0.7; font-style: italic; }
+#deckStatus { width: auto; }   /* wrap between parts, never inside "card-hub" */
 .sync-bar { margin-bottom: 16px; }
 
 .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-top: 10px; }

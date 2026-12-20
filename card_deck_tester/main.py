@@ -262,6 +262,21 @@ def update_deck(deck_id: int, d: DeckIn):
     return {"ok": True}
 
 
+class DeckStatus(BaseModel):
+    status: str
+
+
+@app.put("/api/decks/{deck_id}/status")
+def set_deck_status(deck_id: int, s: DeckStatus):
+    """active | draft. Only active decks count as using copies in other decks' checks."""
+    if s.status not in ("active", "draft"):
+        raise HTTPException(400, "status must be active or draft")
+    deck_row(deck_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE decks SET status = ? WHERE id = ?", (None if s.status == "active" else "draft", deck_id))
+    return {"ok": True}
+
+
 @app.delete("/api/decks/{deck_id}")
 def delete_deck(deck_id: int):
     d, _ = deck_row(deck_id)
@@ -345,11 +360,11 @@ async def validate(deck_id: int):
 
 
 def other_decks_cards(deck_id, game):
-    """{card id: [(deck name, qty)]} over the game's other decks."""
+    """{card id: [(deck name, qty)]} over the game's other active decks (drafts don't use up copies)."""
     others = {}
     with db.connect() as conn:
         for r in conn.execute("""SELECT dc.card_id, dc.quantity, d.name FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
-                                 WHERE d.game = ? AND d.id != ? ORDER BY d.name""", (game, deck_id)):
+                                 WHERE d.game = ? AND d.id != ? AND d.status IS NULL ORDER BY d.name""", (game, deck_id)):
             others.setdefault(r["card_id"], []).append((r["name"], r["quantity"]))
     return others
 

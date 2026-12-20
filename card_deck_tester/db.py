@@ -101,6 +101,7 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
     ("collection", "source_game", "TEXT"),  # the source's own game name (card-hub sport_or_game)
     ("collection", "status", "TEXT"),       # the source's status: owned | listed | wanted (NULL = owned)
     ("decks", "source_updated_at", "TEXT"),  # the source deck's updated_at when last imported or pushed
+    ("decks", "status", "TEXT"),             # NULL = active | draft (a draft's cards don't count as used by other decks)
 ]
 
 

@@ -310,7 +310,7 @@ async function renderDecks() {
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="deck-row" data-id="${d.id}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : [])]
+      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
         .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${d.analysis ? analysisCell(d.analysis) : ''}</div>
         <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
@@ -340,13 +340,20 @@ async function renderDecks() {
       if (open) return;
       const menu = document.createElement('div');
       menu.className = 'row-menu';
-      menu.innerHTML = '<button data-do="analyze">Analyze</button><button data-do="sync">Sync</button>';
+      const draft = row.classList.contains('draft');
+      menu.innerHTML = `<button data-do="analyze">Analyze</button><button data-do="sync">Sync</button>
+        <button data-do="status" title="Only active decks count as using your copies of a card">${draft ? 'Mark active' : 'Mark as draft'}</button>`;
       row.appendChild(menu);
       menu.onclick = async (e) => {
         const what = e.target.dataset.do;
         if (!what) return;
         menu.remove();
         if (what === 'sync') return openSyncDialog(id, renderDecks);
+        if (what === 'status') {
+          try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: JSON.stringify({ status: draft ? 'active' : 'draft' }) }); }
+          catch (err) { toast(err.message); }
+          return renderDecks();
+        }
         const cell = row.querySelector('.deck-row-cell'), before = cell.innerHTML;
         cell.innerHTML = '<span class="muted">Drawing 100 hands…</span>';
         try {
@@ -367,6 +374,8 @@ async function renderDeck(id) {
         <div class="deck-header">
           <h2 id="deckTitle"></h2>
           <span class="muted" id="deckMeta"></span>
+          <select id="deckStatus" title="Only active decks count as using your copies of a card; a draft counts only while you're looking at it">
+            <option value="active">Active</option><option value="draft">Draft</option></select>
           <span class="spacer"></span>
           <button id="syncMenu" title="Sync from or push to card-hub, or export the list">Sync</button>
           <button id="drawHand" title="Shuffle and draw a random opening hand">Draw hand</button>
@@ -444,6 +453,7 @@ async function renderDeck(id) {
     const sec = view.querySelector('#section');
     if (sec.options.length === 1) sec.insertAdjacentHTML('beforeend', gameOf(deck.game).sections.map((x) => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join(''));
     view.querySelector('#deckTitle').textContent = deck.name;
+    view.querySelector('#deckStatus').value = deck.status === 'draft' ? 'draft' : 'active';
     const total = deck.cards.reduce((n, c) => n + c.quantity, 0);
     view.querySelector('#deckMeta').textContent = `${total} cards · ${gameOf(deck.game).label}${deck.source === 'cardhub' ? ' · from card-hub' : ''}`;
     const note = view.querySelector('#importNote');
@@ -534,6 +544,10 @@ async function renderDeck(id) {
   view.querySelector('#section').onchange = search;
   view.querySelector('#ownedOnly').onchange = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
+  view.querySelector('#deckStatus').onchange = async (e) => {
+    try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: JSON.stringify({ status: e.target.value }) }); deck.status = e.target.value === 'draft' ? 'draft' : null; }
+    catch (err) { toast(err.message); e.target.value = deck.status === 'draft' ? 'draft' : 'active'; }
+  };
   view.querySelector('#rename').onclick = async () => {
     const name = prompt('Deck name', deck.name);
     if (!name || name === deck.name) return;
