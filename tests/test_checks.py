@@ -202,6 +202,20 @@ def test_starters_and_part_paid_cards_rank_below_full_matches():
         ("Galeback", "Attack needs rain too")]
 
 
+def test_cards_using_two_of_the_decks_types_rank_first():
+    rain = crystal("c-2", "rain")
+    puddlefin = creature("r-1", "Puddlefin", cost=["rain"])
+    gale = creature("g-2", "Galeback", cost=["sun", "rain"])
+    twin = creature("t-1", "Twinbloom")                               # one Sun attack, one Rain attack
+    twin[1].costs.append(Cost("Splash", {"rain"}))
+    owned = [MOSS_RAT, puddlefin, gale, twin]
+    qty = {c.id: 1 for c, _ in owned}
+    r = run(deck((POTION, 1), (rain, 10)), owned=owned, owned_qty=qty)
+    assert [s["name"] for s in r["suggestions"]] == ["Galeback", "Twinbloom", "Moss Clan Ratling", "Puddlefin"]
+    r = run(deck((POTION, 1)), owned=owned, owned_qty=qty)           # Sun only: no reordering
+    assert [s["name"] for s in r["suggestions"]] == ["Moss Clan Ratling", "Twinbloom", "Galeback"]
+
+
 def test_suggests_other_printings_with_new_costs():
     def sprout(id, attack, cost=("sun",)):
         card, _ = creature(id, "Sproutling")

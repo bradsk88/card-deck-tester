@@ -211,6 +211,13 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
     suggestions = [s for s in suggestions if s["needed"] or s["card_id"] not in in_lines]
+    # In a deck with two or more resource types, a card that can use two or more of them moves up
+    # (below the needed ones); the rest keep their order
+    if len(set().union(*(p.resources for _, p in providers))) >= 2:
+        owned_cards = {oc.id: oc for oc, _ in owned}
+        def rank(s):
+            return 0 if s["needed"] else 1 if len(typed_pay(owned_cards[s["card_id"]], owned_rules[s["card_id"]])) >= 2 else 2
+        suggestions.sort(key=rank)
 
     # --- Resource coverage -----------------------------------------------------------
     unpaid = defaultdict(list)
