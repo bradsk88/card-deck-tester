@@ -944,23 +944,30 @@ async function renderBrowse(rows, unresolved, tabs) {
   draw();
 }
 
-// Sync page: one sync of the card-hub cards and decks. A deck's own Sync dialog is openSyncDialog.
+// Sync page: sync the card-hub cards (collection) or the decks, each on its own. A deck's own Sync dialog is openSyncDialog.
+const SYNC_LABELS = { cards: 'Sync cards', decks: 'Sync decks' };
 async function renderSync() {
   view.innerHTML = `<div class="panel sync-page">
-    <p class="muted">Brings in your card-hub collection and decks. Each sync replaces an imported deck with its card-hub version.
+    <p class="muted">Brings in your card-hub collection (Sync cards) or your card-hub decks (Sync decks). Syncing decks replaces each
+      imported deck with its card-hub version, matching its cards through the last cards sync.
       The card-hub URL and token are in <a href="#/settings">Settings</a>.</p>
-    <div class="row sync-bar"><button class="primary" id="sync">Sync cards and decks from card-hub</button></div>
+    <div class="row sync-bar">${Object.entries(SYNC_LABELS).map(([what, label]) =>
+      `<button class="primary" data-what="${what}">${label}</button>`).join('')}</div>
     <p id="syncStatus"></p></div>`;
-  view.querySelector('#sync').onclick = async () => { showSync(await api('/api/collection/sync', { method: 'POST' })); };
+  view.querySelectorAll('.sync-bar button').forEach((b) => {
+    b.onclick = async () => { showSync(await api(`/api/collection/sync?what=${b.dataset.what}`, { method: 'POST' })); };
+  });
   showSync(await api('/api/collection/sync'));
 }
 
 // Shows sync progress, or the last sync's result, and polls while a sync runs.
 function showSync(st) {
-  const btn = view.querySelector('#sync'), el = view.querySelector('#syncStatus');
-  if (!btn || !el) return;              // left the Sync page
-  btn.disabled = st.running;
-  btn.textContent = st.running ? 'Syncing…' : (btn.dataset.label || 'Sync cards and decks from card-hub');
+  const btns = view.querySelectorAll('.sync-bar button'), el = view.querySelector('#syncStatus');
+  if (!btns.length || !el) return;              // left the Sync page
+  btns.forEach((b) => {
+    b.disabled = st.running;
+    b.textContent = st.running && [b.dataset.what, 'all'].includes(st.what) ? 'Syncing…' : SYNC_LABELS[b.dataset.what];
+  });
   clearTimeout(showSync.timer);
   if (st.running) {
     el.className = 'sync-status';
@@ -976,11 +983,13 @@ function showSync(st) {
 
 // A finished sync's result in words.
 function lastSyncText(r) {
-  const when = new Date(r.at).toLocaleString();
-  return r.ok
-    ? `Last sync ${when}: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} with no plugin for their game. `
-      + (r.decks_note || `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_unchanged ? `, ${r.decks_unchanged} unchanged in card-hub (local edits kept)` : ''}${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (game not recognised and no matched cards to tell from: ${(r.decks_skipped_names || []).join(', ')})` : ''}.`)
-    : `Last sync ${when} failed: ${r.error}`;
+  const when = new Date(r.at).toLocaleString(), what = { cards: 'cards sync', decks: 'decks sync' }[r.what] || 'sync';
+  if (!r.ok) return `Last ${what} ${when} failed: ${r.error}`;
+  const cards = r.added === undefined ? ''
+    : `Cards: ${r.added} added, ${r.updated} updated, ${r.removed} removed, ${r.unresolved} unmatched, ${r.skipped} with no plugin for their game. `;
+  const decks = r.decks_note || (r.decks_added === undefined ? ''
+    : `Decks: ${r.decks_added} imported, ${r.decks_updated} updated${r.decks_unchanged ? `, ${r.decks_unchanged} unchanged in card-hub (local edits kept)` : ''}${r.decks_detached ? `, ${r.decks_detached} no longer in card-hub (kept as local decks)` : ''}${r.decks_skipped ? `, ${r.decks_skipped} skipped (game not recognised and no matched cards to tell from: ${(r.decks_skipped_names || []).join(', ')})` : ''}.`);
+  return `Last ${what} ${when}: ${cards}${decks}`;
 }
 
 // One deck's Sync dialog: sync cards and decks from card-hub, push this deck to card-hub, or export its list.

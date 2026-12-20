@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from datetime import datetime, timezone
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException
@@ -133,7 +134,7 @@ async def test_settings():
 
 # A sync can take minutes (each row is matched against the game's card data), so it runs as a
 # background task and the UI polls GET /api/collection/sync for progress.
-SYNC = {"running": False, "phase": "", "done": 0, "total": 0}
+SYNC = {"running": False, "what": "", "phase": "", "done": 0, "total": 0}
 _sync_task = None   # kept so the task isn't garbage-collected mid-run
 
 
@@ -142,24 +143,25 @@ def sync_status():
     return {**SYNC, "last": json.loads(last) if last else None}
 
 
-async def run_sync():
+async def run_sync(what):
     try:
-        result = {"ok": True, **await collection.sync_cardhub(lambda **kw: SYNC.update(kw))}
+        result = {"ok": True, "what": what, **await collection.sync_cardhub(
+            lambda **kw: SYNC.update(kw), cards=what != "decks", decks=what != "cards")}
     except (ValueError, PermissionError) as e:
-        result = {"ok": False, "error": str(e)}
+        result = {"ok": False, "what": what, "error": str(e)}
     except Exception as e:  # network errors etc. - show them in the UI
-        result = {"ok": False, "error": f"card-hub sync failed: {e}"}
+        result = {"ok": False, "what": what, "error": f"card-hub sync failed: {e}"}
     result["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     db.set_setting("last_sync", json.dumps(result))
-    SYNC.update(running=False, phase="", done=0, total=0)
+    SYNC.update(running=False, what="", phase="", done=0, total=0)
 
 
 @app.post("/api/collection/sync")
-async def start_sync():
+async def start_sync(what: Literal["cards", "decks", "all"] = "all"):
     global _sync_task
     if not SYNC["running"]:
-        SYNC.update(running=True, phase="Starting", done=0, total=0)
-        _sync_task = asyncio.create_task(run_sync())
+        SYNC.update(running=True, what=what, phase="Starting", done=0, total=0)
+        _sync_task = asyncio.create_task(run_sync(what))
     return sync_status()
 
 

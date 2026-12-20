@@ -102,6 +102,7 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
     ("collection", "status", "TEXT"),       # the source's status: owned | listed | wanted (NULL = owned)
     ("decks", "source_updated_at", "TEXT"),  # the source deck's updated_at when last imported or pushed
     ("decks", "status", "TEXT"),             # NULL = active | draft (a draft's cards don't count as used by other decks)
+    ("collection", "image", "TEXT"),         # the source's photo of the card (URL); shown instead of the game's image
 ]
 
 

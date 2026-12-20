@@ -139,16 +139,32 @@ async def test_cardhub():
     return f"Connected to card-hub at {url}"
 
 
-async def sync_cardhub(progress=lambda **kw: None):
-    """progress(phase=..., done=..., total=...) is called as the sync goes."""
+async def sync_cardhub(progress=lambda **kw: None, cards=True, decks=True):
+    """Sync the card-hub collection (cards) and/or decks. progress(phase=..., done=..., total=...) is called as
+    the sync goes."""
     url, token = cardhub_config()
     if not url or not token:
         raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
-    progress(phase="Fetching cards from card-hub", done=0, total=0)
     claims = {game_name_key(g.cardhub_game): g for g in games.games().values() if g.cardhub_game}
+    result = {}
+    if cards:
+        result.update(await sync_cards(url, token, claims, progress))
+    if decks:
+        progress(phase="Importing decks from card-hub", done=0, total=0)
+        remote_decks = await fetch_cardhub_decks(url, token)
+        if remote_decks is None:
+            result["decks_note"] = "This card-hub has no deck API yet (needs GET /api/v1/decks); decks not imported."
+        else:
+            # names for deck cards that can't be mapped (sold, unmatched): every card-hub row, matched or not
+            names = {c["id"]: c.get("player_or_character") for c in await fetch_cardhub_cards(url, token)}
+            result.update(import_cardhub_decks(remote_decks, claims, names))
+    return result
+
+
+async def sync_cards(url, token, claims, progress):
+    progress(phase="Fetching cards from card-hub", done=0, total=0)
     remote, skipped = [], 0
-    all_cards = await fetch_cardhub_cards(url, token)
-    for c in all_cards:
+    for c in await fetch_cardhub_cards(url, token):
         if c.get("status", "owned") not in KEEP_STATUSES:
             continue
         g = claims.get(game_name_key(c.get("sport_or_game")))
@@ -164,6 +180,9 @@ async def sync_cardhub(progress=lambda **kw: None):
         progress(phase="Matching cards", done=i, total=len(remote))
         sid = str(c["id"])
         name, set_name, number = c.get("player_or_character"), c.get("set_name") or c.get("team_or_set"), c.get("card_number")
+        image = c.get("image")   # card-hub's photo of the card: a path on card-hub (since v1.0.8), or None
+        if image and image.startswith("/"):
+            image = url + image
         prev = existing.pop(sid, None)
         key = g.key if g else ""
         same_card = prev and (prev["game"], prev["name"], prev["set_name"], prev["card_number"]) == (key, name, set_name, number)
@@ -176,14 +195,14 @@ async def sync_cardhub(progress=lambda **kw: None):
         with db.connect() as conn:
             conn.execute(
                 """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
-                     status, synced_at)
-                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+                     status, image, synced_at)
+                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
                    ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
                      card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
                      card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
-                     synced_at = excluded.synced_at""",
+                     image = excluded.image, synced_at = excluded.synced_at""",
                 (key, sid, c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1,
-                 c.get("status", "owned")),
+                 c.get("status", "owned"), image),
             )
         if prev:
             updated += 1
@@ -193,16 +212,9 @@ async def sync_cardhub(progress=lambda **kw: None):
     # Anything left in `existing` was sold, archived or deleted in card-hub
     with db.connect() as conn:
         conn.executemany("DELETE FROM collection WHERE source = 'cardhub' AND source_id = ?", [(s,) for s in existing])
-    result = {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
-              "unresolved": unresolved_count()}
-
-    progress(phase="Importing decks from card-hub", done=0, total=0)
-    decks = await fetch_cardhub_decks(url, token)
-    if decks is None:
-        result["decks_note"] = "This card-hub has no deck API yet (needs GET /api/v1/decks); decks not imported."
-    else:
-        result.update(import_cardhub_decks(decks, claims, {c["id"]: c.get("player_or_character") for c in all_cards}))
-    return result
+    games.clear_photos()
+    return {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
+            "unresolved": unresolved_count()}
 
 
 async def add_manual(game, card_id, quantity=1):
@@ -221,6 +233,7 @@ def set_mapping(row_id, card_id):
     """Manually match a collection row that automatic matching couldn't place."""
     with db.connect() as conn:
         conn.execute("UPDATE collection SET card_id = ? WHERE id = ?", (card_id, row_id))
+    games.clear_photos()
 
 
 def unresolved_count():

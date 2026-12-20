@@ -1,6 +1,8 @@
 """card-hub deck import: decks map through synced collection rows, re-syncs replace imported
 decks, and decks gone from card-hub stay as local decks. Uses a made-up game."""
 
+import asyncio
+
 import pytest
 
 from card_deck_tester import collection, db
@@ -73,3 +75,98 @@ def test_a_deck_deleted_here_isnt_imported_again(conn):
     assert TestClient(main.app).delete(f"/api/decks/{decks(conn)[0]['id']}").status_code == 200
     assert collection.import_cardhub_decks(remote, claims, {})["decks_added"] == 0
     assert decks(conn) == []
+
+
+class Hub:
+    """A fake card-hub: GET /api/v1/cards and /api/v1/decks."""
+
+    def __init__(self, monkeypatch, cards, decks):
+        async def fetch_cards(url, token):
+            self.calls.append("cards")
+            return cards
+
+        async def fetch_decks(url, token):
+            self.calls.append("decks")
+            return decks
+        self.calls = []
+        monkeypatch.setattr(collection, "fetch_cardhub_cards", fetch_cards)
+        monkeypatch.setattr(collection, "fetch_cardhub_decks", fetch_decks)
+        monkeypatch.setattr(collection, "cardhub_config", lambda: ("http://hub", "tok"))
+
+
+def gardens_game():
+    from card_deck_tester import game as games
+    from card_deck_tester.model import Card
+
+    class Garden(games.Game):
+        key, cardhub_game = "gardens", "Gardens"
+
+        async def get_card(self, card_id):
+            return Card(card_id, card_id, "plants", image=f"http://art/{card_id}.png", image_large=f"http://art/{card_id}-l.png")
+
+        async def search(self, query):
+            return [await self.get_card("g-1"), await self.get_card("g-2")]
+
+        async def resolve(self, name, set_name, number):
+            return {"Sproutling": "g-1", "Bramble": "g-2"}.get(name)
+    games.register(Garden())
+    return games
+
+
+HUB_CARDS = [{"id": 10, "player_or_character": "Sproutling", "sport_or_game": "Gardens", "image": "/images/sprout.jpg"},
+             {"id": 13, "player_or_character": "Bramble", "sport_or_game": "Gardens"},
+             {"id": 12, "player_or_character": "Sold Card", "sport_or_game": "Gardens", "status": "sold"}]
+HUB_DECKS = [{"id": 1, "name": "Moss deck", "sport_or_game": "Gardens",
+              "cards": [{"card_id": 10, "quantity": 2}, {"card_id": 12, "quantity": 1}]}]
+
+
+def collection_rows(conn):
+    with conn() as c:
+        return {r["source_id"]: (r["card_id"], r["image"]) for r in c.execute("SELECT * FROM collection ORDER BY id")}
+
+
+def test_sync_cards_only_and_decks_only(conn, monkeypatch):
+    asyncio.run(sync_cards_only_and_decks_only(conn, monkeypatch))
+
+
+async def sync_cards_only_and_decks_only(conn, monkeypatch):
+    gardens_game()
+    hub = Hub(monkeypatch, HUB_CARDS, HUB_DECKS)
+    r = await collection.sync_cardhub(cards=True, decks=False)
+    assert hub.calls == ["cards"] and decks(conn) == []
+    assert (r["added"], r["updated"], r["removed"]) == (1, 1, 1)   # 13 new, 10 updated, local-only 11 gone
+    assert "decks_added" not in r
+    assert collection_rows(conn) == {"10": ("g-1", "http://hub/images/sprout.jpg"), "13": ("g-2", None)}
+
+    with conn() as c:   # a decks sync leaves the collection alone
+        c.execute("UPDATE collection SET quantity = 5 WHERE source_id = '10'")
+    hub.calls.clear()
+    r = await collection.sync_cardhub(cards=False, decks=True)
+    assert "added" not in r and r["decks_added"] == 1
+    with conn() as c:
+        assert c.execute("SELECT quantity FROM collection WHERE source_id = '10'").fetchone()[0] == 5
+    [d] = decks(conn)
+    assert d["cards"] == {"g-1": 2}
+    assert d["import_note"] == "Not imported (unmatched or not in your collection): 1× Sold Card"   # named though sold
+
+
+def test_a_card_hub_photo_replaces_the_game_image(conn, monkeypatch):
+    asyncio.run(card_hub_photo(conn, monkeypatch))
+
+
+async def card_hub_photo(conn, monkeypatch):
+    games = gardens_game()
+    Hub(monkeypatch, HUB_CARDS, [])
+    g = games.get("gardens")
+    assert (await g.get_card("g-1")).image == "http://art/g-1.png"
+    await collection.sync_cardhub(decks=False)
+    one = await g.get_card("g-1")
+    assert (one.image, one.image_large) == ("http://hub/images/sprout.jpg",) * 2
+    assert (await g.get_cards(["g-1", "g-2"]))["g-2"].image == "http://art/g-2.png"   # no photo: the game's image
+    assert [c.image for c in await g.search("")] == ["http://hub/images/sprout.jpg", "http://art/g-2.png"]
+
+    with conn() as c:   # matching the row to another card moves the photo with it
+        row = c.execute("SELECT id FROM collection WHERE source_id = '10'").fetchone()[0]
+    collection.set_mapping(row, "g-2")
+    assert (await g.get_card("g-1")).image == "http://art/g-1.png"
+    assert (await g.get_card("g-2")).image == "http://hub/images/sprout.jpg"

@@ -8,6 +8,7 @@ A game plugin is a Python package that registers a `Game` subclass under the
 """
 
 import asyncio
+import dataclasses
 import json
 import logging
 from importlib.metadata import entry_points
@@ -107,6 +108,46 @@ _games = None
 _plugins = []   # [{"entry_point", "package", "version", "game" (key) or "error"}] for the UI
 
 
+_photos = {}   # {game key: {card id: photo URL}}, read from the collection; cleared by clear_photos()
+
+
+def photos(game_key):
+    """{card id: URL} of the user's own photos (card-hub images) for cards matched in the collection."""
+    if game_key not in _photos:
+        with db.connect() as conn:
+            _photos[game_key] = {r["card_id"]: r["image"] for r in conn.execute(
+                "SELECT card_id, image FROM collection WHERE game = ? AND card_id IS NOT NULL AND image IS NOT NULL "
+                "ORDER BY id DESC", (game_key,))}
+    return _photos[game_key]
+
+
+def clear_photos():
+    _photos.clear()
+
+
+def _with_photo(card, game_key):
+    url = card and photos(game_key).get(card.id)
+    return dataclasses.replace(card, image=url, image_large=url) if url else card
+
+
+def _use_photos(game):
+    """A card with a photo in the collection shows that photo instead of the plugin's image, everywhere: wraps
+    the game's card getters and search (copying the Card, so the plugin's own cache keeps its image)."""
+    get_card, get_cards, search = game.get_card, game.get_cards, game.search
+
+    async def photo_card(card_id):
+        return _with_photo(await get_card(card_id), game.key)
+
+    async def photo_cards(card_ids):
+        return {i: _with_photo(c, game.key) for i, c in (await get_cards(card_ids)).items()}
+
+    async def photo_search(query):
+        return [_with_photo(c, game.key) for c in await search(query)]
+
+    game.get_card, game.get_cards, game.search = photo_card, photo_cards, photo_search
+    return game
+
+
 def games():
     """{key: Game} for every installed plugin."""
     global _games
@@ -116,7 +157,7 @@ def games():
             info = {"entry_point": ep.name, "package": ep.dist.name if ep.dist else None,
                     "version": ep.dist.version if ep.dist else None, "homepage": _homepage(ep.dist)}
             try:
-                game = ep.load()()
+                game = _use_photos(ep.load()())
                 _games[game.key] = game
                 info["game"] = game.key
             except Exception as e:
@@ -146,7 +187,7 @@ def plugins():
 
 def register(game):
     """Add a game directly (used by tests)."""
-    games()[game.key] = game
+    games()[game.key] = _use_photos(game)
 
 
 def get(key):
