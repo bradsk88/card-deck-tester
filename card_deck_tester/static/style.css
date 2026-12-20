@@ -211,7 +211,9 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 dialog .card-img img { float: none; margin: 0; max-width: none; width: 100%; height: 100%; display: block; border-radius: 0; opacity: 0; }
 dialog .card-img img.loaded { opacity: 1; }
 /* A card whose requirements (e.g. what it evolves from) nothing in the collection meets */
-/* owned cards this one leads to, e.g. what it evolves into */
+/* owned cards this one leads to, e.g. what it evolves into; one you own none of is dimmed with a red ×0 */
+.card-leads a.unowned { opacity: 0.75; }
+.card-leads .leads-none { color: var(--error); }
 .card-leads { color: var(--text); }
 /* a deck check about this card, in the deck card ribbon's colours (flat, not diagonal); flow-root keeps the bar beside the floated image */
 .card-issue { display: flow-root; background: var(--warning); color: #111; font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 4px; margin: 6px 0;

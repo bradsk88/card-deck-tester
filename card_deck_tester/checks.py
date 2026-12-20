@@ -296,32 +296,40 @@ def unmet_in_collection(card, rules, owned):
     return out
 
 
-def leads_to(card, owned, rules=None):
+def leads_to(card, owned, rules=None, unowned=None):
     """[{label, cards: [{name, owned}]}]: owned cards (one entry per name) whose requirement (with a `leads_to` label) the card
     meets on its normal route, e.g. what it evolves into; and, from the card's own `rules`, owned cards meeting
-    its requirements' normal route under their `comes_from` label (what it evolves from). owned: [(Card, CardRules, qty)]."""
+    its requirements' normal route under their `comes_from` label (what it evolves from). owned: [(Card, CardRules, qty)].
+    Names nothing owned has are listed too, with owned 0, after the owned ones: a `comes_from` route's named cards,
+    and `unowned` ({label: [names]}, the game's whole card pool, e.g. every card that evolves from this one)."""
     out = {}
     for req in (rules.requirements if rules else []):
         if req.comes_from:
             for oc, _, qty in owned:
                 if oc.id != card.id and any(cond.selector.matches(oc) for cond in req.routes[0].conditions):
                     out.setdefault(req.comes_from, []).append({"id": oc.id, "name": oc.name, "owned": qty})
+            for cond in req.routes[0].conditions:
+                if cond.selector.name:
+                    out.setdefault(req.comes_from, []).append({"name": cond.selector.name, "owned": 0})
     for oc, rules, qty in owned:
         for req in rules.requirements:
             if req.leads_to and oc.id != card.id and any(cond.selector.matches(card) for cond in req.routes[0].conditions):
                 out.setdefault(req.leads_to, []).append({"id": oc.id, "name": oc.name, "owned": qty})
-    def by_name(cs):          # one entry per name, owned copies of all its printings added up
+    for label, names in (unowned or {}).items():
+        out.setdefault(label, []).extend({"name": n, "owned": 0} for n in names if n != card.name)
+    def by_name(cs):          # one entry per name, owned copies of all its printings added up; owned names first
         names = {}
         for c in cs:
             names[c["name"]] = names.get(c["name"], 0) + c["owned"]
-        return [{"name": n, "owned": q} for n, q in sorted(names.items())]
+        return [{"name": n, "owned": q} for n, q in sorted(names.items(), key=lambda nq: (not nq[1], nq[0]))]
     return [{"label": label, "cards": by_name(cs)} for label, cs in out.items()]
 
 
 async def card_leads_to(game, card):
     owned_qty = collection.owned_counts(game.key)
     owned_cards = await game.get_cards(list(owned_qty))
-    return leads_to(card, [(c, await game.rules_for(c), owned_qty[cid]) for cid, c in owned_cards.items()], await game.rules_for(card))
+    return leads_to(card, [(c, await game.rules_for(c), owned_qty[cid]) for cid, c in owned_cards.items()], await game.rules_for(card),
+                    await game.leads_to_names(card))
 
 
 async def collection_gaps(game, cards):

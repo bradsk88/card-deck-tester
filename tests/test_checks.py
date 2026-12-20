@@ -318,3 +318,15 @@ def test_leads_to_lists_owned_cards_built_on_it():
     owned.append((SPROUT[0], SPROUT[1], 3))
     owned.append((creature("s-7", "Sproutling")[0], CardRules(), 2))      # another printing: counted under the same name
     assert leads_to(thorn_card, owned, thorn_rules) == [{"label": "Grows from", "cards": [{"name": "Sproutling", "owned": 5}]}]
+
+
+def test_leads_to_lists_unowned_names_after_owned_ones():
+    thorn_card, thorn_rules = grown(creature("s-2", "Thornback", grows_from=True), Route([needs("Sproutling")]))
+    thorn_rules.requirements[0].leads_to = "Grows into"
+    thorn_rules.requirements[0].comes_from = "Grows from"
+    # Nothing owned: the requirement's named card still shows, with none owned
+    assert leads_to(thorn_card, [], thorn_rules) == [{"label": "Grows from", "cards": [{"name": "Sproutling", "owned": 0}]}]
+    # The game's pool adds the unowned cards it leads to; an owned one keeps its count and comes first
+    owned = [(thorn_card, thorn_rules, 2)]
+    assert leads_to(SPROUT[0], owned, SPROUT[1], {"Grows into": ["Bramblequeen", "Thornback"]}) == [
+        {"label": "Grows into", "cards": [{"name": "Thornback", "owned": 2}, {"name": "Bramblequeen", "owned": 0}]}]

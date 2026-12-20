@@ -174,7 +174,9 @@ async function showCard(game, id, opts = {}) {
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
       <div class="card-issues">${issueBars(c)}</div>
       ${(c.collection_gaps || []).map((m) => `<div class="card-issue error rule-cant-use">✖ ${esc(m)}</div>`).join('')}
-      ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
+      ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)}:</b> ${g.cards.map((x) => x.owned
+        ? `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`
+        : `<a href="#" class="unowned" data-variants="${esc(x.name)}" title="You own no ${esc(x.name)}; see its printings">${esc(x.name)}</a> <span class="leads-none">×0</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd
@@ -311,17 +313,20 @@ function showCardFrom(nodes, el, read, opts = {}) {
 }
 
 // The printings you own of a card name, in a dialog; a tile opens its popup (stepping through them).
-// Just one printing opens its popup straight away.
+// Owning none, it shows every printing instead. Just one printing opens its popup straight away.
 async function showVariants(game, name) {
-  const rows = (await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(name)}&owned_only=true`))
+  const find = async (ownedOnly) => (await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(name)}&owned_only=${ownedOnly}`))
     .filter((c) => c.name === name);
+  let rows = await find(true);
+  const owned = rows.length > 0;
+  if (!owned) rows = await find(false);
   if (rows.length === 1) return showCard(game, rows[0].id);
   const copies = rows.reduce((n, c) => n + (c.owned || 0), 0);
   const dlg = document.createElement('dialog');
   dlg.className = 'variants-dialog';
   dlg.innerHTML = `<h2>${esc(name)}</h2>
-    <p class="muted">You own ${copies} in ${rows.length} printing${rows.length === 1 ? '' : 's'}</p>
-    <div class="results browse">${rows.map((c) => cardTile(c)).join('') || '<p class="muted">You own no printings of it.</p>'}</div>
+    <p class="muted">${owned ? `You own ${copies} in ${rows.length} printing${rows.length === 1 ? '' : 's'}` : `You own none of its ${rows.length} printing${rows.length === 1 ? '' : 's'}`}</p>
+    <div class="results browse">${rows.map((c) => cardTile(c)).join('') || '<p class="muted">No printings of it were found.</p>'}</div>
     <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   dlg.addEventListener('click', (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();

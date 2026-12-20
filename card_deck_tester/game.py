@@ -75,6 +75,11 @@ class Game:
         card = await self.get_card(card_id)
         return (card.name if card else card_id), None, None
 
+    async def leads_to_names(self, card):
+        """{leads_to label: [names]}: cards anywhere in the game's pool (owned or not) with a requirement under that
+        label that `card` meets, e.g. {"Evolves into": [...]}; a card's popup lists the unowned ones too."""
+        return {}
+
     async def simulate_turns(self, hand, set_aside, draws):
         """Play out a test draw's turn draws: hand [Card], set_aside [(label, [Card])], draws [Card] (one per turn).
         -> TurnNotes with one line per draw (e.g. what could be done that turn), or None to show the draws bare."""
