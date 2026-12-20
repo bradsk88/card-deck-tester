@@ -28,6 +28,11 @@ function toast(msg) {
   toast.timer = setTimeout(() => { t.hidden = true; }, 4000);
 }
 
+// A check's uses (shared copies), one per line: "1 here", "4 in “Deck”" (`link(deck)` wraps the name, e.g. in a link)
+const usesText = (i) => (i.uses || []).map((u) => (u.deck ? `${u.qty} in “${u.deck.name}”` : `${u.qty} here`));
+const usesList = (i, link = (d) => `“${esc(d.name)}”`) => (i.uses?.length
+  ? `<ul class="issue-uses">${i.uses.map((u) => `<li>${u.qty} ${u.deck ? `in ${link(u.deck)}` : 'here'}</li>`).join('')}</ul>` : '');
+
 // The owned count on a card tile. With `c.in_use` ([{name, qty}] decks using it) it splits into
 // available (green) / in use (amber), with the breakdown in its tooltip.
 function ownedBadge(c) {
@@ -132,7 +137,7 @@ async function showCard(game, id, opts = {}) {
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
       ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${x.level === 'error' ? '✖' : '⚠'} ${esc(x.message)}
-        ${x.decks?.length ? `<div class="card-issue-links">See it in ${x.decks.map((d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}">${esc(d.name)}</a>`).join(', ')}</div>` : ''}</div>`).join('')}
+        ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
@@ -151,7 +156,7 @@ async function showCard(game, id, opts = {}) {
   };
   dlg.addEventListener('click', async (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();
-    if (ev.target.closest('.card-issue-links a')) return dlg.close();   // the link's hash change opens the other deck
+    if (ev.target.closest('.card-issue a')) return dlg.close();   // the link's hash change opens the other deck
     const s = ev.target.closest('[data-step]');
     if (s) return step(Number(s.dataset.step));
     const add = ev.target.closest('#cardAdd, #cardAddClose');
@@ -540,7 +545,7 @@ async function renderDeck(id, openCard) {
       if (i.rule === 'ownership' || i.rule === 'shared_copies') {   // too few copies: a corner ribbon, not an outline
         for (const cid of i.cards) {
           const c = deck.cards.find((x) => x.id === cid);
-          short[cid] = { label: i.rule === 'ownership' ? `own ${c ? c.owned : 0}` : 'shared', title: i.message, rule: i.rule };
+          short[cid] = { label: i.rule === 'ownership' ? `own ${c ? c.owned : 0}` : 'shared', title: [i.message, ...usesText(i).map((t) => `• ${t}`)].join('\n'), rule: i.rule };
         }
         continue;
       }
@@ -552,7 +557,7 @@ async function renderDeck(id, openCard) {
     const status = view.querySelector('#status');
     status.textContent = v.ok ? '✓ legal' : '✗ not legal yet';
     status.className = `status ${v.ok ? 'ok' : 'bad'}`;
-    view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level} rule-${esc(i.rule)}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}</li>`).join('')
+    view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level} rule-${esc(i.rule)}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}${usesList(i)}</li>`).join('')
       || '<li class="info">No problems found.</li>';
     view.querySelector('#suggestions').innerHTML = v.suggestions.length ? `<h3>From your collection</h3>${v.suggestions.map((s) => `
       <div class="deck-line"><span class="name" data-show="${esc(s.card_id)}">${esc(s.name)} <span class="muted">${esc(s.reason)} · own ${s.owned}</span></span>

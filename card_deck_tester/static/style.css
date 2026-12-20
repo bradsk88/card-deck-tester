@@ -205,6 +205,7 @@ dialog .card-img img.loaded { opacity: 1; }
   box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
 .card-issue.error { background: var(--error); color: #fff; }
 .card-issue.rule-shared_copies, .deck-card-short.rule-shared_copies { background: var(--shared); color: #fff; }
-.card-issue-links { margin-top: 4px; font-weight: 400; }
-.card-issue-links a { color: inherit; font-weight: 700; text-decoration: underline; }
+.issue-uses { margin: 4px 0 0; padding-left: 20px; font-weight: 400; }
+.issues .issue-uses li { border: none; background: none; padding: 0; margin: 0; border-radius: 0; }
+.card-issue .issue-uses a { color: inherit; font-weight: 700; text-decoration: underline; }
 .card .gap { position: absolute; top: 4px; left: 4px; background: var(--warning); color: #111; border-radius: 10px; padding: 0 6px; font-weight: 700; cursor: help; }
