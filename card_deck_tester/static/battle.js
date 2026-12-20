@@ -1,5 +1,5 @@
 // --- Battle ----------------------------------------------------------------------------
-// Two decks played by the game's AI; the server records every step and this page replays them. "Play it yourself"
+// Two decks played by the game's AI; the server records every step and this page replays them. "Play"
 // makes You a person: the server replays the game from its seed with your choices so far and stops at the next one
 // (b.pending: a prompt and its options); this page animates what happened since, then asks.
 // Each card copy is one absolutely placed piece on the board: the zones draw empty slots, each
@@ -76,8 +76,8 @@ async function renderBattle(deckId) {
         <label>You <select id="btA">${options(pick(0))}</select></label>
         <label>Opponent <select id="btB">${options(pick(1))}</select></label>
         <label>Seed <input id="btSeed" type="number" placeholder="random" style="width:110px"></label>
-        <button class="primary" id="btPlay" title="Watch the AI play both decks">Play</button>
-        <button class="primary" id="btLive" title="You play your deck against the AI">Play it yourself</button>
+        <button class="primary" id="btLive" title="You play your deck against the AI">Play</button>
+        <button class="primary" id="btPlay" title="Watch the AI play both decks">Simulate</button>
         <button id="btMany">Run 100 games</button>
       </div>
       <p class="bt-many muted" id="btManyOut"></p>
