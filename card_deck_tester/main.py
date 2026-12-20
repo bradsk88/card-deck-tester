@@ -510,6 +510,9 @@ async def play_battles(req: BattleRequest):
     return {"names": names, **await battle.play_many(g, decks, names, max(1, min(req.n, 500)), req.seed or 0)}
 
 
+TRIAL_TURNS = 10   # a trial charts the deck's score on its first this many turns
+
+
 class TrialRequest(BaseModel):
     card_id: str               # the card on trial
     opponent: int              # the deck it battles
@@ -521,7 +524,8 @@ class TrialRequest(BaseModel):
 async def trial(deck_id: int, req: TrialRequest):
     """Trial a card in a deck: `n` test battles against `opponent` with one copy of `out` swapped for the card (or,
     with no `out`, the deck as it is, to compare with). Every swap plays the same seeds, 0..n-1. -> wins, draws and
-    average game length, plus `swaps`: the deck's other cards, each a swap to try."""
+    average game length, `by_turn` (the deck's average score on each of its first TRIAL_TURNS turns, the game's
+    `measure`), the `card`, and `swaps`: the deck's other cards, each a swap to try."""
     g, rows = await deck_rows(deck_id)
     g2, opp_rows = await deck_rows(req.opponent)
     if g.key != g2.key:
@@ -540,8 +544,10 @@ async def trial(deck_id: int, req: TrialRequest):
     opp = [c for c, q in opp_rows for _ in range(q)]
     d, o = deck_row(deck_id)[0], deck_row(req.opponent)[0]
     names = [d["name"], o["name"] if req.opponent != deck_id else f"{o['name']} (copy)"]
-    out = await battle.play_many(g, [deck, opp], names, max(1, min(req.n, 200)))
-    out["swaps"] = [{"id": c.id, "name": c.name, "qty": q} for c, q in rows if c.id != card.id]
+    out = await battle.play_many(g, [deck, opp], names, max(1, min(req.n, 200)), by_turn=TRIAL_TURNS)
+    brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
+    out["measure"], out["card"] = g.measure, brief(card)
+    out["swaps"] = [{**brief(c), "qty": q} for c, q in rows if c.id != card.id]
     return out
 
 

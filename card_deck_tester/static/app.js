@@ -432,9 +432,34 @@ async function showHand(deckId, game, deckName) {
 }
 
 // Trial a card in a deck: for each card in the deck, one copy is swapped out for this card and the deck plays N test
-// battles against an opponent; the deck as it is plays the same N first. The best swap is shown, and whether it beat
-// the deck as it is (a good addition) or not. The deck starts as the one whose page is open, the opponent as the
-// last one used on Battle.
+// battles against an opponent; the deck as it is plays the same N first. Each swap shows as a face-off (this card
+// against the one it replaces) while its battles run, then a short win/lose animation, and its per-turn line joins
+// the chart. At the end: the best swap, and whether it beat the deck as it is (a good addition) or not. The deck
+// starts as the one whose page is open, the opponent as the last one used.
+const TRIAL_PAIR_MS = 350, TRIAL_OUTCOME_MS = 800;   // a pair's least time on stage before and after its result
+
+// The trial's per-turn chart: the deck as it is (dashed), every finished swap faintly (green better, red worse),
+// and `cur` drawn on top
+function trialChart(base, past, cur, W = 440) {
+  const H = 210, L = 34, R = 10, T = 12, B = 24;
+  const all = [base, ...past.map((p) => p.values), ...(cur ? [cur.values] : [])];
+  const turns = Math.max(...all.map((v) => v.length), 2);
+  const peak = Math.max(...all.flat(), 0);
+  const step = [10, 20, 50, 100, 200, 500].find((st) => peak <= st * 4) || 1000;
+  const top = Math.max(step, Math.ceil(peak / step) * step);
+  const x = (i) => L + i * (W - L - R) / (turns - 1);
+  const y = (v) => T + (H - T - B) * (1 - v / top);
+  const pts = (vs) => vs.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+  const ticks = []; for (let v = 0; v <= top; v += step) ticks.push(v);
+  return `<svg class="line-chart tr-chart" viewBox="0 0 ${W} ${H}">
+    ${ticks.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="axis" x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join('')}
+    ${Array.from({ length: turns }, (_, i) => `<text class="axis" x="${x(i)}" y="${H - 6}" text-anchor="middle">T${i + 1}</text>`).join('')}
+    ${past.map((p) => `<polyline class="tr-past ${p.cls}" points="${pts(p.values)}"/>`).join('')}
+    <polyline class="tr-base" points="${pts(base)}"/>
+    ${cur ? `<polyline class="tr-cur ${cur.cls || ''}" pathLength="1" points="${pts(cur.values)}"/>` : ''}
+  </svg>`;
+}
+
 async function showTrial(game, card) {
   const decks = (await api('/api/decks')).filter((d) => d.game === game && d.card_count);
   if (!decks.length) throw new Error('Make a deck first: a trial swaps this card into one of your decks.');
@@ -444,18 +469,22 @@ async function showTrial(game, card) {
   const mine = first([here, saved[0], ...decks.map((d) => d.id)]);
   const opp = first([Number(localStorage.getItem('trialOpponent')), saved[1], saved[0], ...decks.map((d) => d.id)], mine) ?? mine;
   const options = (sel) => decks.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
-  const n0 = Number(localStorage.getItem('trialGames')) || 10;
+  const nameOf = (id) => decks.find((d) => d.id === id).name;
+  const n0 = Number(localStorage.getItem('trialGames')) || 50;
+  const img = (c, cls = '') => c.image ? `<img class="${cls}" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg ${cls}">${esc(c.name)}</div>`;
   const dlg = document.createElement('dialog');
   dlg.className = 'trial-dialog';
   dlg.innerHTML = `<h2>Trial ${esc(card.name)}</h2>
-    <p class="muted">Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.</p>
-    <div class="trial-form">
-      <label>Deck <select id="trDeck">${options(mine)}</select></label>
-      <label>Opponent <select id="trOpp">${options(opp)}</select></label>
-      <label>Games per swap <input type="range" id="trN" min="2" max="50" value="${n0}"> <b id="trNOut">${n0}</b>
-        <span class="muted">(more games: surer, but slower)</span></label>
+    <div class="trial-setup">
+      <p class="muted">Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.</p>
+      <div class="trial-form">
+        <label>Deck <select id="trDeck">${options(mine)}</select></label>
+        <label>Opponent <select id="trOpp">${options(opp)}</select></label>
+        <label>Games per swap <input type="range" id="trN" min="2" max="100" value="${n0}"> <b id="trNOut">${n0}</b>
+          <span class="muted">(more games: surer, but slower)</span></label>
+      </div>
+      <div class="dialog-actions"><button type="button" class="primary" id="trRun">Run trial</button></div>
     </div>
-    <div class="dialog-actions"><button type="button" class="primary" id="trRun">Run trial</button></div>
     <div class="trial-out"></div>
     <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   document.body.appendChild(dlg);
@@ -466,28 +495,97 @@ async function showTrial(game, card) {
   $('#trN').oninput = () => { $('#trNOut').textContent = $('#trN').value; };
   const score = (r) => r.wins[0] + r.draws / 2;
   const record = (r) => `won ${r.wins[0]} of ${r.n}${r.draws ? ` (${r.draws} drawn)` : ''}`;
+  const signed = (d) => (d > 0 ? `+${d}` : d === 0 ? '±0' : `−${-d}`);
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
   $('#trRun').onclick = async () => {
     const mineRun = ++run, deck = Number($('#trDeck').value), opponent = Number($('#trOpp').value), n = Number($('#trN').value);
+    const live = () => mineRun === run;
     localStorage.setItem('trialGames', n);
     localStorage.setItem('trialOpponent', opponent);
-    const out = $('.trial-out'), btn = $('#trRun');
-    btn.disabled = true;
+    const out = $('.trial-out');
+    $('.trial-setup').hidden = true;
+    out.innerHTML = `<div class="tr-head muted">${esc(nameOf(deck))} against ${esc(nameOf(opponent))} · ${n} games per swap</div>
+      <div class="tr-arena">
+        <div class="tr-faceoff">
+          <div class="tr-card tr-in">${img(card)}<div class="tr-label">In: <b>${esc(card.name)}</b></div></div>
+          <div class="tr-vs busy">VS<div class="tr-badge"></div></div>
+          <div class="tr-card tr-out"><div class="noimg tr-asis">${esc(nameOf(deck))}<br>as it is</div><div class="tr-label">&nbsp;</div></div>
+        </div>
+        <div class="tr-chart-box"><div class="tr-chart-slot"></div>
+          <div class="compare-legend"><span><i class="tr-key-base"></i>Deck as it is</span><span><i class="tr-key-cur"></i><span class="tr-cur-label">This swap</span></span>
+            <span class="muted">${esc(upFirst(gameOf(game).measure || 'points'))} on each of your turns</span></div></div>
+      </div>
+      <div class="row tr-tally"><span class="tr-status muted">Playing the deck as it is…</span><span class="spacer"></span><button type="button" id="trSkip" hidden>Skip to result</button></div>
+      <div class="tr-tiles"></div><div class="tr-result"></div>`;
     const go = (outId) => api(`/api/decks/${deck}/trial`, { method: 'POST', body: { card_id: card.id, opponent, n, out: outId } });
+    const chart = (past, cur) => { out.querySelector('.tr-chart-slot').innerHTML = trialChart(base.by_turn, past, cur); };
+    let base, skip = false;
     try {
-      out.innerHTML = '<p class="muted">Playing the deck as it is…</p>';
-      const t0 = performance.now(), base = await go(null), results = [];
-      const each = performance.now() - t0;
-      for (const [i, sw] of base.swaps.entries()) {
-        if (mineRun !== run) return;
-        const left = Math.ceil((base.swaps.length - i) * each / 1000);
-        out.innerHTML = `<p class="muted">Swap ${i + 1} of ${base.swaps.length}: out ${esc(sw.name)}… about ${left} s left</p>`;
-        results.push({ ...sw, r: await go(sw.id) });
+      base = await go(null);
+      if (!live()) return;
+      chart([], null);
+      const swaps = base.swaps, results = [], past = [];
+      if (!swaps.length) { out.querySelector('.tr-status').textContent = 'The deck has no other cards to swap out.'; return; }
+      // The battles run one swap after another in the background while the stage animates
+      let chain = Promise.resolve();
+      const pending = swaps.map((sw) => (chain = chain.then(() => (live() ? go(sw.id) : null))));
+      pending.forEach((p) => p.catch(() => {}));
+      const skipBtn = out.querySelector('#trSkip');
+      skipBtn.hidden = false;
+      skipBtn.onclick = () => { skip = true; skipBtn.disabled = true; };
+      const inCard = out.querySelector('.tr-in'), outCard = out.querySelector('.tr-out'), vs = out.querySelector('.tr-vs');
+      const badge = out.querySelector('.tr-badge'), status = out.querySelector('.tr-status'), tiles = out.querySelector('.tr-tiles');
+      let better = 0, worse = 0;
+      for (const [i, sw] of swaps.entries()) {
+        if (!live()) return;
+        const t0 = performance.now();
+        if (!skip) {
+          inCard.className = 'tr-card tr-in';
+          outCard.className = 'tr-card tr-out tr-enter';
+          outCard.innerHTML = `${img(sw)}<div class="tr-label">Out: <b>${esc(sw.name)}</b>${sw.qty > 1 ? ` <span class="muted">(1 of ${sw.qty})</span>` : ''}</div>`;
+          vs.classList.add('busy');
+          badge.className = 'tr-badge'; badge.textContent = '';
+          out.querySelector('.tr-cur-label').textContent = `In ${card.name}, out ${sw.name}`;
+        }
+        status.textContent = `Swap ${i + 1} of ${swaps.length} · ${better} better · ${worse} worse`;
+        const r = await pending[i];
+        if (!live()) return;
+        const d = score(r) - score(base), cls = d > 0 ? 'good' : d < 0 ? 'bad' : 'even';
+        results.push({ ...sw, r });
+        if (d > 0) better++; else if (d < 0) worse++;
+        // The tally and the tile change with the reveal, not before it
+        const reveal = () => {
+          status.textContent = `Swap ${i + 1} of ${swaps.length} · ${better} better · ${worse} worse`;
+          tiles.insertAdjacentHTML('beforeend', `<div class="tr-tile ${cls}" title="Out ${esc(sw.name)}: ${record(r)} (${signed(d)} against the deck as it is)">${img(sw)}<b>${signed(d)}</b></div>`);
+        };
+        if (skip) { reveal(); past.push({ values: r.by_turn, cls }); continue; }
+        await sleep(Math.max(0, TRIAL_PAIR_MS - (performance.now() - t0)));
+        if (!live()) return;
+        reveal();
+        vs.classList.remove('busy');
+        chart(past, { values: r.by_turn, cls });
+        past.push({ values: r.by_turn, cls });
+        inCard.classList.add(d > 0 ? 'win' : d < 0 ? 'lose' : 'tie');
+        outCard.classList.remove('tr-enter');
+        outCard.classList.add(d > 0 ? 'lose' : d < 0 ? 'win' : 'tie');
+        badge.className = `tr-badge ${cls}`;
+        badge.textContent = `${signed(d)} win${Math.abs(d) === 1 ? '' : 's'}`;
+        await sleep(TRIAL_OUTCOME_MS);
       }
-      if (mineRun !== run) return;
+      if (!live()) return;
+      skipBtn.hidden = true;
       results.sort((a, b) => score(b.r) - score(a.r) || a.r.avg_turns - b.r.avg_turns);
-      const best = results[0];
-      if (!best) { out.innerHTML = '<p class="muted">The deck has no other cards to swap out.</p>'; return; }
-      const diff = score(best.r) - score(base);
+      const best = results[0], diff = score(best.r) - score(base);
+      // The stage ends on the best swap
+      vs.classList.remove('busy');
+      outCard.className = `tr-card tr-out ${diff > 0 ? 'lose' : diff < 0 ? 'win' : 'tie'}`;
+      outCard.innerHTML = `${img(best)}<div class="tr-label">Best swap: out <b>${esc(best.name)}</b></div>`;
+      inCard.className = `tr-card tr-in ${diff > 0 ? 'win' : diff < 0 ? 'lose' : ''}`;
+      badge.className = `tr-badge ${diff > 0 ? 'good' : diff < 0 ? 'bad' : 'even'}`;
+      badge.textContent = `${signed(diff)} win${Math.abs(diff) === 1 ? '' : 's'}`;
+      out.querySelector('.tr-cur-label').textContent = `Best: in ${card.name}, out ${best.name}`;
+      chart(past, { values: best.r.by_turn, cls: 'best' });
+      status.textContent = `${swaps.length} swaps · ${better} better · ${worse} worse than the deck as it is (${record(base)})`;
       const verdict = diff > 0
         ? `<p class="trial-verdict good">✔ Good addition: in place of one ${esc(best.name)}, ${esc(card.name)} ${record(best.r)}; the deck as it is ${record(base)}.</p>`
         : diff === 0
@@ -497,12 +595,16 @@ async function showTrial(game, card) {
       const luck = Math.abs(diff) <= Math.round(1.4 * Math.sqrt(n))
         ? `<p class="muted">With ${n} games a swap, a gap of ${Math.round(1.4 * Math.sqrt(n))} wins or fewer can be luck; more games per swap gives a surer answer.</p>` : '';
       const row = (x) => `<li><span>Out ${esc(x.name)}</span><span>${x.r.wins[0]}/${x.r.n}${x.r.draws ? ` +${x.r.draws} drawn` : ''}</span>
-        <span class="${score(x.r) > score(base) ? 'trial-up' : score(x.r) < score(base) ? 'trial-down' : 'muted'}">${(d => d > 0 ? `+${d}` : d === 0 ? '±0' : `${d}`)(score(x.r) - score(base))}</span></li>`;
-      out.innerHTML = `${verdict}${luck}
-        <h3>Every swap, best first <span class="muted">(wins of ${n} against ${esc(decks.find((d) => d.id === opponent).name)}; the deck as it is: ${base.wins[0]})</span></h3>
-        <ol class="trial-list">${results.map(row).join('')}</ol>`;
-    } catch (err) { out.innerHTML = `<p class="muted">${esc(err.message)}</p>`; }
-    finally { if (mineRun === run) btn.disabled = false; }
+        <span class="${score(x.r) > score(base) ? 'trial-up' : score(x.r) < score(base) ? 'trial-down' : 'muted'}">${signed(score(x.r) - score(base))}</span></li>`;
+      out.querySelector('.tr-result').innerHTML = `${verdict}${luck}
+        <details class="trial-all"><summary>Every swap, best first</summary><ol class="trial-list">${results.map(row).join('')}</ol></details>
+        <div class="dialog-actions"><button type="button" id="trAgain">Change and run again</button></div>`;
+      out.querySelector('#trAgain').onclick = () => { run++; out.innerHTML = ''; $('.trial-setup').hidden = false; };
+    } catch (err) {
+      if (!live()) return;
+      out.insertAdjacentHTML('beforeend', `<p class="muted">${esc(err.message)}</p>`);
+      $('.trial-setup').hidden = false;
+    }
   };
   dlg.showModal();
 }
