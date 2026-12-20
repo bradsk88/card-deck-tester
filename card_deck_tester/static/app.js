@@ -141,6 +141,7 @@ async function showCard(game, id, opts = {}) {
       ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${esc(x.message)}
         ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
+      ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `${esc(x.name)} <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd

@@ -74,10 +74,13 @@ class Route:
 class Requirement:
     """The card can't be played unless one of `routes` holds. The first route is the normal
     one. `verb` reads as "<card> <verb> <first route>", e.g. "needs". With `ratio`, an info
-    note appears when the first route's first condition has fewer copies than this card."""
+    note appears when the first route's first condition has fewer copies than this card.
+    `leads_to` names the reverse for a card's popup, e.g. "Evolves into": a card meeting the first
+    route lists the owned cards with this requirement under that label."""
     verb: str
     routes: list
     ratio: bool = False
+    leads_to: str = ""
 
 
 @dataclass

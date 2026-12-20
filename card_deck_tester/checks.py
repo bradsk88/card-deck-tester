@@ -271,6 +271,23 @@ def unmet_in_collection(card, rules, owned):
     return out
 
 
+def leads_to(card, owned):
+    """[{label, cards: [{id, name, owned}]}]: owned cards whose requirement (with a `leads_to` label) the card
+    meets on its normal route, e.g. what it evolves into. owned: [(Card, CardRules, qty)]."""
+    out = {}
+    for oc, rules, qty in owned:
+        for req in rules.requirements:
+            if req.leads_to and oc.id != card.id and any(cond.selector.matches(card) for cond in req.routes[0].conditions):
+                out.setdefault(req.leads_to, []).append({"id": oc.id, "name": oc.name, "owned": qty})
+    return [{"label": label, "cards": sorted(cs, key=lambda c: c["name"])} for label, cs in out.items()]
+
+
+async def card_leads_to(game, card):
+    owned_qty = collection.owned_counts(game.key)
+    owned_cards = await game.get_cards(list(owned_qty))
+    return leads_to(card, [(c, await game.rules_for(c), owned_qty[cid]) for cid, c in owned_cards.items()])
+
+
 async def collection_gaps(game, cards):
     """{card id: [unmet requirement messages]} for `cards`, against what the collection owns."""
     owned_qty = collection.owned_counts(game.key)

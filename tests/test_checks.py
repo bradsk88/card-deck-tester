@@ -2,7 +2,7 @@
 Thornback -> Bramblequeen), a Grow Potion skips a stage, the Moss Clan rewards an all-clan
 deck, and creatures pay costs with Sun or Rain crystals."""
 
-from card_deck_tester.checks import check, unmet_in_collection
+from card_deck_tester.checks import check, leads_to, unmet_in_collection
 from card_deck_tester.model import (AllMust, Card, CardRules, Condition, Cost, Limit, Provides, Requirement,
                                     Route, Section, Selector, Want)
 
@@ -276,3 +276,12 @@ def test_tallies_count_copies_per_selector():
     t = [Tally("Seedling", Selector.of(tags=["seedling"])), Tally("Grown", Selector.of(tags=["grown"]))]
     assert tallies([(sprout, 3), (vine, 2), (rain, 4)], t) == [{"label": "Seedling", "count": 3}, {"label": "Grown", "count": 2}]
     assert tallies([(rain, 4)], []) == []
+
+
+def test_leads_to_lists_owned_cards_built_on_it():
+    thorn_card, thorn_rules = grown(creature("s-2", "Thornback", grows_from=True), Route([needs("Sproutling")]))
+    thorn_rules.requirements[0].leads_to = "Grows into"
+    queen_card, queen_rules = QUEEN               # no leads_to label: not listed
+    owned = [(thorn_card, thorn_rules, 2), (queen_card, queen_rules, 1)]
+    assert leads_to(SPROUT[0], owned) == [{"label": "Grows into", "cards": [{"id": "s-2", "name": "Thornback", "owned": 2}]}]
+    assert leads_to(thorn_card, owned) == []

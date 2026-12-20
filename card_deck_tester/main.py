@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import collection, db, game as games, versions
-from .checks import check_deck, collection_gaps
+from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text
 from .hand import draw_opening_hand
 
@@ -90,6 +90,7 @@ async def card(game_key: str, card_id: str):
         raise HTTPException(404, "unknown card")
     d = card_json(c, collection.owned_counts(g.key), full=True)
     d["collection_gaps"] = (await collection_gaps(g, [c]))[c.id]
+    d["leads_to"] = await card_leads_to(g, c)
     return d
 
 
