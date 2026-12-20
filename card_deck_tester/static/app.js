@@ -144,7 +144,7 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
-      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${aboutLink(x)}
+      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${aboutLink({ ...x, message: x.card_message || x.message })}
         ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
@@ -520,16 +520,16 @@ async function renderDeck(id, openCard) {
     ...(c.other_decks || []).map((d) => ({ name: `“${d.name}”`, qty: d.qty }))] });
   // An add-search popup: the card's checks if it's in the deck; if not, a heads-up when your active decks
   // already use every copy you own (worded like the shared-copies check, with the same per-deck lines)
-  function sharedHeadsUp(name, owned, otherDecks) {
+  function sharedHeadsUp(owned, otherDecks) {
     const uses = (otherDecks || []).map((d) => ({ qty: d.qty, deck: { id: d.id, name: d.name } }));
     const used = uses.reduce((n, u) => n + u.qty, 0);
     if (!owned || used < owned) return [];
-    return [{ level: 'warning', rule: 'shared_copies', uses, message: `You own ${owned} ${name}, but your decks already use ${used}:` }];
+    return [{ level: 'warning', rule: 'shared_copies', uses, message: `You own ${owned} of this card, but your decks already use ${used}:` }];
   }
   function resultIssues(cid) {
     if (cardIssues[cid]) return cardIssues[cid];
     const c = resultRows[cid];
-    return c ? sharedHeadsUp(c.name, c.owned, c.other_decks) : [];
+    return c ? sharedHeadsUp(c.owned, c.other_decks) : [];
   }
   function refreshBadges() {
     view.querySelectorAll('#results .card[data-id]').forEach((el) => {
@@ -643,6 +643,7 @@ async function renderDeck(id, openCard) {
         <div class="deck-card-thumb" data-suggest="${esc(x.card_id)}" data-tip="${esc(x.card_id)}">
           ${x.image ? `<img src="${esc(x.image)}" alt="${esc(x.name)}" loading="lazy">` : `<div class="noimg">${esc(x.name)}</div>`}
           ${x.line.length > 1 ? `<span class="suggest-line">line of ${x.line.length}</span>` : ''}
+          ${x.unpaid?.length ? `<span class="deck-card-short ribbon-right" title="${esc(`Ranked lower: ${x.unpaid.join('; ')}, not in the deck`)}">off-type</span>` : ''}
           <button class="small suggest-add" data-inc="${esc(x.line.map((c) => c.card_id).join(' '))}" aria-label="${x.line.length > 1 ? 'Add one of each' : 'Add to deck'}">+</button>
         </div>`).join('')}</div>` : '';
     fitSuggestions();
@@ -661,12 +662,12 @@ async function renderDeck(id, openCard) {
   new ResizeObserver(() => fitSuggestions()).observe(view.querySelector('#suggestions'));
   const suggestionBar = (cid) => {
     const x = suggestions[cid];
-    return x ? [...sharedHeadsUp(x.line[x.line.length - 1].name, x.owned, x.other_decks),
+    return x ? [...sharedHeadsUp(x.owned, x.other_decks),
       { level: 'suggest', rule: 'suggestion', about: x.about, message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason }] : [];
   };
   attachTip(view.querySelector('#suggestions'), (cid) => {
     const x = suggestions[cid];
-    return x && `<b>${esc(x.name)}</b><br>${esc(x.reason)}<br><span class="muted">own ${x.owned}${qtyOf(cid) ? ` · ${qtyOf(cid)} in this deck` : ''}</span>`;
+    return x && `<b>${esc(x.name)}</b><br>${esc(x.reason)}${x.unpaid?.length ? `<br>Ranked lower: ${esc(x.unpaid.join('; '))}, not in the deck` : ''}<br><span class="muted">own ${x.owned}${qtyOf(cid) ? ` · ${qtyOf(cid)} in this deck` : ''}</span>`;
   });
 
   let searchSeq = 0;

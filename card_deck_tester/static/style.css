@@ -117,6 +117,8 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 /* too few copies owned (this deck, or all decks together): a ribbon across the top-left corner */
 .deck-card-short { position: absolute; top: 12px; left: -26px; width: 96px; transform: rotate(-45deg); text-align: center;
   background: var(--warning); color: #111; font-size: 0.65rem; font-weight: 700; line-height: 1.5; box-shadow: 0 1px 3px rgba(0,0,0,0.5); pointer-events: auto; }
+/* a recommendation ranked lower (a cost the deck can't pay): the same ribbon across the top-right corner */
+.deck-card-short.ribbon-right { left: auto; right: -26px; transform: rotate(45deg); }
 .deck-card-edit { display: none; position: absolute; bottom: 4px; right: 4px; gap: 2px; }
 .deck-page.editing .deck-card-edit { display: flex; }
 @media (max-width: 900px) {

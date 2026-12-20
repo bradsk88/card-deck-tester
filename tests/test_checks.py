@@ -227,6 +227,7 @@ def test_recommendations_rank_by_value_per_resource_and_unpayable_costs_last():
     owned = [weak, split, strong]
     r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
     assert [s["name"] for s in r["suggestions"]] == ["Sunhorn", "Mossling", "Dewhorn"]
+    assert [s["unpaid"] for s in r["suggestions"]] == [[], [], ["Soak needs rain"]]   # why Dewhorn ranks last
 
 
 def test_suggests_other_printings_with_new_costs():
@@ -288,6 +289,7 @@ def test_shared_copies_across_decks():
     others = {"s-2": [("Moss deck", 2, 7)]}
     [w] = shared_copies([(thorn, 2)], {"s-2": 2}, others)
     assert (w["level"], w["cards"], w["message"]) == ("warning", ["s-2"], "You own 2 Thornback, but your decks use 4:")
+    assert w["card_message"] == "You own 2 of this card, but your decks use 4:"     # the card's popup already names it
     assert w["uses"] == [{"qty": 2, "deck": None}, {"qty": 2, "deck": {"id": 7, "name": "Moss deck"}}]   # one line each; other decks link
     assert shared_copies([(thorn, 2)], {"s-2": 4}, others) == []      # enough for both
     assert shared_copies([(thorn, 2)], {"s-2": 2}, {}) == []          # no other deck uses it

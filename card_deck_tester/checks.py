@@ -230,6 +230,12 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         return (1, len(paid) < len(rules.costs), not (multi_deck and len(typed_pay(card, rules)) >= 2),
                 not ratios, -max(ratios, default=0))
     suggestions.sort(key=rank)
+    for s in suggestions:      # why a card ranks lower: costs the deck can't pay (the UI shows a ribbon)
+        card, rules = owned_cards[s["card_id"]], owned_rules[s["card_id"]]
+        have = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(card)))
+        s["unpaid"] = [] if s["needed"] else [
+            f"{c.label} needs {', '.join(resource_label(r) for r in sorted(c.resources - have))}"
+            for c in rules.costs if not c.resources <= have]
 
     # --- Resource coverage -----------------------------------------------------------
     unpaid = defaultdict(list)
@@ -337,6 +343,7 @@ def shared_copies(deck, owned_qty, others):
         total, owned = q + sum(e[1] for e in elsewhere), owned_qty.get(c.id, 0)
         if elsewhere and total > owned and q <= owned:     # q > owned: the ownership warning already says so
             w = issue("warning", "shared_copies", f"You own {owned} {c.name}, but your decks use {total}:", [c.id])
+            w["card_message"] = f"You own {owned} of this card, but your decks use {total}:"   # in the card's own popup
             w["uses"] = [{"qty": q, "deck": None}] + [{"qty": e[1], "deck": {"id": e[2], "name": e[0]}} for e in elsewhere]
             out.append(w)
     return out
