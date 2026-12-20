@@ -134,6 +134,13 @@ class Limit:
 
 
 @dataclass
+class Tally:
+    """A count shown above a deck's checks: copies of deck cards matching `selector` (e.g. "Basic")."""
+    label: str
+    selector: Selector
+
+
+@dataclass
 class Section:
     key: str
     label: str

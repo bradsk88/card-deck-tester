@@ -42,6 +42,7 @@ class Game:
     cardhub_game = None       # card-hub `sport_or_game` value this plugin claims, if any
     sections = []             # [Section], in display order
     limits = []               # [Limit], deck construction rules
+    tallies = []              # [Tally], counts shown above a deck's checks
     opening_hand = OpeningHand()   # hand size, redraw rule, set-aside cards and turn draws for a test draw
 
     def __init__(self):

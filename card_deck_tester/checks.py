@@ -272,6 +272,11 @@ def shared_copies(deck, owned_qty, others):
     return out
 
 
+def tallies(deck, game_tallies):
+    """[{label, count}]: copies of deck cards matching each tally. deck: [(Card, qty)]."""
+    return [{"label": t.label, "count": sum(q for c, q in deck if t.selector.matches(c))} for t in game_tallies]
+
+
 async def check_deck(game, entries, others=None):
     """entries: [(card id, qty)]. others: {card id: [(other deck name, qty)]}, the game's other decks, for
     cards shared beyond what is owned."""
@@ -282,6 +287,7 @@ async def check_deck(game, entries, others=None):
     owned = [(c, await game.rules_for(c)) for c in owned_cards.values()]
     result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections)
     result["issues"] += shared_copies([(c, q) for c, q, _ in deck], owned_qty, others or {})
+    result["tallies"] = tallies([(c, q) for c, q, _ in deck], game.tallies)
     order = {"error": 0, "warning": 1, "info": 2}
     result["issues"].sort(key=lambda i: order[i["level"]])
     unknown = [cid for cid, _ in entries if cid not in cards]

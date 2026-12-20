@@ -95,6 +95,9 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .deck-header .spacer { flex: 1; }
 .deck-rules { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
 .deck-rules h3 { margin-top: 0; }
+.deck-tallies { margin-bottom: 10px; color: var(--muted); }
+.deck-tallies b { color: var(--text); }
+.deck-tallies:empty { display: none; }
 .add-panel { position: relative; margin: 12px 0; padding-right: 40px; }   /* room for the × (#clearResults) */
 .deck-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.5rem; padding: 0.5rem 0; }
 .deck-card-thumb { position: relative; border-radius: 6px; overflow: hidden; background: var(--panel); border: 1px solid var(--line);

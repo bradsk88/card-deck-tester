@@ -441,6 +441,7 @@ async function renderDeck(id, openCard) {
         <div id="deckCards"></div>
       </section>
       <aside class="panel deck-rules">
+        <div id="tallies" class="deck-tallies"></div>
         <h3>Checks <span id="status" class="status"></span></h3>
         <ul class="issues" id="issues"></ul>
         <div id="suggestions"></div>
@@ -547,6 +548,7 @@ async function renderDeck(id, openCard) {
     }
     renderCards();
     refreshBadges();
+    view.querySelector('#tallies').innerHTML = (v.tallies || []).map((t) => `<span><b>${t.count}</b> ${esc(t.label)}</span>`).join(' · ');
     const status = view.querySelector('#status');
     status.textContent = v.ok ? '✓ legal' : '✗ not legal yet';
     status.className = `status ${v.ok ? 'ok' : 'bad'}`;

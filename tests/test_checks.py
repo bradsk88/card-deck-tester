@@ -253,3 +253,14 @@ def test_shared_copies_across_decks():
     assert shared_copies([(thorn, 2)], {"s-2": 4}, others) == []      # enough for both
     assert shared_copies([(thorn, 2)], {"s-2": 2}, {}) == []          # no other deck uses it
     assert shared_copies([(thorn, 3)], {"s-2": 2}, others) == []      # short on its own: the ownership warning says so
+
+
+def test_tallies_count_copies_per_selector():
+    from card_deck_tester.checks import tallies
+    from card_deck_tester.model import Card, Selector, Tally
+    sprout = Card(id="g-1", name="Sprout", section="creature", tags={"creature", "seedling"})
+    vine = Card(id="g-2", name="Vine", section="creature", tags={"creature", "grown"})
+    rain = Card(id="g-3", name="Rain", section="spell", tags={"spell"})
+    t = [Tally("Seedling", Selector.of(tags=["seedling"])), Tally("Grown", Selector.of(tags=["grown"]))]
+    assert tallies([(sprout, 3), (vine, 2), (rain, 4)], t) == [{"label": "Seedling", "count": 3}, {"label": "Grown", "count": 2}]
+    assert tallies([(rain, 4)], []) == []
