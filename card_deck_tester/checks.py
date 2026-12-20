@@ -272,7 +272,7 @@ def unmet_in_collection(card, rules, owned):
 
 
 def leads_to(card, owned, rules=None):
-    """[{label, cards: [{id, name, owned}]}]: owned cards whose requirement (with a `leads_to` label) the card
+    """[{label, cards: [{name, owned}]}]: owned cards (one entry per name) whose requirement (with a `leads_to` label) the card
     meets on its normal route, e.g. what it evolves into; and, from the card's own `rules`, owned cards meeting
     its requirements' normal route under their `comes_from` label (what it evolves from). owned: [(Card, CardRules, qty)]."""
     out = {}
@@ -285,7 +285,12 @@ def leads_to(card, owned, rules=None):
         for req in rules.requirements:
             if req.leads_to and oc.id != card.id and any(cond.selector.matches(card) for cond in req.routes[0].conditions):
                 out.setdefault(req.leads_to, []).append({"id": oc.id, "name": oc.name, "owned": qty})
-    return [{"label": label, "cards": sorted(cs, key=lambda c: c["name"])} for label, cs in out.items()]
+    def by_name(cs):          # one entry per name, owned copies of all its printings added up
+        names = {}
+        for c in cs:
+            names[c["name"]] = names.get(c["name"], 0) + c["owned"]
+        return [{"name": n, "owned": q} for n, q in sorted(names.items())]
+    return [{"label": label, "cards": by_name(cs)} for label, cs in out.items()]
 
 
 async def card_leads_to(game, card):

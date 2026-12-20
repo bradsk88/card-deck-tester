@@ -283,8 +283,9 @@ def test_leads_to_lists_owned_cards_built_on_it():
     thorn_rules.requirements[0].leads_to = "Grows into"
     queen_card, queen_rules = QUEEN               # no leads_to label: not listed
     owned = [(thorn_card, thorn_rules, 2), (queen_card, queen_rules, 1)]
-    assert leads_to(SPROUT[0], owned) == [{"label": "Grows into", "cards": [{"id": "s-2", "name": "Thornback", "owned": 2}]}]
+    assert leads_to(SPROUT[0], owned) == [{"label": "Grows into", "cards": [{"name": "Thornback", "owned": 2}]}]
     assert leads_to(thorn_card, owned) == []
     thorn_rules.requirements[0].comes_from = "Grows from"
     owned.append((SPROUT[0], SPROUT[1], 3))
-    assert leads_to(thorn_card, owned, thorn_rules) == [{"label": "Grows from", "cards": [{"id": "s-1", "name": "Sproutling", "owned": 3}]}]
+    owned.append((creature("s-7", "Sproutling")[0], CardRules(), 2))      # another printing: counted under the same name
+    assert leads_to(thorn_card, owned, thorn_rules) == [{"label": "Grows from", "cards": [{"name": "Sproutling", "owned": 5}]}]

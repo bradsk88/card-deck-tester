@@ -141,7 +141,7 @@ async function showCard(game, id, opts = {}) {
       ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${esc(x.message)}
         ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
-      ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="Every printing of ${esc(x.name)}">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
+      ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="The printings of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd
@@ -246,16 +246,16 @@ function showCardFrom(nodes, el, read, opts = {}) {
   return showCard(game, id, list.length > 1 ? { ...opts, list, at: nodes.indexOf(el) } : opts);
 }
 
-// Every printing of a card name in a dialog, owned ones first; a tile opens its popup (stepping through them)
+// The printings you own of a card name, in a dialog; a tile opens its popup (stepping through them)
 async function showVariants(game, name) {
-  const rows = (await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(name)}`))
-    .filter((c) => c.name === name).sort((a, b) => (b.owned || 0) - (a.owned || 0));
-  const owned = rows.filter((c) => c.owned).length;
+  const rows = (await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(name)}&owned_only=true`))
+    .filter((c) => c.name === name);
+  const copies = rows.reduce((n, c) => n + (c.owned || 0), 0);
   const dlg = document.createElement('dialog');
   dlg.className = 'variants-dialog';
   dlg.innerHTML = `<h2>${esc(name)}</h2>
-    <p class="muted">${rows.length} printing${rows.length === 1 ? '' : 's'} · you own ${owned}</p>
-    <div class="results browse">${rows.map((c) => cardTile(c)).join('') || '<p class="muted">No printings found.</p>'}</div>
+    <p class="muted">You own ${copies} in ${rows.length} printing${rows.length === 1 ? '' : 's'}</p>
+    <div class="results browse">${rows.map((c) => cardTile(c)).join('') || '<p class="muted">You own no printings of it.</p>'}</div>
     <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   dlg.addEventListener('click', (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();
