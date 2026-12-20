@@ -2,6 +2,7 @@
 Uses a made-up game whose turns score 10 per turn number."""
 
 import asyncio
+import json
 
 import pytest
 
@@ -44,3 +45,17 @@ def test_analyze_saves_and_flags_a_changed_deck(deck):
 
     asyncio.run(main.analyze(deck, n=2))
     assert (main.get_analysis(deck)["n"], main.get_analysis(deck)["changed"]) == (2, False)
+
+
+def test_a_version_finds_the_analysis_run_on_exactly_its_cards(deck):
+    from card_deck_tester import versions
+    asyncio.run(main.analyze(deck, n=5))
+    versions.save(deck, "edit")                      # the 4-copy deck, as analysed
+    with db.connect() as c:
+        c.execute("UPDATE deck_cards SET quantity = 3 WHERE deck_id = ?", (deck,))
+        c.execute("UPDATE deck_versions SET created_at = datetime('now', '-1 hour') WHERE deck_id = ?", (deck,))
+    versions.save(deck, "edit")                      # the 3-copy deck, never analysed
+    recorded = main.analyses_by_cards(deck)
+    old, new = sorted(versions.history(deck), key=lambda v: v["id"])
+    assert recorded[json.dumps(old["cards"])]["average"] == [10, 20, 30]
+    assert json.dumps(new["cards"]) not in recorded

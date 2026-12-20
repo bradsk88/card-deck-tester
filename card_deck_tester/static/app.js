@@ -80,12 +80,18 @@ async function showHistory(deckId, onRestore) {
       ${hist.length ? `<p class="muted">A copy is saved before each change. The changes listed are what happened after that copy.</p>
       <ul class="history">${hist.map((v) => `<li><div><b>${esc(when(v.created_at))}</b> · ${esc(v.label)} · ${v.card_count} cards${v.name ? ` · “${esc(v.name)}”` : ''}</div>
         <div class="history-changes">Then: ${changes(v)}</div>
-        <button class="small" data-restore="${v.id}">Restore this version</button></li>`).join('')}</ul>`
+        <button class="small" data-restore="${v.id}">Restore this version</button>${v.analysis ? `
+        <button class="small" data-analysis title="The Analyze run made on exactly these cards">Analysis</button>
+        <div class="history-analysis" hidden><div class="muted">Average ${esc(v.analysis.measure)} per turn · ${v.analysis.n} hands · ${esc(when(v.analysis.created_at))}</div>
+          <div class="hand-chart">${lineChart(v.analysis.average)}</div></div>` : ''}</li>`).join('')}</ul>`
       : '<p class="muted">No earlier versions yet. One is saved before each change to this deck.</p>'}
-      <form method="dialog"><button>Close</button></form>`;
+      <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   };
   render(await api(`/api/decks/${deckId}/versions`));
   dlg.addEventListener('click', async (e) => {
+    if (e.target.closest('.dialog-x')) return dlg.close();
+    const a = e.target.closest('[data-analysis]');
+    if (a) { const box = a.nextElementSibling; box.hidden = !box.hidden; a.classList.toggle('on', !box.hidden); return; }
     const b = e.target.closest('[data-restore]');
     if (!b) return;
     await api(`/api/decks/${deckId}/versions/${b.dataset.restore}/restore`, { method: 'POST' });

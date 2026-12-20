@@ -326,7 +326,7 @@ async def set_deck_card(deck_id: int, dc: DeckCard):
 @app.get("/api/decks/{deck_id}/versions")
 async def deck_versions(deck_id: int):
     """Earlier versions, newest first, each with what changed from it to the next one (the
-    newest: to the deck as it is now)."""
+    newest: to the deck as it is now), and the latest Analyze run made on exactly its cards (null if none)."""
     d, entries = deck_row(deck_id)
     g = game_or_404(d["game"])
     hist = versions.history(deck_id)
@@ -334,7 +334,9 @@ async def deck_versions(deck_id: int):
     cards = await g.get_cards(list(ids))
     name = lambda cid: cards[cid].name if cid in cards else cid
     newer = [list(e) for e in entries]
+    recorded = analyses_by_cards(deck_id)
     for v in hist:
+        v["analysis"] = recorded.get(json.dumps(v["cards"]))
         v["changes"] = [{"card_id": cid, "name": name(cid), "change": n} for cid, n in versions.diff(v["cards"], newer)]
         v["card_count"] = sum(q for _, q in v["cards"])
         newer = v.pop("cards")
@@ -440,6 +442,14 @@ def get_analysis(deck_id: int):
     """The deck's latest saved Analyze run (null if none), with `changed`: the deck's cards differ from then."""
     deck_row(deck_id)
     return latest_analysis(deck_id)
+
+
+def analyses_by_cards(deck_id):
+    """The deck's saved Analyze runs by the JSON of the cards they ran on; the latest run wins."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT * FROM deck_analyses WHERE deck_id = ? ORDER BY id", (deck_id,)).fetchall()
+    return {json.dumps(json.loads(a["cards"])): {"n": a["n"], "measure": a["measure"], "average": json.loads(a["average"]),
+            "created_at": a["created_at"].replace(" ", "T") + "Z"} for a in rows}
 
 
 def latest_analysis(deck_id):
