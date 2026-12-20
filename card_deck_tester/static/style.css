@@ -1,6 +1,7 @@
 :root {
   --bg: #15171c; --panel: #1f2229; --line: #2e323b; --text: #e6e8ec; --muted: #9aa1ad;
   --accent: #e0b43a; --error: #e5534b; --warning: #d9a03f; --info: #539bf5; --ok: #57ab5a;
+  --shared: #a371f7;   /* copies your decks share beyond what you own: its own colour, apart from other warnings */
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
@@ -73,6 +74,7 @@ button.small { padding: 2px 8px; }
 .issues li.error { border-color: var(--error); }
 .issues li.warning { border-color: var(--warning); }
 .issues li.info { border-color: var(--info); }
+.issues li.rule-shared_copies { border-color: var(--shared); }
 .status.ok { color: var(--ok); } .status.bad { color: var(--error); }
 
 table { border-collapse: collapse; width: 100%; }
@@ -202,6 +204,7 @@ dialog .card-img img.loaded { opacity: 1; }
 .card-issue { display: flow-root; background: var(--warning); color: #111; font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 4px; margin: 6px 0;
   box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
 .card-issue.error { background: var(--error); color: #fff; }
+.card-issue.rule-shared_copies, .deck-card-short.rule-shared_copies { background: var(--shared); color: #fff; }
 .card-issue-links { margin-top: 4px; font-weight: 400; }
 .card-issue-links a { color: inherit; font-weight: 700; text-decoration: underline; }
 .card .gap { position: absolute; top: 4px; left: 4px; background: var(--warning); color: #111; border-radius: 10px; padding: 0 6px; font-weight: 700; cursor: help; }

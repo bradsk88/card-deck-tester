@@ -131,7 +131,7 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
-      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)}">${x.level === 'error' ? '✖' : '⚠'} ${esc(x.message)}
+      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${x.level === 'error' ? '✖' : '⚠'} ${esc(x.message)}
         ${x.decks?.length ? `<div class="card-issue-links">See it in ${x.decks.map((d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}">${esc(d.name)}</a>`).join(', ')}</div>` : ''}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
@@ -499,7 +499,7 @@ async function renderDeck(id, openCard) {
           <div class="deck-card-thumb ${flagged[c.id] || ''}" data-card="${esc(c.id)}" title="${esc(c.name)}">
             ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
             ${c.quantity > 1 ? `<span class="deck-card-qty">×${c.quantity}</span>` : ''}
-            ${short[c.id] ? `<span class="deck-card-short" title="${esc(short[c.id].title)}">${esc(short[c.id].label)}</span>` : ''}
+            ${short[c.id] ? `<span class="deck-card-short rule-${short[c.id].rule}" title="${esc(short[c.id].title)}">${esc(short[c.id].label)}</span>` : ''}
             <div class="deck-card-edit"><button class="small" data-dec="${esc(c.id)}" title="Remove one">−</button><button class="small" data-inc="${esc(c.id)}" title="Add one">+</button></div>
           </div>`).join('')}</div></div>`;
     }).join('') || '<p class="muted">This deck is empty. Use <b>Edit deck</b> to add cards.</p>';
@@ -540,7 +540,7 @@ async function renderDeck(id, openCard) {
       if (i.rule === 'ownership' || i.rule === 'shared_copies') {   // too few copies: a corner ribbon, not an outline
         for (const cid of i.cards) {
           const c = deck.cards.find((x) => x.id === cid);
-          short[cid] = { label: i.rule === 'ownership' ? `own ${c ? c.owned : 0}` : 'shared', title: i.message };
+          short[cid] = { label: i.rule === 'ownership' ? `own ${c ? c.owned : 0}` : 'shared', title: i.message, rule: i.rule };
         }
         continue;
       }
@@ -552,7 +552,7 @@ async function renderDeck(id, openCard) {
     const status = view.querySelector('#status');
     status.textContent = v.ok ? '✓ legal' : '✗ not legal yet';
     status.className = `status ${v.ok ? 'ok' : 'bad'}`;
-    view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}</li>`).join('')
+    view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level} rule-${esc(i.rule)}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}</li>`).join('')
       || '<li class="info">No problems found.</li>';
     view.querySelector('#suggestions').innerHTML = v.suggestions.length ? `<h3>From your collection</h3>${v.suggestions.map((s) => `
       <div class="deck-line"><span class="name" data-show="${esc(s.card_id)}">${esc(s.name)} <span class="muted">${esc(s.reason)} · own ${s.owned}</span></span>
