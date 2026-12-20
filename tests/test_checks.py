@@ -330,6 +330,8 @@ def test_leads_to_lists_unowned_names_after_owned_ones():
     owned = [(thorn_card, thorn_rules, 2)]
     assert leads_to(SPROUT[0], owned, SPROUT[1], {"Grows into": ["Bramblequeen", "Thornback"]}) == [
         {"label": "Grows into", "cards": [{"name": "Thornback", "owned": 2}, {"name": "Bramblequeen", "owned": 0}]}]
+    # The pool naming only the card itself (another version of it): no label with nothing under it
+    assert leads_to(SPROUT[0], [], SPROUT[1], {"Grows into": ["Sproutling"]}) == []
 
 
 def test_in_use_suggestions_rank_below_free_ones_but_above_unpaid_ones():

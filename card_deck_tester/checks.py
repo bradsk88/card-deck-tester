@@ -323,7 +323,7 @@ def leads_to(card, owned, rules=None, unowned=None):
         for c in cs:
             names[c["name"]] = names.get(c["name"], 0) + c["owned"]
         return [{"name": n, "owned": q} for n, q in sorted(names.items(), key=lambda nq: (not nq[1], nq[0]))]
-    return [{"label": label, "cards": by_name(cs)} for label, cs in out.items()]
+    return [{"label": label, "cards": by_name(cs)} for label, cs in out.items() if cs]   # a label with no cards: none
 
 
 async def card_leads_to(game, card):

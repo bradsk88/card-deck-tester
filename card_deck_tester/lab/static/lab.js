@@ -12,6 +12,8 @@ CARD_CHINS.push({
       title: 'Swap it into one of your decks in place of each card in turn, and see which swap wins the most test battles' },
     { id: 'best', label: 'Find the best deck for this', when: (g) => g.battles, run: (game, card) => showBestDeck(game, card),
       title: 'Trial it in each of your decks and rank the decks by how much their best swap gains' },
+    { id: 'build', label: 'Build a deck around this', when: () => true, run: (game, card) => showBuildDeck(game, card),
+      title: 'Grow a whole deck around it from your collection, saved as a draft' },
   ],
 });
 
@@ -468,6 +470,64 @@ async function showBestDeck(game, card) {
       : top.call === 'bad'
         ? `<p class="trial-verdict bad">✖ No deck is better with ${esc(card.name)}: even the best, ${esc(top.d.name)} in place of ${outText}, won ${top.best2.wins[0]} of ${TRIAL_RECHECK_GAMES} against ${top.base2.wins[0]} as it is.</p>`
         : `<p class="trial-verdict even">Inconclusive: the most gain, ${esc(top.d.name)} in place of ${outText} (${top.best2.wins[0]} of ${TRIAL_RECHECK_GAMES} against ${top.base2.wins[0]} as it is), is within ${LAB_BAND}, which can be luck.</p>`;
+  };
+  dlg.showModal();
+}
+
+// Build a deck around a card: the server grows a first deck from the collection (the card and its line, the checks'
+// suggestions, the resources the line uses, more copies, other owned cards that fit) and saves it as a draft. The
+// dialog lists what went in, one tile per card with why it came in first, and opens the new deck.
+async function showBuildDeck(game, card) {
+  const inUse0 = localStorage.getItem('labBuildInUse') !== '0', fill0 = localStorage.getItem('labBuildFill') !== '0';
+  const dlg = document.createElement('dialog');
+  dlg.className = 'build-dialog lab-dialog';
+  dlg.innerHTML = `${LAB_TAG}<h2>Build a deck around ${esc(card.name)}</h2>
+    <div class="build-setup">
+      <p class="muted">Starts from ${esc(card.name)} and what it needs, then adds your collection's best suggestions for the deck, the resource cards its costs use, more copies, and other cards you own that fit, until the deck is full. It is saved as a new draft deck.</p>
+      <label><input type="checkbox" id="bInUse" ${inUse0 ? 'checked' : ''}> Use cards already in your other decks</label>
+      <label><input type="checkbox" id="bFill" ${fill0 ? 'checked' : ''}> Top up a short deck with resource cards that have no copy limit, even ones you don't own</label>
+      <div class="dialog-actions"><button type="button" class="primary" id="bRun">Build the deck</button></div>
+    </div>
+    <div class="build-out"></div>
+    <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
+  document.body.append(dlg);
+  const $d = (sel) => dlg.querySelector(sel);
+  let built = null;
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (ev) => {
+    if (ev.target === dlg || ev.target.closest('.dialog-x')) return dlg.close();
+    if (ev.target.closest('#bOpen')) {
+      document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+      location.hash = `#/deck/${built.deck_id}`;
+      return;
+    }
+    const t = ev.target.closest('.card[data-id]');
+    if (t) showCardFrom(dlg.querySelectorAll('.build-out .card[data-id]'), t, (n) => ({ game, id: n.dataset.id }));
+  });
+  $d('#bRun').onclick = async () => {
+    const inUse = $d('#bInUse').checked, fill = $d('#bFill').checked;
+    localStorage.setItem('labBuildInUse', inUse ? '1' : '0');
+    localStorage.setItem('labBuildFill', fill ? '1' : '0');
+    $d('#bRun').disabled = true;
+    $d('#bRun').textContent = 'Building…';
+    try {
+      built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { card_id: card.id, include_in_use: inUse, fill_uncapped: fill } });
+    } catch (err) {
+      $d('#bRun').disabled = false; $d('#bRun').textContent = 'Build the deck';
+      return toast(err.message);
+    }
+    $d('.build-setup').hidden = true;
+    const byId = new Map();
+    for (const s of built.steps) {
+      const x = byId.get(s.id) || byId.set(s.id, { ...s, qty: 0 }).get(s.id);
+      x.qty++;
+    }
+    const total = built.size - built.short;
+    $d('.build-out').innerHTML = `<p class="build-head"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards · saved as a draft</p>
+      ${built.short ? `<p class="trial-warn">⚠ ${built.short} short: your collection has nothing more that fits${inUse ? '' : ' and is free'}.</p>` : ''}
+      ${built.issues.length ? `<p class="trial-warn">⚠ ${built.issues.map((i) => esc(i.message)).join(' · ')}</p>` : ''}
+      <div class="results build-tiles">${[...byId.values()].map((x) => `<div class="build-tile">${cardTile(x)}<div class="build-why"><b>${x.qty}×</b> ${esc(x.reason)}</div></div>`).join('')}</div>
+      <div class="dialog-actions"><button type="button" class="primary" id="bOpen">Open the deck</button></div>`;
   };
   dlg.showModal();
 }

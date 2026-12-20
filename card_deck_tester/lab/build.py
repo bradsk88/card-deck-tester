@@ -162,15 +162,12 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
                     key=lambda c: (bool(rules[c.id].costs), -avail.get(c.id, 0))):
         while add(c, "Fits the deck's resources"):
             pass
-    # 5. Still short: resource cards with no copy limit, owned or not
+    # 5. Still short: resource cards with no copy limit, owned or not, one printing at a time (the deck's own first)
     if fill_uncapped:
-        uncapped = [c for c in providers if copy_cap(limits, c) is None
-                    and (not need or rules[c.id].provides.resources & set(need))]
-        while total() < size and uncapped and have() < 2 * goal:   # never more than twice the share
-            before = total()
-            for c in uncapped:
-                if have() < 2 * goal:
-                    add(c, "Fills the deck (no copy limit)")
-            if total() == before:
-                break
+        uncapped = sorted((c for c in providers if copy_cap(limits, c) is None
+                           and (not need or rules[c.id].provides.resources & set(need)) and on_kind(c)),
+                          key=lambda c: (c.id not in deck, -avail.get(c.id, 0)))
+        for c in uncapped:
+            while have() < 2 * goal and add(c, "Fills the deck (no copy limit)"):   # never more than twice the share
+                pass
     return {"cards": [(cards[cid], deck[cid]) for cid in order], "steps": steps, "size": size, "short": size - total()}

@@ -146,6 +146,10 @@ async def lab_build(game_key: str, req: BuildRequest):
         conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
                          [(deck_id, c.id, q) for c, q in built["cards"]])
     checked = await core.validate(deck_id)
+    # The deck-size limit's message only repeats `short`
+    have = built["size"] - built["short"]
+    sized = {lim.message.format(have=have, name=None, min=lim.min, max=lim.max) for lim in g.limits
+             if lim.selector is None and lim.per == "total"}
     return {"deck_id": deck_id, "name": name, "size": built["size"], "short": built["short"], "ok": checked["ok"],
-            "issues": [i for i in checked["issues"] if i["level"] == "error"],
+            "issues": [i for i in checked["issues"] if i["level"] == "error" and i["message"] not in sized],
             "steps": [{"id": c.id, "name": c.name, "image": c.image, "reason": why} for c, why in built["steps"]]}
