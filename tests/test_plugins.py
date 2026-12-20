@@ -40,3 +40,14 @@ def test_plugins_lists_loaded_and_failed(monkeypatch):
         {"entry_point": "thorns", "package": "card-deck-tester-gardens", "version": "0.3.0",
          "homepage": "https://example.com/gardens", "error": "ImportError: no module named thorns"},
     ]
+
+
+class Orchard(game.Game):
+    key, label = "orchard", "Orchard"
+    unpaid_label = "out of season"
+
+
+def test_games_list_carries_the_unpaid_label(monkeypatch):   # the word on a recommendation the deck can't pay for
+    from card_deck_tester import main
+    monkeypatch.setattr(game, "_games", {"gardens": Gardens(), "orchard": Orchard()})
+    assert [g["unpaid_label"] for g in main.list_games()] == ["can't pay", "out of season"]

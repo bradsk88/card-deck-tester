@@ -11,7 +11,7 @@ def issue(level, rule, message, cards=()):
     return {"level": level, "rule": rule, "message": message, "cards": sorted(set(cards))}
 
 
-def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sections=(), any_resource="any type pays"):
+def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sections=(), any_resource="any resource pays"):
     """entries: [(Card, qty, CardRules)] - the deck. any_resource: how a reason words a cost any resource pays.
     owned: [(Card, CardRules)] - the collection, for suggestions. owned_qty: {card id: qty}."""
     owned_qty = owned_qty or {}
@@ -364,8 +364,8 @@ def tallies(deck, game_tallies):
 
 def mark_in_use(suggestions, others):
     """Each suggestion gets `other_decks` (the other active decks using it, for its shared-copies heads-up) and
-    `in_use`: they already use every copy owned. In use ranks lower, but above off-type (`unpaid`): free, in use,
-    off-type, both; needed pieces stay first. others: {card id: [(deck name, qty, deck id)]}."""
+    `in_use`: they already use every copy owned. In use ranks lower, but above a cost the deck can't pay
+    (`unpaid`): free, in use, unpaid, both; needed pieces stay first. others: {card id: [(deck name, qty, deck id)]}."""
     for s in suggestions:
         s["other_decks"] = [{"id": i, "name": name, "qty": n} for name, n, i in others.get(s["card_id"], [])]
         s["in_use"] = not s["needed"] and s["owned"] > 0 and sum(d["qty"] for d in s["other_decks"]) >= s["owned"]

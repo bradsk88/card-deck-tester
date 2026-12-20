@@ -18,7 +18,8 @@ async function api(path, opts = {}) {
 }
 
 let GAMES = [];
-const gameOf = (key) => GAMES.find((g) => g.key === key) || { key, label: key, sections: [] };
+const gameOf = (key) => GAMES.find((g) => g.key === key) || { key, label: key, sections: [], unpaid_label: "can't pay" };
+const upFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function toast(msg) {
   const t = document.getElementById('toast');
@@ -741,7 +742,7 @@ async function renderDeck(id, openCard) {
           ${x.image ? `<img src="${esc(x.image)}" alt="${esc(x.name)}" loading="lazy">` : `<div class="noimg">${esc(x.name)}</div>`}
           ${x.line.length > 1 ? `<span class="suggest-line">line of ${x.line.length}</span>` : ''}
           ${x.in_use ? `<span class="deck-card-short rule-shared_copies" title="${esc(`Ranked lower: every copy you own is in your other decks (${x.other_decks.map((d) => `${d.qty} in ${d.name}`).join(', ')})`)}">in use</span>` : ''}
-          ${x.unpaid?.length ? `<span class="deck-card-short ribbon-right" title="${esc(`Ranked lower: ${x.unpaid.join('; ')}, not in the deck`)}">off-type</span>` : ''}
+          ${x.unpaid?.length ? `<span class="deck-card-short ribbon-right" title="${esc(`Ranked lower: ${x.unpaid.join('; ')}, not in the deck`)}">${esc(gameOf(deck.game).unpaid_label)}</span>` : ''}
           <button class="small suggest-add" data-inc="${esc(x.line.map((c) => c.card_id).join(' '))}" aria-label="${x.line.length > 1 ? 'Add one of each' : 'Add to deck'}">+</button>
         </div>`).join('')}</div>` : '';
     fitSuggestions();
@@ -762,8 +763,8 @@ async function renderDeck(id, openCard) {
     const x = suggestions[cid];
     return x ? [...sharedHeadsUp(x.owned, x.other_decks),
       { level: 'suggest', rule: 'suggestion', about: x.about, message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason },
-      // the tile's off-type ribbon, said in full
-      ...(x.unpaid?.length ? [{ level: 'warning', rule: 'offtype', message: `Off-type: ${x.unpaid.join('; ')}, not in the deck` }] : [])] : [];
+      // the tile's unpaid-cost ribbon (the game's unpaid_label), said in full
+      ...(x.unpaid?.length ? [{ level: 'warning', rule: 'offtype', message: `${upFirst(gameOf(deck.game).unpaid_label)}: ${x.unpaid.join('; ')}, not in the deck` }] : [])] : [];
   };
   attachTip(view.querySelector('#suggestions'), (cid) => {
     const x = suggestions[cid];

@@ -39,7 +39,8 @@ def card_json(card, owned_qty=None, full=False):
 
 @app.get("/api/games")
 def list_games():
-    return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections]}
+    return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
+             "unpaid_label": g.unpaid_label}
             for g in games.games().values()]
 
 

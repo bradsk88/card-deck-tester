@@ -190,7 +190,7 @@ def test_suggests_whole_lines_the_resources_can_power():
     r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
     assert [(s["name"], s["reason"]) for s in r["suggestions"]] == [
         ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can power"),
-        ("Pebblet → Boulderon", "Attack: any type pays")]       # all-generic lines come last
+        ("Pebblet → Boulderon", "Attack: any resource pays")]       # all-generic lines come last
 
 
 def test_starters_and_part_paid_cards_rank_below_full_matches():
@@ -332,7 +332,7 @@ def test_leads_to_lists_unowned_names_after_owned_ones():
         {"label": "Grows into", "cards": [{"name": "Thornback", "owned": 2}, {"name": "Bramblequeen", "owned": 0}]}]
 
 
-def test_in_use_suggestions_rank_below_free_ones_but_above_off_type():
+def test_in_use_suggestions_rank_below_free_ones_but_above_unpaid_ones():
     row = lambda cid, owned, unpaid=(), needed=False: {"card_id": cid, "owned": owned, "unpaid": list(unpaid), "needed": needed}
     sug = [row("both", 1, ["Bite needs {D}"]), row("off", 2, ["Bite needs {D}"]), row("used", 2), row("free", 3),
            row("part", 3), row("need", 1, needed=True)]
