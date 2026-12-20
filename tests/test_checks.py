@@ -187,7 +187,8 @@ def test_suggests_whole_lines_the_resources_can_power():
     owned = [SPROUT, THORN, QUEEN, rain_sprout, rain_top, plain, plain_top]
     r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
     assert [(s["name"], s["reason"]) for s in r["suggestions"]] == [
-        ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can power")]
+        ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can power"),
+        ("Pebblet → Boulderon", "Attack: any type pays")]       # all-generic lines come last
 
 
 def test_starters_and_part_paid_cards_rank_below_full_matches():

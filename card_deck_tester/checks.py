@@ -70,7 +70,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         if cards is None or (not needed and not any_cost and not payable(card, rules)):
             return
         suggestions.append({"card_id": card.id, "name": " → ".join(c.name for c in cards), "reason": reason,
-                            "owned": owned_qty.get(card.id, 0), "needed": needed,
+                            "owned": owned_qty.get(card.id, 0), "needed": needed, "image": card.image,
                             "line": [{"card_id": c.id, "name": c.name, "owned": owned_qty.get(c.id, 0)} for c in cards]})
 
     def suggest_matching(selector, reason, needed=False):
@@ -202,6 +202,11 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
             needs = "; ".join(f"{cost.label} needs {', '.join(resource_label(x) for x in sorted(m))} too"
                               for cost, m in partial if len(m) == fewest)
             suggest(oc, needs, any_cost=True)
+    # Last: owned cards with a cost any resource pays (fits every deck, so it says least about this one)
+    for oc, r in owned:
+        generic = [cost.label for cost in r.costs if not cost.resources]
+        if generic and oc.name not in deck_labels:
+            suggest(oc, f"{', '.join(dict.fromkeys(generic))}: any type pays")
 
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
@@ -241,7 +246,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         "ok": not any(i["level"] == "error" for i in issues),
         "summary": {"total": sum(q for _, q, _ in entries), **by_section},
         "issues": issues,
-        "suggestions": suggestions[:20],
+        "suggestions": suggestions,
     }
 
 

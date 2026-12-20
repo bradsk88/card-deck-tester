@@ -1,7 +1,8 @@
 :root {
   --bg: #15171c; --panel: #1f2229; --line: #2e323b; --text: #e6e8ec; --muted: #9aa1ad;
   --accent: #e0b43a; --error: #e5534b; --warning: #d9a03f; --info: #539bf5; --ok: #57ab5a;
-  --shared: #a371f7;   /* copies your decks share beyond what you own: its own colour, apart from other warnings */
+  --shared: #a371f7;
+  --suggest: #2f9e8f;  /* suggested from your collection */   /* copies your decks share beyond what you own: its own colour, apart from other warnings */
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); }
@@ -210,3 +211,16 @@ dialog .card-img img.loaded { opacity: 1; }
 .issues .issue-uses li { border: none; background: none; padding: 0; margin: 0; border-radius: 0; }
 .card-issue .issue-uses a { color: inherit; font-weight: 700; text-decoration: underline; }
 .card .gap { position: absolute; top: 4px; left: 4px; background: var(--warning); color: #111; border-radius: 10px; padding: 0 6px; font-weight: 700; cursor: help; }
+/* Suggestions from the collection: one row of cards under the search box (expandable), reason on hover */
+.suggestions:empty { display: none; }
+.suggest-head { display: flex; align-items: baseline; gap: 12px; margin-top: 12px; }
+.suggest-head h3 { margin: 0; }
+button.link { background: none; border: none; color: var(--accent); padding: 0; cursor: pointer; font: inherit; }
+button.link:hover { text-decoration: underline; }
+.suggest-grid .deck-card-thumb { border-color: var(--suggest); }
+.suggest-grid .deck-card-thumb[hidden] { display: none; }
+.suggest-line { position: absolute; top: 4px; left: 4px; background: var(--suggest); color: #fff; font-size: 0.65rem; font-weight: 700; padding: 2px 5px; border-radius: 4px; }
+.suggest-add { position: absolute; bottom: 4px; right: 4px; }
+.card-issue.suggest { background: var(--suggest); color: #fff; }
+.tip { position: absolute; z-index: 1000; max-width: 260px; background: #2a2e37; color: var(--text); border: 1px solid var(--suggest);
+  border-radius: 6px; padding: 6px 10px; font-size: 13px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,0.5); pointer-events: none; }

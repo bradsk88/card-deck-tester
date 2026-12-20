@@ -136,7 +136,7 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>` : ''}
       <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
-      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${x.level === 'error' ? '✖' : '⚠'} ${esc(x.message)}
+      ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${esc(x.message)}
         ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
@@ -215,6 +215,26 @@ function lineChart(values, W = 360) {
 
 // Every card popup opened from a list steps through that list: `nodes` are its cards in page order, `el`
 // the one clicked, and `read(node)` gives {game, id}.
+// A styled hover tooltip (not the native title one) for [data-tip] elements inside `root`;
+// html(tip value) gives its contents
+function attachTip(root, html) {
+  const tip = document.querySelector('.tip') || document.body.appendChild(Object.assign(document.createElement('div'), { className: 'tip', hidden: true }));
+  root.addEventListener('mouseover', (e) => {
+    const el = e.target.closest('[data-tip]');
+    const body = el && html(el.dataset.tip);
+    if (!body) { tip.hidden = true; return; }
+    tip.innerHTML = body;
+    tip.hidden = false;
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), innerWidth - w - 8);
+    const top = r.top - h - 8 > 0 ? r.top - h - 8 : r.bottom + 8;
+    tip.style.left = `${left + scrollX}px`;
+    tip.style.top = `${top + scrollY}px`;
+  });
+  root.addEventListener('mouseleave', () => { tip.hidden = true; });
+  root.addEventListener('click', () => { tip.hidden = true; });
+}
+
 function showCardFrom(nodes, el, read, opts = {}) {
   nodes = [...nodes];
   const list = nodes.map(read), { game, id } = read(el);
@@ -443,18 +463,19 @@ async function renderDeck(id, openCard) {
           <button type="button" class="dialog-x" id="clearResults" title="Clear the search and its results" aria-label="Clear search" hidden>×</button>
           <div class="results" id="results"></div>
         </div>
+        <div id="suggestions" class="suggestions"></div>
         <div id="deckCards"></div>
       </section>
       <aside class="panel deck-rules">
         <div id="tallies" class="deck-tallies"></div>
         <h3>Checks <span id="status" class="status"></span></h3>
         <ul class="issues" id="issues"></ul>
-        <div id="suggestions"></div>
         <div id="analysis"></div>
       </aside>
     </div>`;
 
   let deck, flagged = {}, short = {}, cardIssues = {};
+  let suggestions = {}, showAllSuggestions = false;   // suggestions by card id; the panel shows one row unless expanded
   let editing = false;
   const qtyOf = (cid) => (deck.cards.find((c) => c.id === cid) || {}).quantity || 0;
   // Add-search results by id, so their split owned counts can follow this deck's changes
@@ -568,10 +589,43 @@ async function renderDeck(id, openCard) {
     status.className = `status ${v.ok ? 'ok' : 'bad'}`;
     view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level} rule-${esc(i.rule)}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}${usesList(i)}</li>`).join('')
       || '<li class="info">No problems found.</li>';
-    view.querySelector('#suggestions').innerHTML = v.suggestions.length ? `<h3>From your collection</h3>${v.suggestions.map((s) => `
-      <div class="deck-line"><span class="name" data-show="${esc(s.card_id)}">${esc(s.name)} <span class="muted">${esc(s.reason)} · own ${s.owned}</span></span>
-      <button class="small" data-inc="${esc(s.line.map((x) => x.card_id).join(' '))}" title="${s.line.length > 1 ? 'Add one of each to deck' : 'Add to deck'}">+</button></div>`).join('')}` : '';
+    suggestions = Object.fromEntries(v.suggestions.map((x) => [x.card_id, x]));
+    renderSuggestions(v.suggestions);
   }
+
+  // Suggestions as cards: hover for the reason, click for the card with the reason as a bar
+  function renderSuggestions(list) {
+    const box = view.querySelector('#suggestions');
+    box.innerHTML = list.length ? `<div class="suggest-head"><h3>From your collection (${list.length})</h3>
+        <button type="button" class="link" id="suggestToggle" hidden></button></div>
+      <div class="deck-card-grid suggest-grid">${list.map((x) => `
+        <div class="deck-card-thumb" data-suggest="${esc(x.card_id)}" data-tip="${esc(x.card_id)}">
+          ${x.image ? `<img src="${esc(x.image)}" alt="${esc(x.name)}" loading="lazy">` : `<div class="noimg">${esc(x.name)}</div>`}
+          ${x.line.length > 1 ? `<span class="suggest-line">line of ${x.line.length}</span>` : ''}
+          <button class="small suggest-add" data-inc="${esc(x.line.map((c) => c.card_id).join(' '))}" aria-label="${x.line.length > 1 ? 'Add one of each' : 'Add to deck'}">+</button>
+        </div>`).join('')}</div>` : '';
+    fitSuggestions();
+  }
+  // One row of suggestion cards unless expanded: hide the cards past the grid's column count
+  function fitSuggestions() {
+    const grid = view.querySelector('.suggest-grid'), btn = view.querySelector('#suggestToggle');
+    if (!grid) return;
+    const tiles = [...grid.children];
+    tiles.forEach((t) => { t.hidden = false; });
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+    btn.hidden = tiles.length <= cols;
+    btn.textContent = showAllSuggestions ? 'Show one row' : `Show all ${tiles.length}`;
+    if (!showAllSuggestions) tiles.slice(cols).forEach((t) => { t.hidden = true; });
+  }
+  new ResizeObserver(() => fitSuggestions()).observe(view.querySelector('#suggestions'));
+  const suggestionBar = (cid) => {
+    const x = suggestions[cid];
+    return x ? [{ level: 'suggest', rule: 'suggestion', message: x.line.length > 1 ? `Suggested: ${x.reason}. Line: ${x.name}` : `Suggested: ${x.reason}` }] : [];
+  };
+  attachTip(view.querySelector('#suggestions'), (cid) => {
+    const x = suggestions[cid];
+    return x && `<b>${esc(x.name)}</b><br>${esc(x.reason)}<br><span class="muted">own ${x.owned}${qtyOf(cid) ? ` · ${qtyOf(cid)} in this deck` : ''}</span>`;
+  });
 
   let searchSeq = 0;
   // × on the add panel: back to an empty search box and the starting hint (a search still running is dropped)
@@ -600,13 +654,15 @@ async function renderDeck(id, openCard) {
   }
 
   view.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-show],[data-card],.card img');
+    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],.card img');
     if (!t) return;
     if (t.dataset.action === 'add') setQty(t.dataset.id, qtyOf(t.dataset.id) + 1);
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);
     // A card's popup steps through the list it was opened from: suggestions, the deck, or search results
-    else if (t.dataset.show) showCardFrom(view.querySelectorAll('#suggestions [data-show]'), t, (x) => ({ game: deck.game, id: x.dataset.show }));
+    else if (t.dataset.suggest) showCardFrom(view.querySelectorAll('#suggestions [data-suggest]:not([hidden])'), t, (x) => ({ game: deck.game, id: x.dataset.suggest }),
+      { inDeck: qtyOf, issuesFor: suggestionBar, onAdd: async (cid) => { await addEach(suggestions[cid]?.line.map((c) => c.card_id) || [cid]); return qtyOf(cid); } });
+    else if (t.id === 'suggestToggle') { showAllSuggestions = !showAllSuggestions; fitSuggestions(); }
     else if (t.dataset.card) showDeckCard(t);
     else if (t.matches('.card img')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }),
       { inDeck: qtyOf, issuesFor: resultIssues, onAdd: async (cid) => { await setQty(cid, qtyOf(cid) + 1); return qtyOf(cid); } });
