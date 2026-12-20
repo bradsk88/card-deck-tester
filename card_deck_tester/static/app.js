@@ -137,8 +137,8 @@ async function showCard(game, id, opts = {}) {
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd
-        ? `<button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
-           <button type="button" id="cardAddClose" title="Add a copy to the deck and close">Add and close</button>
+        ? `<span class="add-pair"><button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
+           <button type="button" id="cardAddClose" title="Add a copy to the deck and close">Add and close</button></span>
            <div class="muted card-add-status">${inDeckText(c.id)}</div>` : ''}</div>
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
     if (list.length > 1) preload(i);

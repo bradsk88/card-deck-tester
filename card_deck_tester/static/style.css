@@ -57,7 +57,8 @@ button.small { padding: 2px 8px; }
 /* available (green) / in use in decks (amber) */
 .card .owned.split { display: flex; padding: 0; overflow: hidden; cursor: help; }
 .card .owned.split span { padding: 0 6px; }
-.card .owned.split .used { background: var(--warning); }
+/* in use starts with a "/" edge over the green: its left side runs from bottom-left up to 7px in */
+.card .owned.split .used { background: var(--warning); margin-left: -3px; padding-left: 9px; clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%); }
 .card button { width: 100%; margin-top: 4px; }
 
 .deck-section h3 { margin: 12px 0 4px; font-size: 13px; color: var(--muted); text-transform: uppercase; }
@@ -186,6 +187,7 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .dialog-x:hover { color: var(--text); }
 .dialog-actions { clear: both; text-align: center; padding-top: 16px; }
 .dialog-actions:empty { padding-top: 0; }
+.add-pair { display: inline-grid; grid-template-columns: 1fr 1fr; gap: 8px; }   /* Add and Add and close, equal widths */
 .card-add-status { margin-top: 8px; font-size: 13px; }
 .card-added { color: var(--ok); font-weight: 700; }
 /* Card popup image: a card-sized slot showing the small image (already loaded by the grid) until
