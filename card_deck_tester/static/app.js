@@ -28,10 +28,12 @@ function toast(msg) {
   toast.timer = setTimeout(() => { t.hidden = true; }, 4000);
 }
 
-// A check's uses (shared copies), one per line: "1 here", "4 in “Deck”" (`link(deck)` wraps the name, e.g. in a link)
-const usesText = (i) => (i.uses || []).map((u) => (u.deck ? `${u.qty} in “${u.deck.name}”` : `${u.qty} here`));
+// A check's uses (shared copies) in other decks, one per line: "4 in “Deck”" (`link(deck)` wraps the name, e.g. in a link).
+// This deck's own use is left out: the deck page already shows it.
+const otherUses = (i) => (i.uses || []).filter((u) => u.deck);
+const usesText = (i) => otherUses(i).map((u) => `${u.qty} in “${u.deck.name}”`);
 const usesList = (i, link = (d) => `“${esc(d.name)}”`) => (i.uses?.length
-  ? `<ul class="issue-uses">${i.uses.map((u) => `<li>${u.qty} ${u.deck ? `in ${link(u.deck)}` : 'here'}</li>`).join('')}</ul>` : '');
+  ? `<ul class="issue-uses">${otherUses(i).map((u) => `<li>${u.qty} in ${link(u.deck)}</li>`).join('')}</ul>` : '');
 
 // The owned count on a card tile. With `c.in_use` ([{name, qty}] decks using it) it splits into
 // available (green) / in use (amber), with the breakdown in its tooltip.
