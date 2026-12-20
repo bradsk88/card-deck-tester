@@ -105,13 +105,34 @@ async function renderBattle(deckId) {
   const gameKey = () => decks.find((d) => d.id === chosen()[0])?.game;
 
   let b = null, states = [], at = 0, timer = null, speed = 1, els = {}, zoneEls = {}, mid = null;
-  // A game you play: {decks, seed, choices}; `picked`: the card whose moves the panel lists; `busy`: waiting or animating
-  let live = null, picked = null, busy = false;
+  // A game you play: {decks, seed, choices}; `busy`: waiting or animating
+  let live = null, busy = false;
   // Watch from player 0, player 1, or 'current' (whoever's turn it is, swapping sides each turn)
   let watch = localStorage.getItem('battleSeat') || '0';
   let seat = watch === 'current' ? 0 : Number(watch);   // the side shown full size, at the bottom, hand face up
   // playing it yourself, your hand is bigger: you read it to choose
-  const sizeOf = (p, kind) => (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40);
+  // `k`: how much bigger than the base sizes everything is drawn, fitted to the window (see fit)
+  let k = 1;
+  const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
+  // The board fills the row beside the side panel; its cards grow until the board fills the window's height (no
+  // scrolling), as long as a full Bench still fits across the middle column
+  function fit() {
+    if (!b) return;
+    const main = view.querySelector('.bt-main'), panel = view.querySelector('.bt-side-panel');
+    const width = Math.max(720, main.clientWidth - panel.offsetWidth - 16);
+    const availH = innerHeight - board.getBoundingClientRect().top - 16;
+    board.style.width = `${width}px`;
+    const most = Math.min(3, (width - 60) / (2 * 130 + 5 * (BT_SIZE.full.row + 6) + 40));
+    k = most;
+    for (let i = 0; i < 3; i++) {      // drawn at k, then shrunk until it fits
+      board.style.setProperty('--k', k);
+      draw(states[at], false);
+      const h = board.offsetHeight;
+      if (h <= availH || k <= 0.75) break;
+      k = Math.max(0.75, k * availH / h * 0.98);
+    }
+    logEl.style.height = `${Math.max(240, board.getBoundingClientRect().bottom - logEl.getBoundingClientRect().top)}px`;
+  }
   const dur = () => Math.round(450 / speed);
 
   // --- Drawing ---
@@ -255,13 +276,10 @@ async function renderBattle(deckId) {
 
   // --- Playing it yourself ---
   const optionsNow = () => (live && !busy && at === states.length - 1 && b.pending ? b.pending.options : []);
-  // Cards you can do something with glow; the picked one is ringed
+  // Cards you can do something with glow
   function markMoves() {
     const can = new Set(optionsNow().filter((o) => !o.off && o.uids.length && !o.id.startsWith('attack:')).map((o) => String(o.uids[0])));   // attacks are buttons of their own
-    for (const [uid, el] of Object.entries(els)) {
-      el.classList.toggle('bt-can', can.has(uid));
-      el.classList.toggle('bt-picked', uid === picked);
-    }
+    for (const [uid, el] of Object.entries(els)) el.classList.toggle('bt-can', can.has(uid));
   }
   function showMove() {
     const box = $('btMove');
@@ -285,18 +303,20 @@ async function renderBattle(deckId) {
     const turn = opts.some((o) => o.id === 'end');
     let body;
     if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
-    else if (picked) {
-      const mine = opts.filter((o) => String(o.uids[0]) === picked && !free(o));
-      body = `<p class="bt-pickname">${esc(b.cards[b.pieces[picked].card].name)} <button class="small link" data-view>View card</button></p>`
-        + (mine.length ? mine.map(button).join('') : '<p class="muted">Nothing to do with this card now.</p>');
-    } else body = '<p class="muted">Click a glowing card to play it.</p>';
+    else body = '<p class="muted">Click a card to see it up close and what it can do; glowing ones can do something now.</p>';
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
     box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
+  }
+  // A card up close, with its moves now (its attacks too, for your Active Pokémon); picking one plays it
+  function focusCard(uid) {
+    const moves = optionsNow().filter((o) => String(o.uids[0]) === uid);
+    const firstOn = moves.findIndex((o) => !o.off);
+    showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: liveStep,
+      actions: moves.length ? moves.map((o, i) => ({ ...o, primary: i === firstOn })) : null });
   }
   async function liveStep(choice) {
     pause();
     busy = true;
-    picked = null;
     const undoing = choice === null;
     if (undoing) live.choices.pop(); else if (choice !== undefined) live.choices.push(choice);
     showMove();
@@ -318,7 +338,7 @@ async function renderBattle(deckId) {
     states = btStates(b);
     scrub.max = states.length - 1;
     logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
-    if (first) buildBoard();
+    if (first) { buildBoard(); fit(); }
     if (from === null) { goTo(states.length - 1); busy = false; showMove(); return; }
     goTo(from);
     $('btToggle').textContent = '⏸';
@@ -343,7 +363,6 @@ async function renderBattle(deckId) {
     else if ('undo' in t.dataset) liveStep(null);
     else if ('again' in t.dataset) { $('btSeed').value = ''; startLive(); }
     else if ('latest' in t.dataset) { goTo(states.length - 1); showMove(); }
-    else if ('view' in t.dataset) showCard(gameKey(), b.pieces[picked].card);
   });
   function pause() { clearTimeout(timer); timer = null; $('btToggle').textContent = '▶'; }
   function tick() {
@@ -382,6 +401,7 @@ async function renderBattle(deckId) {
     $('btSeat').innerHTML = b.names.map((n, p) => `<option value="${p}"${String(p) === watch ? ' selected' : ''}>Watch from ${esc(n)}</option>`).join('')
       + `<option value="current"${watch === 'current' ? ' selected' : ''}>Watch the current player</option>`;
     buildBoard();
+    fit();
     goTo(0);
     if (autoplay) play();
   }
@@ -405,16 +425,12 @@ async function renderBattle(deckId) {
   board.addEventListener('click', (e) => {
     const el = e.target.closest('.bt-card');
     if (!el || el.classList.contains('down')) return;
-    if (live && optionsNow().some((o) => o.id === 'end')) {   // your turn: a card lists its moves (View card shows it)
-      picked = picked === el.dataset.uid ? null : el.dataset.uid;
-      showMove();
-      return;
-    }
     if (live && busy) return;
+    if (live) return focusCard(el.dataset.uid);
     pause();
     showCard(gameKey(), b.pieces[el.dataset.uid].card);
   });
-  const onResize = () => { if (b && document.body.contains(board)) draw(states[at], false); };
+  const onResize = () => { if (b && document.body.contains(board)) fit(); };
   // ← and → step back and forward, as the step buttons do (not while typing, or while a card popup steps its own list)
   const onKey = (e) => {
     if (!document.body.contains(board)) return document.removeEventListener('keydown', onKey);

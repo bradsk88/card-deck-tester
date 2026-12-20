@@ -255,14 +255,14 @@ button.link:hover { text-decoration: underline; }
 .bt-setup label { display: flex; gap: 6px; align-items: center; }
 .bt-many { min-height: 1.4em; margin: 8px 0; }
 .bt-main { display: flex; gap: 16px; align-items: flex-start; }
-.bt-board { position: relative; flex: 1; min-width: 720px; max-width: 1000px; background: #1a2a22; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; --bt-dur: 450ms; }
+.bt-board { position: relative; flex: none; --k: 1; background: #1a2a22; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; --bt-dur: 450ms; }
 .bt-wait { padding: 40px; text-align: center; }
 .bt-player { padding: 4px 6px; border-radius: 8px; border: 2px solid transparent; }
 .bt-player.current { border-color: rgba(224, 180, 58, 0.5); }
 .bt-name { font-weight: 600; font-size: 13px; color: var(--muted); }
 .bt-player.current .bt-name { color: var(--accent); }
 .bt-player.top { display: flex; flex-direction: column-reverse; }
-.bt-grid { display: grid; grid-template-columns: 130px minmax(0, 1fr) 130px; gap: 8px; }   /* minmax: a big hand overlaps instead of widening the board */
+.bt-grid { display: grid; grid-template-columns: calc(130px * var(--k)) minmax(0, 1fr) calc(130px * var(--k)); gap: 8px; }   /* minmax: a big hand overlaps instead of widening the board */
 .bt-area { display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .bt-player.compact .bt-area { gap: 4px; }
 .bt-player.compact .bt-zlabel { font-size: 10px; }
@@ -290,7 +290,7 @@ button.link:hover { text-decoration: underline; }
   border-radius: 10px; padding: 0 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
 .bt-banner { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 9999; background: rgba(0, 0, 0, 0.85); color: var(--accent);
   font-size: 20px; font-weight: 700; padding: 6px 24px; white-space: nowrap; border-radius: 10px; border: 2px solid var(--accent); pointer-events: none; }
-.bt-side-panel { width: 300px; flex: none; display: flex; flex-direction: column; gap: 6px; }
+.bt-side-panel { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; }
 .bt-side-panel input[type=range], .bt-side-panel #btSeat { width: 100%; }
 .bt-side-panel input[type=range] { padding: 0; }
 .bt-status { margin: 0; font-size: 12px; }
@@ -314,3 +314,8 @@ button.link:hover { text-decoration: underline; }
 .card-chin { clear: both; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px -1em 0; padding: 10px 1em;
   border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 .chin-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+/* A card dialog's own moves (e.g. a battle card's: Attach, Retreat, its attacks): one per line, centered; off ones say why */
+.card-moves { display: inline-flex; flex-direction: column; gap: 6px; min-width: 300px; }
+.card-moves button small { display: block; font-size: 11px; opacity: 0.8; }
+.card-moves button.off { opacity: 0.55; cursor: not-allowed; }
