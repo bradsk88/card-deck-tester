@@ -78,9 +78,7 @@ async function renderBattle(deckId) {
         <label>Seed <input id="btSeed" type="number" placeholder="random" style="width:110px"></label>
         <button class="primary" id="btLive" title="You play your deck against the AI">Play</button>
         <button class="primary" id="btPlay" title="Watch the AI play both decks">Simulate</button>
-        <button id="btMany">Run 100 games</button>
       </div>
-      <p class="bt-many muted" id="btManyOut"></p>
       <div class="bt-main">
         <div class="bt-board" id="btBoard"><p class="muted bt-wait">Dealing…</p></div>
         <div class="bt-side-panel">
@@ -378,7 +376,6 @@ async function renderBattle(deckId) {
     b = null;
     watch = '0'; seat = 0;      // your side, full size at the bottom, hand face up
     $('btSeat').hidden = true;
-    $('btManyOut').textContent = '';
     await liveStep();
   }
   $('btMove').addEventListener('click', (e) => {
@@ -471,15 +468,5 @@ async function renderBattle(deckId) {
   };
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', onResize);
-  $('btMany').addEventListener('click', async () => {
-    const out = $('btManyOut'), btn = $('btMany');
-    btn.disabled = true;
-    out.textContent = 'Playing 100 games…';
-    try {
-      const r = await api('/api/battles/many', { method: 'POST', body: { decks: chosen(), n: 100 } });
-      out.textContent = `${r.names[0]} won ${r.wins[0]}, ${r.names[1]} won ${r.wins[1]}${r.draws ? `, ${r.draws} drawn` : ''} · ${r.avg_turns} turns a game on average`;
-    } catch (e) { out.textContent = e.message; }
-    btn.disabled = false;
-  });
   await newGame(false);
 }

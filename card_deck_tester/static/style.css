@@ -253,7 +253,6 @@ button.link:hover { text-decoration: underline; }
 
 /* Battle: the opponent's side on top, yours below, both upright; cards are placed pieces that slide */
 .bt-setup label { display: flex; gap: 6px; align-items: center; }
-.bt-many { min-height: 1.4em; margin: 8px 0; }
 .bt-main { display: flex; gap: 16px; align-items: flex-start; }
 .bt-board { position: relative; flex: none; --k: 1; background: #1a2a22; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; --bt-dur: 450ms; }
 .bt-wait { padding: 40px; text-align: center; }
