@@ -1,5 +1,7 @@
 // --- Battle ----------------------------------------------------------------------------
-// Two decks played by the game's AI; the server records every step and this page replays them.
+// Two decks played by the game's AI; the server records every step and this page replays them. "Play it yourself"
+// makes You a person: the server replays the game from its seed with your choices so far and stops at the next one
+// (b.pending: a prompt and its options); this page animates what happened since, then asks.
 // Each card copy is one absolutely placed piece on the board: the zones draw empty slots, each
 // render puts the pieces on their slots, and a CSS transition slides them there.
 
@@ -74,7 +76,8 @@ async function renderBattle(deckId) {
         <label>You <select id="btA">${options(pick(0))}</select></label>
         <label>Opponent <select id="btB">${options(pick(1))}</select></label>
         <label>Seed <input id="btSeed" type="number" placeholder="random" style="width:110px"></label>
-        <button class="primary" id="btPlay">Play</button>
+        <button class="primary" id="btPlay" title="Watch the AI play both decks">Play</button>
+        <button class="primary" id="btLive" title="You play your deck against the AI">Play it yourself</button>
         <button id="btMany">Run 100 games</button>
       </div>
       <p class="bt-many muted" id="btManyOut"></p>
@@ -88,6 +91,7 @@ async function renderBattle(deckId) {
             <button class="small" id="btNext" title="Step">▶|</button>
             <select id="btSpeed" title="Speed">${BT_SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>${x}×</option>`).join('')}</select>
           </div>
+          <div class="bt-move" id="btMove" hidden></div>
           <select id="btSeat" title="Whose side is shown full size, hand face up"></select>
           <input type="range" id="btScrub" min="0" max="0" value="0">
           <p class="muted bt-status" id="btStatus">&nbsp;</p>
@@ -101,10 +105,13 @@ async function renderBattle(deckId) {
   const gameKey = () => decks.find((d) => d.id === chosen()[0])?.game;
 
   let b = null, states = [], at = 0, timer = null, speed = 1, els = {}, zoneEls = {}, mid = null;
+  // A game you play: {decks, seed, choices}; `picked`: the card whose moves the panel lists; `busy`: waiting or animating
+  let live = null, picked = null, busy = false;
   // Watch from player 0, player 1, or 'current' (whoever's turn it is, swapping sides each turn)
   let watch = localStorage.getItem('battleSeat') || '0';
   let seat = watch === 'current' ? 0 : Number(watch);   // the side shown full size, at the bottom, hand face up
-  const sizeOf = (p, kind) => BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40;
+  // playing it yourself, your hand is bigger: you read it to choose
+  const sizeOf = (p, kind) => (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40);
   const dur = () => Math.round(450 / speed);
 
   // --- Drawing ---
@@ -243,10 +250,104 @@ async function renderBattle(deckId) {
       if (top < logEl.scrollTop || bottom > logEl.scrollTop + logEl.clientHeight) logEl.scrollTop = top - logEl.clientHeight / 2;
     }
     $('btStatus').textContent = `Step ${at} of ${states.length - 1} · seed ${b.seed}`;
+    if (live) markMoves();
   }
+
+  // --- Playing it yourself ---
+  const optionsNow = () => (live && !busy && at === states.length - 1 && b.pending ? b.pending.options : []);
+  // Cards you can do something with glow; the picked one is ringed
+  function markMoves() {
+    const can = new Set(optionsNow().filter((o) => !o.off && o.uids.length && !o.id.startsWith('attack:')).map((o) => String(o.uids[0])));   // attacks are buttons of their own
+    for (const [uid, el] of Object.entries(els)) {
+      el.classList.toggle('bt-can', can.has(uid));
+      el.classList.toggle('bt-picked', uid === picked);
+    }
+  }
+  function showMove() {
+    const box = $('btMove');
+    box.hidden = !live;
+    if (!live) return;
+    markMoves();
+    if (busy) { box.innerHTML = '<p class="muted">…</p>'; return; }
+    if (at !== states.length - 1) {
+      box.innerHTML = `<p class="muted">Looking back at step ${at}.</p><button class="small" data-latest>Back to the game</button>`;
+      return;
+    }
+    const undo = live.choices.length ? '<button class="small bt-undo" data-undo title="Take back your last move">Undo</button>' : '';
+    if (!b.pending) {
+      box.innerHTML = `<p><b>${esc(b.reason || 'Game over')}</b></p><div class="row">${undo}<button class="small" data-again>Play again</button></div>`;
+      return;
+    }
+    const opts = b.pending.options;
+    const button = (o) => `<button class="small${o.off ? ' bt-off' : ''}" data-choice="${esc(o.id)}"${o.off ? ' disabled' : ''}
+      title="${esc(o.off || o.note || '')}">${esc(o.label)}${o.off ? `<small>${esc(o.off)}</small>` : o.note ? `<small>${esc(o.note)}</small>` : ''}</button>`;
+    const free = (o) => !o.uids.length || o.id.startsWith('attack:');
+    const turn = opts.some((o) => o.id === 'end');
+    let body;
+    if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
+    else if (picked) {
+      const mine = opts.filter((o) => String(o.uids[0]) === picked && !free(o));
+      body = `<p class="bt-pickname">${esc(b.cards[b.pieces[picked].card].name)} <button class="small link" data-view>View card</button></p>`
+        + (mine.length ? mine.map(button).join('') : '<p class="muted">Nothing to do with this card now.</p>');
+    } else body = '<p class="muted">Click a glowing card to play it.</p>';
+    if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
+    box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
+  }
+  async function liveStep(choice) {
+    pause();
+    busy = true;
+    picked = null;
+    const undoing = choice === null;
+    if (undoing) live.choices.pop(); else if (choice !== undefined) live.choices.push(choice);
+    showMove();
+    let nb;
+    try {
+      nb = await api('/api/battles/live', { method: 'POST', body: live });
+    } catch (e) {
+      if (choice) live.choices.pop();
+      busy = false;
+      showMove();
+      $('btMove').insertAdjacentHTML('afterbegin', `<p class="unresolved">${esc(e.message)}</p>`);
+      return;
+    }
+    const first = !live.started;
+    const from = first || undoing ? null : at;
+    live.seed = nb.seed;
+    live.started = true;
+    b = nb;
+    states = btStates(b);
+    scrub.max = states.length - 1;
+    logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
+    if (first) buildBoard();
+    if (from === null) { goTo(states.length - 1); busy = false; showMove(); return; }
+    goTo(from);
+    $('btToggle').textContent = '⏸';
+    timer = setTimeout(tick, 150 / speed);   // tick shows the next move when it reaches the end
+  }
+  async function startLive() {
+    pause();
+    const d = chosen();
+    localStorage.setItem('battleDecks', JSON.stringify(d));
+    const seedText = $('btSeed').value.trim();
+    live = { decks: d, seed: seedText === '' ? null : Number(seedText), choices: [] };
+    b = null;
+    watch = '0'; seat = 0;      // your side, full size at the bottom, hand face up
+    $('btSeat').hidden = true;
+    $('btManyOut').textContent = '';
+    await liveStep();
+  }
+  $('btMove').addEventListener('click', (e) => {
+    const t = e.target.closest('button');
+    if (!t || t.disabled) return;
+    if (t.dataset.choice) liveStep(t.dataset.choice);
+    else if ('undo' in t.dataset) liveStep(null);
+    else if ('again' in t.dataset) { $('btSeed').value = ''; startLive(); }
+    else if ('latest' in t.dataset) { goTo(states.length - 1); showMove(); }
+    else if ('view' in t.dataset) showCard(gameKey(), b.pieces[picked].card);
+  });
   function pause() { clearTimeout(timer); timer = null; $('btToggle').textContent = '▶'; }
   function tick() {
-    if (at >= states.length - 1) return pause();
+    if (at >= states.length - 1) { pause(); if (live) { busy = false; showMove(); } return; }
     goTo(at + 1, true);
     const step = b.steps[at - 1], slow = step.ops.some((o) => ['turn', 'hit', 'flip', 'end'].includes(o.op));
     timer = setTimeout(tick, (slow ? 1100 : 650) / speed);
@@ -260,6 +361,11 @@ async function renderBattle(deckId) {
 
   async function newGame(autoplay) {
     pause();
+    live = null;
+    $('btMove').hidden = true;
+    $('btSeat').hidden = false;
+    watch = localStorage.getItem('battleSeat') || '0';
+    seat = watch === 'current' ? 0 : Number(watch);
     const d = chosen();
     localStorage.setItem('battleDecks', JSON.stringify(d));
     const seedText = $('btSeed').value.trim();
@@ -281,10 +387,11 @@ async function renderBattle(deckId) {
   }
 
   $('btPlay').addEventListener('click', () => newGame(true));
+  $('btLive').addEventListener('click', startLive);
   $('btToggle').addEventListener('click', () => (timer ? pause() : play()));
   $('btNext').addEventListener('click', () => { pause(); goTo(at + 1, true); });
-  $('btBack').addEventListener('click', () => { pause(); goTo(at - 1); });
-  $('btStart').addEventListener('click', () => { pause(); goTo(0); });
+  $('btBack').addEventListener('click', () => { pause(); goTo(at - 1); showMove(); });
+  $('btStart').addEventListener('click', () => { pause(); goTo(0); showMove(); });
   $('btSeat').addEventListener('change', (e) => {
     watch = e.target.value;
     seat = watch === 'current' ? (states[at].p ?? seat) : Number(watch);
@@ -293,11 +400,17 @@ async function renderBattle(deckId) {
     draw(states[at], false);
   });
   $('btSpeed').addEventListener('change', (e) => { speed = Number(e.target.value); });
-  scrub.addEventListener('input', () => { pause(); goTo(Number(scrub.value)); });
-  logEl.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) { pause(); goTo(Number(li.dataset.i) + 1); } });
+  scrub.addEventListener('input', () => { pause(); goTo(Number(scrub.value)); showMove(); });
+  logEl.addEventListener('click', (e) => { const li = e.target.closest('li'); if (li) { pause(); goTo(Number(li.dataset.i) + 1); showMove(); } });
   board.addEventListener('click', (e) => {
     const el = e.target.closest('.bt-card');
     if (!el || el.classList.contains('down')) return;
+    if (live && optionsNow().some((o) => o.id === 'end')) {   // your turn: a card lists its moves (View card shows it)
+      picked = picked === el.dataset.uid ? null : el.dataset.uid;
+      showMove();
+      return;
+    }
+    if (live && busy) return;
     pause();
     showCard(gameKey(), b.pieces[el.dataset.uid].card);
   });
@@ -309,7 +422,9 @@ async function renderBattle(deckId) {
     if (document.querySelector('dialog[open]') || e.target.matches('input:not([type=range]), textarea')) return;
     e.preventDefault();   // a focused picker or the scrubber would otherwise move too
     pause();
+    if (live && busy) return;
     if (e.key === 'ArrowRight') goTo(at + 1, true); else goTo(at - 1);
+    showMove();
   };
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', onResize);

@@ -294,6 +294,16 @@ button.link:hover { text-decoration: underline; }
 .bt-side-panel input[type=range], .bt-side-panel #btSeat { width: 100%; }
 .bt-side-panel input[type=range] { padding: 0; }
 .bt-status { margin: 0; font-size: 12px; }
+.bt-move { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.bt-move p { margin: 0; }
+.bt-opts, .bt-free { display: flex; flex-direction: column; gap: 4px; }
+.bt-free { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.bt-opts button { text-align: left; }
+.bt-opts button small { display: block; color: var(--muted); font-size: 11px; }
+.bt-opts button.bt-off { opacity: 0.55; cursor: not-allowed; }
+.bt-pickname { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.bt-card.bt-can { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 2px rgba(224, 180, 58, 0.6); }
+.bt-card.bt-picked { box-shadow: 0 0 0 3px #fff, 0 0 14px 4px rgba(224, 180, 58, 0.9); }
 .bt-log { height: 560px; overflow-y: auto; margin: 0; padding: 6px 6px 6px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .bt-log li { cursor: pointer; padding: 1px 2px; border-radius: 3px; }
 .bt-log li.turn { margin-top: 6px; font-weight: 600; color: var(--muted); }
