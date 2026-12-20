@@ -78,27 +78,61 @@ document.addEventListener('click', (e) => {
   if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
 });
 
-// `opts.buildAround` adds a button that starts a new deck holding this card and opens it.
+// `opts.buildAround` adds a button that starts a new deck holding the shown card and opens it.
+// `opts.list` ([{game, id}], with `id` among them) adds ‹ › buttons, and the ← → keys, that step
+// through that list in the same dialog.
 async function showCard(game, id, opts = {}) {
-  const c = await api(`/api/games/${encodeURIComponent(game)}/cards/${encodeURIComponent(id)}`);
+  const list = opts.list || [{ game, id }];
+  let at = Math.max(0, list.findIndex((e) => e.game === game && e.id === id)), seq = 0, c;
+  let want = at;                       // the card asked for; ahead of `at` while one loads
   const dlg = document.createElement('dialog');
-  dlg.innerHTML = `${c.image_large || c.image ? `<img src="${esc(c.image_large || c.image)}">` : ''}
-    <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
-    ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
-    <form method="dialog" style="clear:both">${opts.buildAround
-      ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button> ' : ''}<button>Close</button></form>`;
-  document.body.appendChild(dlg);
-  dlg.addEventListener('close', () => dlg.remove());
-  const build = dlg.querySelector('#buildAround');
-  if (build) build.onclick = async () => {
+  dlg.className = list.length > 1 ? 'card-dialog stepping' : 'card-dialog';
+  async function show(i) {
+    const mine = ++seq;
+    const e = list[i];
+    const card = await api(`/api/games/${encodeURIComponent(e.game)}/cards/${encodeURIComponent(e.id)}`);
+    if (mine !== seq) return;          // a later step already started
+    at = i;
+    c = card;
+    dlg.innerHTML = `${list.length > 1 ? `<div class="row card-steps">
+        <button type="button" data-step="-1" title="Previous card (←)" ${at ? '' : 'disabled'}>‹</button>
+        <span class="muted">${at + 1} of ${list.length}</span>
+        <button type="button" data-step="1" title="Next card (→)" ${at < list.length - 1 ? '' : 'disabled'}>›</button></div>` : ''}
+      ${c.image_large || c.image ? `<img src="${esc(c.image_large || c.image)}">` : ''}
+      <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
+      ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
+      <div class="dialog-actions">${opts.buildAround
+        ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}</div>
+      <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
+  }
+  const step = (d) => {
+    const i = want + d;
+    if (i < 0 || i >= list.length) return;
+    want = i;
+    show(i).catch((err) => { want = at; toast(err.message); });
+  };
+  dlg.addEventListener('click', async (ev) => {
+    if (ev.target.closest('.dialog-x')) return dlg.close();
+    const s = ev.target.closest('[data-step]');
+    if (s) return step(Number(s.dataset.step));
+    const build = ev.target.closest('#buildAround');
+    if (!build) return;
     build.disabled = true;
     try {
-      const { id: deckId } = await api('/api/decks', { method: 'POST', body: { name: `${c.name} deck`, game } });
+      const { id: deckId } = await api('/api/decks', { method: 'POST', body: { name: `${c.name} deck`, game: list[at].game } });
       await api(`/api/decks/${deckId}/cards`, { method: 'PUT', body: { card_id: c.id, quantity: 1 } });
       dlg.close();
       location.hash = `#/deck/${deckId}`;
-    } catch (e) { build.disabled = false; toast(e.message); }
+    } catch (err) { build.disabled = false; toast(err.message); }
+  });
+  // On the document, not the dialog: a step re-renders the dialog and drops the focused button
+  const onKey = (ev) => {
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') { ev.preventDefault(); step(ev.key === 'ArrowLeft' ? -1 : 1); }
   };
+  await show(at);
+  document.body.appendChild(dlg);
+  if (list.length > 1) document.addEventListener('keydown', onKey);
+  dlg.addEventListener('close', () => { document.removeEventListener('keydown', onKey); dlg.remove(); });
   dlg.showModal();
 }
 
@@ -454,7 +488,7 @@ async function renderBrowse(rows, unresolved, tabs) {
   };
   q.oninput = draw;
   sec.onchange = draw;
-  grid.onclick = (e) => { const t = e.target.closest('.card[data-id]'); if (t) showCard(t.dataset.game, t.dataset.id, { buildAround: true }); };
+  grid.onclick = (e) => { const t = e.target.closest('.card[data-id]'); if (t) showCard(t.dataset.game, t.dataset.id, { buildAround: true, list: [...grid.querySelectorAll('.card[data-id]')].map((x) => ({ game: x.dataset.game, id: x.dataset.id })) }); };
   draw();
 }
 

@@ -122,3 +122,12 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .view-tabs a { color: var(--muted); text-decoration: none; margin-right: 10px; }
 .view-tabs a.active { color: var(--text); font-weight: 600; }
 .results.browse .card { cursor: pointer; }
+.card-dialog { width: min(720px, 92vw); max-width: none; }
+.card-steps { justify-content: center; margin-bottom: 8px; }
+.card-steps button { min-width: 44px; font-size: 18px; }
+/* Dialogs: × top-right instead of a Close button; the main action centered below the content */
+.card-dialog { padding-top: 36px; }
+.dialog-x { position: absolute; top: 6px; right: 8px; border: none; background: none; color: var(--muted); font-size: 22px; line-height: 1; padding: 4px 8px; cursor: pointer; }
+.dialog-x:hover { color: var(--text); }
+.dialog-actions { clear: both; text-align: center; padding-top: 16px; }
+.dialog-actions:empty { padding-top: 0; }
