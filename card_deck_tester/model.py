@@ -76,11 +76,13 @@ class Requirement:
     one. `verb` reads as "<card> <verb> <first route>", e.g. "needs". With `ratio`, an info
     note appears when the first route's first condition has fewer copies than this card.
     `leads_to` names the reverse for a card's popup, e.g. "Evolves into": a card meeting the first
-    route lists the owned cards with this requirement under that label."""
+    route lists the owned cards with this requirement under that label. `comes_from` labels the forward
+    direction the same way, e.g. "Evolves from": the owned cards that meet this card's first route."""
     verb: str
     routes: list
     ratio: bool = False
     leads_to: str = ""
+    comes_from: str = ""
 
 
 @dataclass

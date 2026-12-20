@@ -141,7 +141,7 @@ async function showCard(game, id, opts = {}) {
       ${(opts.issuesFor?.(c.id) || []).map((x) => `<div class="card-issue ${esc(x.level)} rule-${esc(x.rule)}">${{ error: '✖', suggest: '★' }[x.level] || '⚠'} ${esc(x.message)}
         ${usesList(x, (d) => `<a href="#/deck/${d.id}/card/${encodeURIComponent(c.id)}" title="Open this card in “${esc(d.name)}”">${esc(d.name)}</a>`)}</div>`).join('')}
       ${(c.collection_gaps || []).map((m) => `<p class="card-gap">⚠ ${esc(m)}</p>`).join('')}
-      ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `${esc(x.name)} <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
+      ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)} (owned):</b> ${g.cards.map((x) => `<a href="#" data-variants="${esc(x.name)}" title="Every printing of ${esc(x.name)}">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Build a deck around this</button>' : ''}${opts.onAdd
@@ -160,6 +160,8 @@ async function showCard(game, id, opts = {}) {
   dlg.addEventListener('click', async (ev) => {
     if (ev.target.closest('.dialog-x')) return dlg.close();
     if (ev.target.closest('.card-issue a')) return dlg.close();   // the link's hash change opens the other deck
+    const v = ev.target.closest('[data-variants]');
+    if (v) { ev.preventDefault(); return showVariants(list[at].game, v.dataset.variants).catch((err) => toast(err.message)); }
     const s = ev.target.closest('[data-step]');
     if (s) return step(Number(s.dataset.step));
     const add = ev.target.closest('#cardAdd, #cardAddClose');
@@ -216,8 +218,6 @@ function lineChart(values, W = 360) {
   </svg>`;
 }
 
-// Every card popup opened from a list steps through that list: `nodes` are its cards in page order, `el`
-// the one clicked, and `read(node)` gives {game, id}.
 // A styled hover tooltip (not the native title one) for [data-tip] elements inside `root`;
 // html(tip value) gives its contents
 function attachTip(root, html) {
@@ -238,10 +238,33 @@ function attachTip(root, html) {
   root.addEventListener('click', () => { tip.hidden = true; });
 }
 
+// Every card popup opened from a list steps through that list: `nodes` are its cards in page order, `el`
+// the one clicked, and `read(node)` gives {game, id}.
 function showCardFrom(nodes, el, read, opts = {}) {
   nodes = [...nodes];
   const list = nodes.map(read), { game, id } = read(el);
   return showCard(game, id, list.length > 1 ? { ...opts, list, at: nodes.indexOf(el) } : opts);
+}
+
+// Every printing of a card name in a dialog, owned ones first; a tile opens its popup (stepping through them)
+async function showVariants(game, name) {
+  const rows = (await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(name)}`))
+    .filter((c) => c.name === name).sort((a, b) => (b.owned || 0) - (a.owned || 0));
+  const owned = rows.filter((c) => c.owned).length;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'variants-dialog';
+  dlg.innerHTML = `<h2>${esc(name)}</h2>
+    <p class="muted">${rows.length} printing${rows.length === 1 ? '' : 's'} · you own ${owned}</p>
+    <div class="results browse">${rows.map((c) => cardTile(c)).join('') || '<p class="muted">No printings found.</p>'}</div>
+    <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
+  dlg.addEventListener('click', (ev) => {
+    if (ev.target.closest('.dialog-x')) return dlg.close();
+    const t = ev.target.closest('.card[data-id]');
+    if (t) showCardFrom(dlg.querySelectorAll('.card[data-id]'), t, (x) => ({ game, id: x.dataset.id }));
+  });
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
 }
 
 // A random opening hand for a deck, in a dialog; Draw again reshuffles in place. The faint "debug" link
