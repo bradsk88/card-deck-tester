@@ -328,13 +328,24 @@ async function renderBattle(deckId) {
   // A card up close, with its moves now (its attacks too, for your Active Pokémon); picking one plays it
   // A card in your hand steps through your hand (‹ › and ← →), each with its own moves
   function focusCard(uid) {
-    const actions = ({ uid: u }) => {
-      const moves = optionsNow().filter((o) => String(o.uids[0]) === u);
-      const firstOn = moves.findIndex((o) => !o.off);
-      return moves.map((o, i) => ({ ...o, primary: i === firstOn }));
-    };
     const hand = b.zones.find((z) => z.kind === 'hand');
     const held = (hand ? states[at].z[seat][hand.key] : []).map(String);
+    // attacks first; moves onto another card (a "group") as that card's pictures: in the dialog for a card in your
+    // hand, behind one button for a card in play (e.g. which card takes its place)
+    const actions = ({ uid: u }) => {
+      const moves = optionsNow().filter((o) => String(o.uids[0]) === u);
+      moves.sort((x, y) => y.id.startsWith('attack:') - x.id.startsWith('attack:'));
+      const out = [], groups = {};
+      for (const o of moves) {
+        if (!o.group || o.uids.length < 2) { out.push({ ...o }); continue; }
+        if (!groups[o.group]) out.push(groups[o.group] = { pick: { label: o.group, inline: held.includes(u), items: [] } });
+        const t = b.cards[b.pieces[o.uids[1]].card];
+        groups[o.group].pick.items.push({ id: o.id, name: t.name, image: t.image, off: o.off });
+      }
+      const firstOn = out.find((a) => !a.pick && !a.off);
+      if (firstOn) firstOn.primary = true;
+      return out;
+    };
     const list = (held.includes(uid) ? held : [uid]).map((u) => ({ game: gameKey(), id: b.pieces[u].card, uid: u }));
     showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: liveStep, actions, list, at: list.findIndex((e) => e.uid === uid) });
   }

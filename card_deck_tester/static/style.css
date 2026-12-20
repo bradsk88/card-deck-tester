@@ -338,3 +338,14 @@ button.link:hover { text-decoration: underline; }
 .bt-card.bt-hov-bot::after, .bt-card.bt-hov-all::after { content: 'Details'; bottom: 0; color: #fff; background: rgba(20, 30, 40, 0.85); border: 3px solid var(--accent); }
 .bt-card.bt-hov-bot::after { top: 50%; }
 .bt-card.bt-hov-all::after { top: 0; }
+/* A move onto another card: the cards it can go onto, as pictures (in the card dialog, or a dialog of their own) */
+.card-pick { display: flex; flex-direction: column; gap: 6px; }
+.card-moves:has(.card-pick) { display: flex; width: 100%; }
+.pick-grid { display: grid; grid-template-columns: repeat(auto-fit, 120px); justify-content: center; gap: 10px; }
+.pick-dialog .pick-grid { width: min(660px, 80vw); }
+.pick-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; background: transparent; border: 2px solid var(--line); border-radius: 8px; cursor: pointer; }
+.pick-tile:hover:not(:disabled) { border-color: var(--accent); box-shadow: 0 0 10px rgba(224, 180, 58, 0.5); }
+.pick-tile img, .pick-tile .pick-noimg { width: 100%; aspect-ratio: 63 / 88; object-fit: contain; border-radius: 5px; }
+.pick-tile .pick-noimg { display: flex; align-items: center; justify-content: center; background: var(--line); }
+.pick-tile small { font-size: 11px; color: var(--muted); }
+.pick-tile.off { opacity: 0.5; cursor: not-allowed; }

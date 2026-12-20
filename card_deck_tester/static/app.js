@@ -163,6 +163,7 @@ async function showCard(game, id, opts = {}) {
   const list = opts.list || [{ game, id }];
   let at = opts.at ?? Math.max(0, list.findIndex((e) => e.game === game && e.id === id)), seq = 0, c;
   let want = at;                       // the card asked for; ahead of `at` while one loads
+  let acts = null;                     // the shown card's moves (opts.actions)
   const dlg = document.createElement('dialog');
   dlg.className = list.length > 1 ? 'card-dialog stepping' : 'card-dialog';
   // Card details by list index, fetched once; the cards 2 either side of the shown one are fetched
@@ -188,7 +189,7 @@ async function showCard(game, id, opts = {}) {
     if (mine !== seq) return;          // a later step already started
     at = i;
     c = card;
-    const acts = typeof opts.actions === 'function' ? opts.actions(list[at]) : opts.actions;   // a function: each card in the list has its own
+    acts = typeof opts.actions === 'function' ? opts.actions(list[at]) : opts.actions;   // a function: each card in the list has its own
     dlg.innerHTML = `${list.length > 1 ? `<div class="row card-steps">
         <button type="button" data-step="-1" title="Previous card (←)" ${at ? '' : 'disabled'}>‹</button>
         <span class="muted">${at + 1} of ${list.length}</span>
@@ -203,8 +204,11 @@ async function showCard(game, id, opts = {}) {
         ? `<a href="#" data-variants="${esc(x.name)}" title="The ${esc(gameOf(list[at].game).variant_word)}s of ${esc(x.name)} you own">${esc(x.name)}</a> <span class="muted">×${x.owned}</span>`
         : `<a href="#" class="unowned" data-variants="${esc(x.name)}" title="You own no ${esc(x.name)}; see its ${esc(gameOf(list[at].game).variant_word)}s">${esc(x.name)}</a> <span class="leads-none">×0</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
-      <div class="dialog-actions">${acts?.length ? `<div class="card-moves">${acts.map((a) => `<button type="button" class="${a.primary ? 'primary' : ''}${a.off ? ' off' : ''}"
-          data-move="${esc(a.id)}"${a.off ? ' disabled' : ''}>${esc(a.label)}${a.off || a.note ? `<small>${esc(a.off || a.note)}</small>` : ''}</button>`).join('')}</div>` : ''}${opts.buildAround
+      <div class="dialog-actions">${acts?.length ? `<div class="card-moves">${acts.map((a, n) => (a.pick ? (a.pick.inline
+          ? `<div class="card-pick"><b>${esc(a.pick.label)}</b><div class="pick-grid">${a.pick.items.map(pickTile).join('')}</div></div>`
+          : `<button type="button" data-pick="${n}">${esc(a.pick.label)}</button>`)
+        : `<button type="button" class="${a.primary ? 'primary' : ''}${a.off ? ' off' : ''}"
+          data-move="${esc(a.id)}"${a.off ? ' disabled' : ''}>${esc(a.label)}${a.off || a.note ? `<small>${esc(a.off || a.note)}</small>` : ''}</button>`)).join('')}</div>` : ''}${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Start a deck using this card</button>' : ''}${opts.onAdd
         ? `<span class="add-pair"><button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
            <button type="button" id="cardAddClose" title="Add a copy to the deck and close">Add and close</button></span>
@@ -235,6 +239,11 @@ async function showCard(game, id, opts = {}) {
     if (s) return step(Number(s.dataset.step));
     const move = ev.target.closest('[data-move]');
     if (move) { dlg.close(); return opts.onAction(move.dataset.move); }
+    const pick = ev.target.closest('[data-pick]');
+    if (pick) {
+      const { label, items } = acts[Number(pick.dataset.pick)].pick;
+      return showPicker(label, items, (id) => { dlg.close(); opts.onAction(id); });
+    }
     const add = ev.target.closest('#cardAdd, #cardAddClose');
     if (add) {
       const shown = c.id, buttons = dlg.querySelectorAll('#cardAdd, #cardAddClose');
@@ -341,6 +350,27 @@ function showCardFrom(nodes, el, read, opts = {}) {
   nodes = [...nodes];
   const list = nodes.map(read), { game, id } = read(el);
   return showCard(game, id, list.length > 1 ? { ...opts, list, at: nodes.indexOf(el) } : opts);
+}
+
+// A card dialog's move onto another card: one picture per card it can go onto, greyed with why when it can't
+// ({id, name, image, off}); picking one is that move
+const pickTile = (x) => `<button type="button" class="pick-tile${x.off ? ' off' : ''}" data-move="${esc(x.id)}"${x.off ? ' disabled' : ''} title="${esc(x.off || x.name)}">
+  ${x.image ? `<img src="${esc(x.image)}" alt="">` : `<span class="pick-noimg">${esc(x.name)}</span>`}<span>${esc(x.name)}</span>${x.off ? `<small>${esc(x.off)}</small>` : ''}</button>`;
+
+// Those pictures in a dialog of their own (e.g. which card takes this one's place); `onPick(id)` on a pick
+function showPicker(label, items, onPick) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'pick-dialog';
+  dlg.innerHTML = `<h2>${esc(label)}</h2><div class="pick-grid">${items.map(pickTile).join('')}</div>
+    <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
+  dlg.addEventListener('click', (ev) => {
+    if (ev.target.closest('.dialog-x')) return dlg.close();
+    const t = ev.target.closest('[data-move]');
+    if (t) { dlg.close(); onPick(t.dataset.move); }
+  });
+  document.body.appendChild(dlg);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.showModal();
 }
 
 // The versions you own of a card name, in a dialog; a tile opens its popup (stepping through them).
