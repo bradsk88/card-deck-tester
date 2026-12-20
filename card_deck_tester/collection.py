@@ -62,7 +62,7 @@ async def fetch_cardhub_decks(url, token):
 
 
 def import_cardhub_decks(decks, claims, remote_names):
-    """Copy card-hub decks into local decks. A sync replaces an imported deck's name, notes and cards
+    """Copy card-hub decks into local decks, except ones deleted here (see `dropped_decks`). A sync replaces an imported deck's name, notes and cards
     when the card-hub deck changed since the last sync or push (a copy is saved in its history first);
     an unchanged card-hub deck leaves local edits alone. Deck cards map through the synced collection
     rows. remote_names: {card-hub card id: name} for naming cards that couldn't be mapped."""
@@ -71,10 +71,13 @@ def import_cardhub_decks(decks, claims, remote_names):
             "SELECT source_id, game, card_id FROM collection WHERE source = 'cardhub' AND card_id IS NOT NULL")}
         existing = {r["source_id"]: r["id"] for r in conn.execute("SELECT id, source_id FROM decks WHERE source = 'cardhub'")}
         seen_at = {r["id"]: r["source_updated_at"] for r in conn.execute("SELECT id, source_updated_at FROM decks WHERE source = 'cardhub'")}
+        dropped = {r["source_id"] for r in conn.execute("SELECT source_id FROM dropped_decks WHERE source = 'cardhub'")}
     by_key = {g.key: g for g in claims.values()}
     added = updated = unchanged = 0
     skipped = []
     for d in decks:
+        if str(d["id"]) in dropped:        # deleted here: card-hub keeps it, the tester doesn't
+            continue
         deck_id = existing.get(str(d["id"]))
         if deck_id and d.get("updated_at") and seen_at.get(deck_id) == d["updated_at"]:
             existing.pop(str(d["id"]))

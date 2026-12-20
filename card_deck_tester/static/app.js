@@ -354,7 +354,9 @@ async function renderDeck(id) {
     await refresh();
   };
   view.querySelector('#delete').onclick = async () => {
-    if (!confirm(`Delete "${deck.name}"?`)) return;
+    if (!confirm(deck.source === 'cardhub'
+      ? `Delete "${deck.name}" here?\n\nIts card-hub copy stays, and syncs won't bring it back. Earlier versions in History go too.`
+      : `Delete "${deck.name}"? Earlier versions in History go too.`)) return;
     await api(`/api/decks/${id}`, { method: 'DELETE' });
     location.hash = '#/decks';
   };

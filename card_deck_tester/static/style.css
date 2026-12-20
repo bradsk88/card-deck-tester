@@ -90,7 +90,7 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 }
 .deck-page #syncStatus { margin: 6px 0 0; font-size: 12px; }
 .deck-page #syncStatus:empty { display: none; }
-.deck-page:not(.editing) #rename, .deck-page:not(.editing) #delete { display: none; }   /* editing actions live behind Edit deck */
+.deck-page:not(.editing) #rename { display: none; }   /* renaming lives behind Edit deck */
 .deck-page.editing #sync, .deck-page.editing #drawHand { display: none; }   /* while editing: a sync would overwrite edits to a card-hub deck */
 
 /* Opening-hand dialog */

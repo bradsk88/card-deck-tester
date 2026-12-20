@@ -52,6 +52,13 @@ CREATE TABLE IF NOT EXISTS deck_versions (  -- a deck as it was, before a change
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS dropped_decks (   -- source decks deleted here, so a sync doesn't bring them back
+  source TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  name TEXT,
+  PRIMARY KEY (source, source_id)
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT

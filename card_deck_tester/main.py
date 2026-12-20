@@ -252,7 +252,11 @@ def update_deck(deck_id: int, d: DeckIn):
 
 @app.delete("/api/decks/{deck_id}")
 def delete_deck(deck_id: int):
+    d, _ = deck_row(deck_id)
     with db.connect() as conn:
+        if d["source"] and d["source_id"]:     # the source keeps its deck; just stop importing it
+            conn.execute("INSERT OR IGNORE INTO dropped_decks (source, source_id, name) VALUES (?, ?, ?)",
+                         (d["source"], d["source_id"], d["name"]))
         conn.execute("DELETE FROM decks WHERE id = ?", (deck_id,))
     return {"ok": True}
 

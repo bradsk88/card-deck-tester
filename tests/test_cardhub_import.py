@@ -62,3 +62,14 @@ def test_deck_game_from_loose_name_or_cards(conn):
     r = collection.import_cardhub_decks(remote, claims, {})
     assert (r["decks_added"], r["decks_skipped_names"]) == (2, ["Blank, no matched cards"])
     assert [(d["name"], d["game"], d["cards"]) for d in decks(conn)] == [("Accented", "gardens", {}), ("Blank game", "gardens", {"g-1": 2})]
+
+
+def test_a_deck_deleted_here_isnt_imported_again(conn):
+    from fastapi.testclient import TestClient
+    from card_deck_tester import main
+    claims = {"gardens": Gardens()}
+    remote = [{"id": 1, "name": "Moss deck", "sport_or_game": "Gardens", "cards": [{"card_id": 10, "quantity": 1}]}]
+    collection.import_cardhub_decks(remote, claims, {})
+    assert TestClient(main.app).delete(f"/api/decks/{decks(conn)[0]['id']}").status_code == 200
+    assert collection.import_cardhub_decks(remote, claims, {})["decks_added"] == 0
+    assert decks(conn) == []
