@@ -368,6 +368,7 @@ async function renderDeck(id) {
         <div class="panel add-panel" id="addPanel" hidden>
           <div class="row">
             <input id="q" placeholder="Search cards to add" size="32">
+            <select id="section" title="Only cards of this kind"><option value="">All kinds</option></select>
             <label><input type="checkbox" id="ownedOnly" checked> Owned only</label>
             <button id="go">Search</button>
           </div>
@@ -429,6 +430,8 @@ async function renderDeck(id) {
 
   async function refresh() {
     deck = await api(`/api/decks/${id}`);
+    const sec = view.querySelector('#section');
+    if (sec.options.length === 1) sec.insertAdjacentHTML('beforeend', gameOf(deck.game).sections.map((x) => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join(''));
     view.querySelector('#deckTitle').textContent = deck.name;
     const total = deck.cards.reduce((n, c) => n + c.quantity, 0);
     view.querySelector('#deckMeta').textContent = `${total} cards · ${gameOf(deck.game).label}${deck.source === 'cardhub' ? ' · from card-hub' : ''}`;
@@ -470,13 +473,15 @@ async function renderDeck(id) {
 
   async function search() {
     const q = view.querySelector('#q').value.trim();
-    const ownedOnly = view.querySelector('#ownedOnly').checked;
-    if (!q && !ownedOnly) return;
+    const ownedOnly = view.querySelector('#ownedOnly').checked, section = view.querySelector('#section').value;
     const results = view.querySelector('#results');
+    if (!q && !ownedOnly) { results.innerHTML = '<p class="muted">Type a name to search every card, or tick Owned only to list yours.</p>'; return; }
     results.innerHTML = '<p class="muted">Searching…</p>';
     try {
-      const rows = await api(`/api/games/${encodeURIComponent(deck.game)}/search?q=${encodeURIComponent(q)}&owned_only=${ownedOnly}`);
-      results.innerHTML = rows.map((c) => cardTile(c, 'add')).join('') || '<p class="muted">No matches.</p>';
+      const rows = await api(`/api/games/${encodeURIComponent(deck.game)}/search?q=${encodeURIComponent(q)}&owned_only=${ownedOnly}&section=${encodeURIComponent(section)}`);
+      results.innerHTML = rows.length
+        ? `<p class="muted results-count">${rows.length} card${rows.length === 1 ? '' : 's'}</p>${rows.map((c) => cardTile(c, 'add')).join('')}`
+        : '<p class="muted">No matches.</p>';
     } catch (e) { results.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
   }
 
@@ -509,6 +514,9 @@ async function renderDeck(id) {
   view.querySelector('#history').onclick = () => showHistory(id, refresh);
   view.querySelector('#syncMenu').onclick = () => openSyncDialog(id, refresh);
   view.querySelector('#go').onclick = search;
+  // e.g. Trainers with an empty search lists every Trainer you own: what fills a deck once its Pokémon are in
+  view.querySelector('#section').onchange = search;
+  view.querySelector('#ownedOnly').onchange = search;
   view.querySelector('#q').onkeydown = (e) => { if (e.key === 'Enter') search(); };
   view.querySelector('#rename').onclick = async () => {
     const name = prompt('Deck name', deck.name);

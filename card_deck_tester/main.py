@@ -53,16 +53,23 @@ def list_plugins():
 
 
 @app.get("/api/games/{game_key}/search")
-async def search(game_key: str, q: str = "", owned_only: bool = False):
+async def search(game_key: str, q: str = "", owned_only: bool = False, section: str = ""):
+    """Cards matching `q` by name; `section` (a game section key, e.g. trainer) narrows them. Owned only with
+    no `q` lists the whole collection (or all of one section)."""
     g = game_or_404(game_key)
     owned = collection.owned_counts(g.key)
+    in_section = lambda c: not section or c.section == section
     if owned_only:
         cards = (await g.get_cards(list(owned))).values()
         ql = q.lower()
-        return [card_json(c, owned) for c in sorted(cards, key=lambda c: c.name) if ql in c.name.lower()]
+        return [card_json(c, owned) for c in sorted(cards, key=lambda c: c.name) if ql in c.name.lower() and in_section(c)]
     if not q.strip():
         return []
-    return [card_json(c, owned) for c in await g.search(q)]
+    found = await g.search(q)
+    if section:     # search rows can be brief (no section): look the full cards up to sort them
+        full = await g.get_cards([c.id for c in found])
+        found = [full.get(c.id, c) for c in found]
+    return [card_json(c, owned) for c in found if in_section(c)]
 
 
 @app.get("/api/games/{game_key}/cards/{card_id}")
