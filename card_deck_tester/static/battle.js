@@ -95,7 +95,9 @@ async function renderBattle() {
   const gameKey = () => decks.find((d) => d.id === chosen()[0])?.game;
 
   let b = null, states = [], at = 0, timer = null, speed = 1, els = {}, zoneEls = {}, mid = null;
-  let seat = Number(localStorage.getItem('battleSeat') || 0);   // the side watched from: full size, at the bottom, hand face up
+  // Watch from player 0, player 1, or 'current' (whoever's turn it is, swapping sides each turn)
+  let watch = localStorage.getItem('battleSeat') || '0';
+  let seat = watch === 'current' ? 0 : Number(watch);   // the side shown full size, at the bottom, hand face up
   const sizeOf = (p, kind) => BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40;
   const dur = () => Math.round(450 / speed);
 
@@ -133,6 +135,11 @@ async function renderBattle() {
   }
 
   function draw(s, animate) {
+    if (watch === 'current' && s.p != null && s.p !== seat) {   // the turn passed: swap sides, without sliding every card
+      seat = s.p;
+      buildBoard();
+      animate = false;
+    }
     board.classList.toggle('bt-still', !animate);
     board.style.setProperty('--bt-dur', `${dur()}ms`);
     const kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
@@ -260,7 +267,8 @@ async function renderBattle() {
     states = btStates(b);
     scrub.max = states.length - 1;
     logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
-    $('btSeat').innerHTML = b.names.map((n, p) => `<option value="${p}"${p === seat ? ' selected' : ''}>Watch from ${esc(n)}</option>`).join('');
+    $('btSeat').innerHTML = b.names.map((n, p) => `<option value="${p}"${String(p) === watch ? ' selected' : ''}>Watch from ${esc(n)}</option>`).join('')
+      + `<option value="current"${watch === 'current' ? ' selected' : ''}>Watch the current player</option>`;
     buildBoard();
     goTo(0);
     if (autoplay) play();
@@ -272,8 +280,9 @@ async function renderBattle() {
   $('btBack').addEventListener('click', () => { pause(); goTo(at - 1); });
   $('btStart').addEventListener('click', () => { pause(); goTo(0); });
   $('btSeat').addEventListener('change', (e) => {
-    seat = Number(e.target.value);
-    localStorage.setItem('battleSeat', seat);
+    watch = e.target.value;
+    seat = watch === 'current' ? (states[at].p ?? seat) : Number(watch);
+    localStorage.setItem('battleSeat', watch);
     buildBoard();
     draw(states[at], false);
   });
@@ -287,6 +296,16 @@ async function renderBattle() {
     showCard(gameKey(), b.pieces[el.dataset.uid].card);
   });
   const onResize = () => { if (b && document.body.contains(board)) draw(states[at], false); };
+  // ← and → step back and forward, as the step buttons do (not while typing, or while a card popup steps its own list)
+  const onKey = (e) => {
+    if (!document.body.contains(board)) return document.removeEventListener('keydown', onKey);
+    if (!b || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (document.querySelector('dialog[open]') || e.target.matches('input:not([type=range]), textarea')) return;
+    e.preventDefault();   // a focused picker or the scrubber would otherwise move too
+    pause();
+    if (e.key === 'ArrowRight') goTo(at + 1, true); else goTo(at - 1);
+  };
+  document.addEventListener('keydown', onKey);
   window.addEventListener('resize', onResize);
   $('btMany').addEventListener('click', async () => {
     const out = $('btManyOut'), btn = $('btMany');
