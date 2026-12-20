@@ -406,7 +406,8 @@ async function renderDeck(id, openCard) {
             <label><input type="checkbox" id="ownedOnly" checked> Owned only</label>
             <button id="go">Search</button>
           </div>
-          <div class="results" id="results"><p class="muted">Search for cards to add. Use − on a card in the deck to take it out.</p></div>
+          <button type="button" class="dialog-x" id="clearResults" title="Clear the search and its results" aria-label="Clear search" hidden>×</button>
+          <div class="results" id="results"></div>
         </div>
         <div id="deckCards"></div>
       </section>
@@ -514,18 +515,29 @@ async function renderDeck(id, openCard) {
       <button class="small" data-inc="${esc(s.line.map((x) => x.card_id).join(' '))}" title="${s.line.length > 1 ? 'Add one of each to deck' : 'Add to deck'}">+</button></div>`).join('')}` : '';
   }
 
+  let searchSeq = 0;
+  // × on the add panel: back to an empty search box and the starting hint (a search still running is dropped)
+  function clearSearch() {
+    searchSeq++;
+    view.querySelector('#q').value = '';
+    view.querySelector('#results').innerHTML = '<p class="muted">Search for cards to add. Use − on a card in the deck to take it out.</p>';
+    view.querySelector('#clearResults').hidden = true;
+  }
+
   async function search() {
     const q = view.querySelector('#q').value.trim();
     const ownedOnly = view.querySelector('#ownedOnly').checked, section = view.querySelector('#section').value;
-    const results = view.querySelector('#results');
+    const results = view.querySelector('#results'), mine = ++searchSeq;
+    view.querySelector('#clearResults').hidden = false;
     if (!q && !ownedOnly) { results.innerHTML = '<p class="muted">Type a name to search every card, or tick Owned only to list yours.</p>'; return; }
     results.innerHTML = '<p class="muted">Searching…</p>';
     try {
       const rows = await api(`/api/games/${encodeURIComponent(deck.game)}/search?q=${encodeURIComponent(q)}&owned_only=${ownedOnly}&section=${encodeURIComponent(section)}`);
+      if (mine !== searchSeq) return;   // cleared, or a newer search started
       results.innerHTML = rows.length
         ? `<p class="muted results-count">${rows.length} card${rows.length === 1 ? '' : 's'}</p>${rows.map((c) => cardTile(c, 'add')).join('')}`
         : '<p class="muted">No matches.</p>';
-    } catch (e) { results.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+    } catch (e) { if (mine === searchSeq) results.innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
   }
 
   view.addEventListener('click', (e) => {
@@ -555,6 +567,7 @@ async function renderDeck(id, openCard) {
   view.querySelector('#history').onclick = () => showHistory(id, refresh);
   view.querySelector('#syncMenu').onclick = () => openSyncDialog(id, refresh);
   view.querySelector('#go').onclick = search;
+  view.querySelector('#clearResults').onclick = clearSearch;
   // e.g. Trainers with an empty search lists every Trainer you own: what fills a deck once its Pokémon are in
   view.querySelector('#section').onchange = search;
   view.querySelector('#ownedOnly').onchange = search;
@@ -579,6 +592,7 @@ async function renderDeck(id, openCard) {
   function showDeckCard(t) {
     showCardFrom(view.querySelectorAll('#deckCards [data-card]'), t, (x) => ({ game: deck.game, id: x.dataset.card }), { issuesFor: (cid) => cardIssues[cid] });
   }
+  clearSearch();
   await refresh();
   if (!deck.cards.length) setEditing(true);   // a new, empty deck opens ready to add cards
   if (openCard) {
