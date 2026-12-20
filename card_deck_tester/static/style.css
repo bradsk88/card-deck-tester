@@ -102,6 +102,10 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .hand-dialog img { float: none; max-width: none; margin: 0; border-radius: 0; }
 .hand-dialog h3 { margin: 12px 0 0; }
 .hand-redrew { color: var(--warning); }
+.hand-draws-details > summary { cursor: pointer; margin-top: 12px; }
+.hand-draws-details > summary h3 { display: inline; margin: 0; }
+.deck-analysis-meta { font-size: 12px; margin: 2px 0 6px; }
+#analysis .hand-chart { min-width: 0; }
 .hand-draws { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
 .hand-draw .deck-card-grid { display: block; }
 .hand-draw .deck-card-thumb img, .hand-draw .deck-card-thumb .noimg { height: 140px; width: 100%; object-fit: contain; }

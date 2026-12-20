@@ -359,9 +359,10 @@ async def deck_rows(deck_id):
     return g, [(cards[cid], q) for cid, q in entries if cid in cards]
 
 
-@app.get("/api/decks/{deck_id}/analyze")
+@app.post("/api/decks/{deck_id}/analyze")
 async def analyze(deck_id: int, n: int = 100):
-    """Draw `n` test hands (1-1000) and average what each turn achieves (the game's per-draw numbers)."""
+    """Draw `n` test hands (1-1000) and average what each turn achieves (the game's per-draw numbers).
+    The result is saved on the deck; GET .../analysis returns the latest."""
     n = max(1, min(n, 1000))
     g, rows = await deck_rows(deck_id)
     totals, measure, note = [], "", ""
@@ -374,7 +375,28 @@ async def analyze(deck_id: int, n: int = 100):
         totals += [0] * (len(turns.damage) - len(totals))
         for i, v in enumerate(turns.damage):
             totals[i] += v
-    return {"n": n, "average": [round(t / n, 1) for t in totals], "measure": measure, "note": note}
+    average = [round(t / n, 1) for t in totals]
+    with db.connect() as conn:
+        conn.execute("INSERT INTO deck_analyses (deck_id, n, measure, average, note, cards) VALUES (?, ?, ?, ?, ?, ?)",
+                     (deck_id, n, measure, json.dumps(average), note, json.dumps(versions.entries(conn, deck_id))))
+    return latest_analysis(deck_id)
+
+
+@app.get("/api/decks/{deck_id}/analysis")
+def get_analysis(deck_id: int):
+    """The deck's latest saved Analyze run (null if none), with `changed`: the deck's cards differ from then."""
+    deck_row(deck_id)
+    return latest_analysis(deck_id)
+
+
+def latest_analysis(deck_id):
+    with db.connect() as conn:
+        a = conn.execute("SELECT * FROM deck_analyses WHERE deck_id = ? ORDER BY id DESC LIMIT 1", (deck_id,)).fetchone()
+        if not a:
+            return None
+        now = versions.entries(conn, deck_id)
+    return {"n": a["n"], "measure": a["measure"], "average": json.loads(a["average"]), "note": a["note"] or "",
+            "created_at": a["created_at"].replace(" ", "T") + "Z", "changed": [list(e) for e in now] != json.loads(a["cards"])}
 
 
 @app.get("/api/decks/{deck_id}/export", response_class=PlainTextResponse)

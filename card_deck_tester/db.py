@@ -52,6 +52,17 @@ CREATE TABLE IF NOT EXISTS deck_versions (  -- a deck as it was, before a change
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS deck_analyses (  -- Analyze runs: the average per turn over n test hands
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  n INTEGER NOT NULL,                         -- hands drawn
+  measure TEXT NOT NULL,                      -- what the numbers are, e.g. damage
+  average TEXT NOT NULL,                      -- JSON [turn 1 average, turn 2, ...]
+  note TEXT,                                  -- the game's assumptions
+  cards TEXT NOT NULL,                        -- JSON [[card id, quantity], ...] the deck held
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS dropped_decks (   -- source decks deleted here, so a sync doesn't bring them back
   source TEXT NOT NULL,
   source_id TEXT NOT NULL,

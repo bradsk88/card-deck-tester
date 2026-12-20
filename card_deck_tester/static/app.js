@@ -177,7 +177,8 @@ function lineChart(values, W = 360) {
 
 // A random opening hand for a deck, in a dialog; Draw again reshuffles in place. The faint "debug" link
 // shows the drawn hand and its warnings as plain text, to paste into a bug report.
-async function showHand(deckId, game, deckName) {
+// `onAnalyzed(analysis)` is called after an Analyze run, which the server saves on the deck.
+async function showHand(deckId, game, deckName, onAnalyzed) {
   const dlg = document.createElement('dialog');
   dlg.className = 'hand-dialog';
   const thumbs = (cards) => `<div class="deck-card-grid">${cards.map((c) => `
@@ -217,10 +218,12 @@ async function showHand(deckId, game, deckName) {
         ? `<div class="hand-aside-row"><div class="hand-set-aside" style="--n:${s.cards.length}">${thumbs(s.cards)}</div>${chart}</div>`
         : `<div class="hand-set-aside">${thumbs(s.cards)}</div>`}`).join('')}
       ${chart && !h.set_aside.length ? chart : ''}
-      ${h.draws.length ? `<h3>Next ${h.draws.length} draws, one per turn</h3>
+      ${h.draws.length ? `<details class="hand-draws-details"${localStorage.getItem('handDrawsOpen') === '1' ? ' open' : ''}><summary><h3>Next ${h.draws.length} draws, one per turn</h3></summary>
         <div class="hand-draws">${h.draws.map((c, i) => `<div class="hand-draw"><div class="muted">Turn ${i + 1}</div>${thumbs([c])}
           ${c.line ? `<div class="hand-draw-line">${esc(c.line)}</div>` : ''}</div>`).join('')}</div>
-        ${h.draws_note ? `<p class="muted hand-draws-note">${esc(h.draws_note)}</p>` : ''}` : ''}`;
+        ${h.draws_note ? `<p class="muted hand-draws-note">${esc(h.draws_note)}</p>` : ''}</details>` : ''}`;
+    // The chart tells the story; the draws are for a closer look, and stay open once opened
+    body.querySelector('.hand-draws-details')?.addEventListener('toggle', (e) => localStorage.setItem('handDrawsOpen', e.target.open ? '1' : '0'));
   }
   dlg.innerHTML = `<div class="row"><h2 style="margin:0">Opening hand</h2><span class="spacer"></span>
       <label class="muted">Hands <input id="handsN" type="number" value="100" min="1" max="1000"></label>
@@ -255,7 +258,7 @@ async function showHand(deckId, game, deckName) {
     const body = dlg.querySelector('.hand-body'), n = dlg.querySelector('#handsN').value || 100;
     body.innerHTML = `<p class="muted">Drawing ${esc(String(n))} hands…</p>`;
     let a;
-    try { a = await api(`/api/decks/${deckId}/analyze?n=${encodeURIComponent(n)}`); } catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
+    try { a = await api(`/api/decks/${deckId}/analyze?n=${encodeURIComponent(n)}`, { method: 'POST' }); } catch (e) { body.innerHTML = `<p class="muted">${esc(e.message)}</p>`; return; }
     if (!a.n) { body.innerHTML = `<p class="muted">${esc(a.note)}</p>`; return; }
     report = [`Analyze debug · ${new Date().toISOString()}`, `Deck: ${deckName || ''} (id ${deckId}, game ${game})`,
       `Average ${a.measure} per turn over ${a.n} hands:`, ...a.average.map((v, i) => `  Turn ${i + 1}: ${v}`),
@@ -263,7 +266,8 @@ async function showHand(deckId, game, deckName) {
     showDebug(false);
     body.innerHTML = `<h3>Average ${esc(a.measure)} per turn over ${a.n} hands</h3>
       <div class="hand-chart hand-chart-wide">${lineChart(a.average, 640)}</div>
-      ${a.note ? `<p class="muted hand-draws-note">${esc(a.note)}</p>` : ''}`;
+      ${a.note ? `<p class="muted hand-draws-note">${esc(a.note)}</p>` : ''}<p class="muted">Saved on the deck.</p>`;
+    if (onAnalyzed) onAnalyzed(a);
   };
   dlg.querySelector('.hand-body').onclick = (e) => { const t = e.target.closest('[data-card]'); if (t) showCard(game, t.dataset.card); };
   dlg.showModal();
@@ -328,6 +332,7 @@ async function renderDeck(id) {
         <h3>Checks <span id="status" class="status"></span></h3>
         <ul class="issues" id="issues"></ul>
         <div id="suggestions"></div>
+        <div id="analysis"></div>
       </aside>
     </div>`;
 
@@ -387,6 +392,15 @@ async function renderDeck(id) {
     note.hidden = !lines.length;
     note.innerHTML = lines.map(esc).join('<br>');
     await revalidate();
+    renderAnalysis(await api(`/api/decks/${id}/analysis`));
+  }
+
+  // The latest saved Analyze run, under the checks
+  function renderAnalysis(a) {
+    const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    view.querySelector('#analysis').innerHTML = a ? `<h3>Average ${esc(a.measure)} per turn</h3>
+      <div class="muted deck-analysis-meta">${a.n} hands · ${esc(when(a.created_at))}${a.changed ? ' · <span class="hand-redrew">deck changed since; Draw hand → Analyze to update</span>' : ''}</div>
+      <div class="hand-chart">${lineChart(a.average)}</div>` : '';
   }
 
   async function revalidate() {
@@ -441,7 +455,7 @@ async function renderDeck(id) {
   issues.addEventListener('mouseleave', () => view.querySelectorAll('.deck-card-thumb.hl').forEach((el) => el.classList.remove('hl')));
 
   view.querySelector('#edit').onclick = () => setEditing(!editing);
-  view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name);
+  view.querySelector('#drawHand').onclick = () => showHand(id, deck.game, deck.name, renderAnalysis);
   view.querySelector('#history').onclick = () => showHistory(id, refresh);
   view.querySelector('#push').onclick = async (e) => {
     const btn = e.currentTarget, el = view.querySelector('#syncStatus');
