@@ -762,7 +762,9 @@ async function renderDeck(id, openCard) {
   const suggestionBar = (cid) => {
     const x = suggestions[cid];
     return x ? [...sharedHeadsUp(x.owned, x.other_decks),
-      { level: 'suggest', rule: 'suggestion', about: x.about, message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason }] : [];
+      { level: 'suggest', rule: 'suggestion', about: x.about, message: x.line.length > 1 ? `${x.reason}. Line: ${x.name}` : x.reason },
+      // the tile's off-type ribbon, said in full
+      ...(x.unpaid?.length ? [{ level: 'warning', rule: 'offtype', message: `Off-type, so ranked lower: ${x.unpaid.join('; ')}, not in the deck` }] : [])] : [];
   };
   attachTip(view.querySelector('#suggestions'), (cid) => {
     const x = suggestions[cid];
