@@ -185,6 +185,24 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
                     if cond.selector.matches(oc) and not at_copy_limit(oc):
                         suggest(oc, f"More {cond.label} for {c.name} ({count(cond.selector)} in the deck)", any_cost=True)
 
+    # Ranked below the matches above: owned cards that need no other card, with a cost the deck's
+    # resources pay; then cards and lines with a cost the deck pays only part of, naming what is missing.
+    # Other printings of the deck's cards are left to the two checks above.
+    for oc, r in owned:
+        uses = typed_pay(oc, r)
+        if not r.requirements and uses and oc.name not in deck_labels:
+            suggest(oc, f"The deck's {', '.join(resource_label(u) for u in sorted(uses))} can power it")
+    for oc, r in owned:
+        if oc.name in deck_labels or typed_pay(oc, r):
+            continue
+        have = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(oc)))
+        partial = [(cost, cost.resources - have) for cost in r.costs if cost.resources & have and cost.resources - have]
+        if partial:
+            fewest = min(len(m) for _, m in partial)
+            needs = "; ".join(f"{cost.label} needs {', '.join(resource_label(x) for x in sorted(m))} too"
+                              for cost, m in partial if len(m) == fewest)
+            suggest(oc, needs, any_cost=True)
+
     # A card that is already part of a suggested line isn't listed again on its own
     in_lines = {x["card_id"] for s in suggestions if len(s["line"]) > 1 for x in s["line"][:-1]}
     suggestions = [s for s in suggestions if s["needed"] or s["card_id"] not in in_lines]

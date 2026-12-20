@@ -190,6 +190,17 @@ def test_suggests_whole_lines_the_resources_can_power():
         ("Sproutling → Thornback → Bramblequeen", "Full line the deck's sun can power")]
 
 
+def test_starters_and_part_paid_cards_rank_below_full_matches():
+    gale = creature("g-2", "Galeback", cost=["sun", "rain"])          # the deck has Sun, not Rain
+    puddlefin = creature("r-1", "Puddlefin", cost=["rain"])           # nothing in common: not listed
+    owned = [gale, SPROUT, THORN, puddlefin, MOSS_RAT]
+    r = run(deck((POTION, 1)), owned=owned, owned_qty={c.id: 1 for c, _ in owned})
+    assert [(s["name"], s["reason"]) for s in r["suggestions"]] == [
+        ("Sproutling → Thornback", "Full line the deck's sun can power"),
+        ("Moss Clan Ratling", "The deck's sun can power it"),         # Sproutling is in the line above
+        ("Galeback", "Attack needs rain too")]
+
+
 def test_suggests_other_printings_with_new_costs():
     def sprout(id, attack, cost=("sun",)):
         card, _ = creature(id, "Sproutling")
