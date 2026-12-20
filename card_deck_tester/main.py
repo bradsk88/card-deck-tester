@@ -249,7 +249,8 @@ def list_decks():
 def create_deck(d: DeckIn):
     g = game_or_404(d.game or "")
     with db.connect() as conn:
-        cur = conn.execute("INSERT INTO decks (game, name, notes) VALUES (?, ?, ?)", (g.key, d.name, d.notes))
+        # A deck made here starts as a draft (its cards count as used once it is marked active); imports stay active
+        cur = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'draft')", (g.key, d.name, d.notes))
     return {"id": cur.lastrowid}
 
 

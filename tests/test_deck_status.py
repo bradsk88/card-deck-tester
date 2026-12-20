@@ -4,7 +4,7 @@ import pytest
 from fastapi import HTTPException
 
 from card_deck_tester import db, main
-from card_deck_tester.main import DeckStatus
+from card_deck_tester.main import DeckIn, DeckStatus
 
 
 @pytest.fixture
@@ -19,7 +19,7 @@ def decks(tmp_path, monkeypatch):
     return ids
 
 
-def test_new_decks_are_active_and_all_count(decks):
+def test_decks_without_a_status_are_active_and_all_count(decks):   # e.g. card-hub imports
     assert main.deck_row(decks["Apples"])[0]["status"] is None
     assert main.other_decks_cards(decks["Apples"], "orchard") == {"o-1": [("Pears", 2, decks["Pears"]), ("Plums", 2, decks["Plums"])]}
 
@@ -31,6 +31,12 @@ def test_draft_decks_dont_count_for_other_decks(decks):
     assert main.other_decks_cards(decks["Pears"], "orchard") == {"o-1": [("Apples", 2, decks["Apples"]), ("Plums", 2, decks["Plums"])]}
     main.set_deck_status(decks["Pears"], DeckStatus(status="active"))
     assert main.deck_row(decks["Pears"])[0]["status"] is None
+
+
+def test_a_deck_made_here_starts_as_a_draft(decks, monkeypatch):
+    monkeypatch.setattr(main, "game_or_404", lambda key: type("G", (), {"key": key})())
+    new = main.create_deck(DeckIn(game="orchard", name="Quinces"))["id"]
+    assert main.deck_row(new)[0]["status"] == "draft"
 
 
 def test_unknown_status_is_refused(decks):
