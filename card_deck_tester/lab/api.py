@@ -15,7 +15,7 @@ TRIAL_TURNS = 10   # a trial charts the deck's score on its first this many turn
 
 class TrialRequest(BaseModel):
     card_id: str               # the card on trial
-    opponent: int | None = None   # the deck it battles; None = every other legal deck of the game, in turn
+    opponent: int | None = None   # the deck it battles; None = the deck itself and the game's other active decks, in turn
     opponents: list[int] | None = None   # with opponent None: these decks in turn (a baseline's `opponents`)
     n: int = 10                # games per swap (1-200)
     out: str | None = None     # the deck card one copy of which it replaces; None = the deck as it is
@@ -27,8 +27,8 @@ class TrialRequest(BaseModel):
 @router.post("/api/decks/{deck_id}/trial")
 async def trial(deck_id: int, req: TrialRequest):
     """Trial a card in a deck: `n` test battles with one copy of `out` swapped for the card (or, with no `out`, the
-    deck as it is, to compare with). Against `opponent`, or with none, against every other deck of the game whose
-    checks pass, one per game in turn, starting over as needed (`opponents`, returned, then fixes that list for
+    deck as it is, to compare with). Against `opponent`, or with none, against the deck itself as it is and the game's
+    other active decks (`trial_opponents`), one per game in turn, starting over as needed (`opponents`, returned, then fixes that list for
     the swaps). With `outs`, one copy of each of those comes out and `ins` go in (a line: the card and what it needs;
     none: how much the deck misses a card). Every swap uses seeds seed..seed+n-1 (not the same games: one card
     changed changes every shuffle). `played_in`: {card id: the games in which it was played} for the cards put in
@@ -68,16 +68,15 @@ async def trial(deck_id: int, req: TrialRequest):
         out = await battle.play_many(g, [deck, [c for c, q in opp_rows for _ in range(q)]], names, n, req.seed,
                                      by_turn=TRIAL_TURNS, watch=watch)
     else:
-        ids = req.opponents if req.opponents is not None else await legal_opponents(deck_id, d["game"])
-        if not ids:
-            raise HTTPException(400, "No other deck of this game passes its checks yet, so there's no one to play.")
+        ids = req.opponents if req.opponents is not None else await trial_opponents(deck_id, d["game"])
         rotation, listed = [], []
         for i in ids:
             o = core.deck_row(i)[0]
             if o["game"] != g.key:
                 raise HTTPException(400, "both decks must be for the same game")
-            rotation.append(([c for c, q in (await core.deck_rows(i))[1] for _ in range(q)], o["name"]))
-            listed.append({"id": i, "name": o["name"]})
+            name = f"{o['name']} (as it is)" if i == deck_id else o["name"]
+            rotation.append(([c for c, q in (await core.deck_rows(i))[1] for _ in range(q)], name))
+            listed.append({"id": i, "name": name})
         out = await battle.play_many(g, [deck, None], [d["name"], None], n, req.seed, by_turn=TRIAL_TURNS,
                                      rotation=rotation, watch=watch)
         out["opponents"] = listed
@@ -100,10 +99,13 @@ async def get_trial_line(deck_id: int, card_id: str):
     return [{"id": c.id, "name": c.name, "image": c.image} for c in line]
 
 
-async def legal_opponents(deck_id, game):
-    """The game's other decks whose checks pass (no errors), by name."""
+async def trial_opponents(deck_id, game):
+    """Who a trial plays when no opponent is picked: the deck itself as it is (a mirror match), then the game's other
+    active decks (not drafts) that have cards, by name. Their checks don't matter: a deck with errors still plays."""
     with db.connect() as conn:
-        others = conn.execute("SELECT id FROM decks WHERE game = ? AND id != ? ORDER BY name", (game, deck_id)).fetchall()
-    return [r["id"] for r in others if (await core.validate(r["id"]))["ok"]]
+        others = conn.execute("SELECT d.id FROM decks d WHERE d.game = ? AND d.id != ? AND d.status IS NOT 'draft'"
+                              " AND EXISTS (SELECT 1 FROM deck_cards c WHERE c.deck_id = d.id) ORDER BY d.name",
+                              (game, deck_id)).fetchall()
+    return [deck_id] + [r["id"] for r in others]
 
 

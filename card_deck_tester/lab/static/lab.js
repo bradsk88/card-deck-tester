@@ -76,7 +76,7 @@ async function showTrial(game, card, deckId) {
       <p class="muted">Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.</p>
       <div class="trial-form">
         <label>Deck <select id="trDeck">${options(mine)}</select></label>
-        <label>Opponent <select id="trOpp"><option value="all"${opp === 'all' ? ' selected' : ''} title="Every other deck whose checks pass, one per game in turn, starting over as needed">All decks that pass their checks</option>${options(opp)}</select></label>
+        <label>Opponent <select id="trOpp"><option value="all"${opp === 'all' ? ' selected' : ''} title="This deck as it is (a mirror match) and your other active decks (not drafts), one per game in turn, starting over as needed">All: itself and your active decks</option>${options(opp)}</select></label>
         <label class="tr-line-opt" hidden><input type="checkbox" id="trLine" checked> Bring its line: <span></span></label>
         <label>Games per swap <input type="range" id="trN" min="2" max="100" value="${n0}"> <b id="trNOut">${n0}</b>
           <span class="muted">(more games: surer, but slower)</span></label>
@@ -123,12 +123,12 @@ async function showTrial(game, card, deckId) {
     // Cards by name, a name twice (two printings) as "2× name"
     const counted = (cs) => Object.entries(cs.reduce((m, c) => ({ ...m, [c.name]: (m[c.name] || 0) + 1 }), {}));
     const names = (cs) => counted(cs).map(([nm, q]) => (q > 1 ? `${q}× ${nm}` : nm)).join(' + ');
-    out.innerHTML = `<div class="tr-head muted">${esc(nameOf(deck))} against ${all ? 'every deck that passes its checks' : esc(nameOf(opponent))} · ${n} games per swap</div>
+    out.innerHTML = `<div class="tr-head muted">${esc(nameOf(deck))} against ${all ? 'itself and your active decks' : esc(nameOf(opponent))} · ${n} games per swap</div>
       <div class="tr-arena">
         <div class="tr-faceoff">
-          <div class="tr-card tr-in">${stack(ins)}<div class="tr-label">In: <b>${esc(names(ins))}</b></div></div>
+          <div class="tr-slot"><div class="tr-slot-head">In</div><div class="tr-card tr-in">${stack(ins)}<div class="tr-label"><b>${esc(names(ins))}</b></div></div></div>
           <div class="tr-vs busy">VS<div class="tr-badge"></div></div>
-          <div class="tr-card tr-out"><div class="noimg tr-asis">${esc(nameOf(deck))}<br>as it is</div><div class="tr-label">&nbsp;</div></div>
+          <div class="tr-slot"><div class="tr-slot-head">Out</div><div class="tr-card tr-out"><div class="noimg tr-asis">${esc(nameOf(deck))}<br>as it is</div><div class="tr-label">&nbsp;</div></div></div>
         </div>
         <div class="tr-chart-box"><div class="tr-chart-title muted">${esc(upFirst(gameOf(game).measure || 'points'))} on each of your turns</div><div class="tr-chart-slot"></div>
           <div class="compare-legend"><span><i class="tr-key-base"></i>Deck as it is</span><span><i class="tr-key-cur"></i><span class="tr-cur-label">This swap</span></span></div></div>
@@ -182,10 +182,10 @@ async function showTrial(game, card, deckId) {
           const t1 = performance.now();
           if (!skip) {
             inCard.className = 'tr-card tr-in';
-            inCard.innerHTML = sw.ins.length ? `${stack(sw.ins)}<div class="tr-label">In: <b>${esc(names(sw.ins))}</b></div>`
+            inCard.innerHTML = sw.ins.length ? `${stack(sw.ins)}<div class="tr-label"><b>${esc(names(sw.ins))}</b></div>`
               : `<div class="noimg tr-asis">Nothing in<br>(1 card short)</div><div class="tr-label">&nbsp;</div>`;
             outCard.className = 'tr-card tr-out tr-enter';
-            outCard.innerHTML = `${stack(sw.outs)}<div class="tr-label">Out: <b>${esc(names(sw.outs))}</b>${sw.outs.length === 1 && sw.outs[0].qty > 1 ? ` <span class="muted">(1 of ${sw.outs[0].qty})</span>` : ''}</div>`;
+            outCard.innerHTML = `${stack(sw.outs)}<div class="tr-label"><b>${esc(names(sw.outs))}</b>${sw.outs.length === 1 && sw.outs[0].qty > 1 ? ` <span class="muted">(1 of ${sw.outs[0].qty})</span>` : ''}</div>`;
             vs.classList.add('busy');
             badge.className = 'tr-badge'; badge.textContent = '';
             out.querySelector('.tr-cur-label').textContent = sw.ins.length ? `In ${names(sw.ins)}, out ${names(sw.outs)}` : `Without ${names(sw.outs)}`;
@@ -256,7 +256,7 @@ async function showTrial(game, card, deckId) {
         status.textContent = `${k > 1 ? '3 of 3 · ' : ''}Rechecking the ${top.length === 1 ? 'swap' : `${top.length} best swaps`} and the deck as it is on ${TRIAL_RECHECK_GAMES} new games each · ${i} of ${rechecks}: ${x === asIs ? 'the deck as it is' : `out ${names(x.outs)}`}…`;
         outCard.className = 'tr-card tr-out tr-enter';
         outCard.innerHTML = x === asIs ? `<div class="noimg tr-asis">${esc(nameOf(deck))}<br>as it is</div><div class="tr-label">&nbsp;</div>`
-          : `${stack(x.outs)}<div class="tr-label">Out: <b>${esc(names(x.outs))}</b></div>`;
+          : `${stack(x.outs)}<div class="tr-label"><b>${esc(names(x.outs))}</b></div>`;
         bar.style.transition = 'none'; bar.style.width = '0';
         void bar.offsetWidth;
         bar.style.transition = `width ${Math.round(msPerGame * TRIAL_RECHECK_GAMES)}ms linear`; bar.style.width = '92%';
@@ -267,7 +267,7 @@ async function showTrial(game, card, deckId) {
         tiles.children[i].outerHTML = `<div class="tr-tile ${cls}" title="${x === asIs ? 'The deck as it is' : `Out ${esc(names(x.outs))}`}: ${record(r)} of ${TRIAL_RECHECK_GAMES} new games">${x === asIs ? '<div class="noimg">As it is</div>' : stack(x.outs)}<b>${r.wins[0]}</b></div>`;
       };
       inCard.className = 'tr-card tr-in';
-      inCard.innerHTML = `${stack(ins)}<div class="tr-label">In: <b>${esc(names(ins))}</b></div>`;
+      inCard.innerHTML = `${stack(ins)}<div class="tr-label"><b>${esc(names(ins))}</b></div>`;
       vs.classList.add('busy');
       badge.className = 'tr-badge'; badge.textContent = '';
       out.querySelector('.tr-cur-label').textContent = 'This swap';
@@ -286,7 +286,7 @@ async function showTrial(game, card, deckId) {
       // The stage ends on the best swap
       vs.classList.remove('busy');
       outCard.className = `tr-card tr-out ${call === 'good' ? 'lose' : call === 'bad' ? 'win' : 'tie'}`;
-      outCard.innerHTML = `${stack(best.outs)}<div class="tr-label">Best swap: out <b>${esc(names(best.outs))}</b></div>`;
+      outCard.innerHTML = `${stack(best.outs)}<div class="tr-label">Best swap: <b>${esc(names(best.outs))}</b></div>`;
       inCard.className = `tr-card tr-in ${call === 'good' ? 'win' : call === 'bad' ? 'lose' : 'tie'}`;
       badge.className = `tr-badge ${call}`;
       badge.textContent = `${signed(diff)} win${Math.abs(diff) === 1 ? '' : 's'}`;
@@ -351,7 +351,7 @@ async function showBestDeck(game, card) {
   dlg.className = 'best-dialog lab-dialog';
   dlg.innerHTML = `${LAB_TAG}<h2>Best deck for ${esc(card.name)}</h2>
     <div class="best-setup">
-      <p class="muted">Each of your ${decks.length} decks tries ${esc(card.name)} in place of each of its cards (bringing what it needs first, if anything), with test battles against your other decks that pass their checks. Each deck's best swap and the deck as it is then replay ${TRIAL_RECHECK_GAMES} new games, and the decks rank by what that swap gains.</p>
+      <p class="muted">Each of your ${decks.length} decks tries ${esc(card.name)} in place of each of its cards (bringing what it needs first, if anything), with test battles against itself as it is and your other active decks. Each deck's best swap and the deck as it is then replay ${TRIAL_RECHECK_GAMES} new games, and the decks rank by what that swap gains.</p>
       <label>Games per swap <input type="range" id="bdN" min="2" max="50" value="${n0}"> <b id="bdNOut">${n0}</b>
         <span class="muted">(more games: surer, but slower)</span></label>
       <div class="dialog-actions"><button type="button" class="primary" id="bdRun">Find the best deck</button></div>
@@ -373,7 +373,7 @@ async function showBestDeck(game, card) {
     localStorage.setItem('bestDeckGames', n);
     $d('.best-setup').hidden = true;
     const out = $d('.best-out');
-    out.innerHTML = `<div class="muted best-head">${n} games per swap · against your other decks that pass their checks</div>
+    out.innerHTML = `<div class="muted best-head">${n} games per swap · against itself and your active decks</div>
       <div class="best-stamp-slot"></div>
       <ol class="best-rows">${decks.map((d) => `<li class="best-row stencil" data-deck="${d.id}"><span class="best-name">${esc(d.name)}</span>
         <span class="best-what muted">Waiting</span><span class="best-gain"></span><div class="tr-progress"><i></i></div></li>`).join('')}</ol>
@@ -437,7 +437,7 @@ async function showBestDeck(game, card) {
         row.querySelector('.best-gain').innerHTML = `<b>${labSigned(gain)}</b> <span class="muted">${best2.wins[0]} vs ${base2.wins[0]}</span>`;
         // The rest of the decks, at this pace
         const left = decks.length - decks.indexOf(d) - 1;
-        if (left) out.querySelector('.best-head').textContent = `${n} games per swap · against your other decks that pass their checks · about ${Math.max(1, Math.round((performance.now() - t0) / (decks.indexOf(d) + 1) * left / 60000))} min left`;
+        if (left) out.querySelector('.best-head').textContent = `${n} games per swap · against itself and your active decks · about ${Math.max(1, Math.round((performance.now() - t0) / (decks.indexOf(d) + 1) * left / 60000))} min left`;
       } catch (err) {
         if (!live()) return;
         row.classList.remove('busy'); row.classList.add('skipped');
@@ -445,7 +445,7 @@ async function showBestDeck(game, card) {
       }
     }
     if (!live()) return;
-    out.querySelector('.best-head').textContent = `${n} games per swap · against your other decks that pass their checks · ${Math.round((performance.now() - t0) / 1000)} s`;
+    out.querySelector('.best-head').textContent = `${n} games per swap · against itself and your active decks · ${Math.round((performance.now() - t0) / 1000)} s`;
     const list = out.querySelector('.best-rows');
     results.sort((a, b) => a.never - b.never || b.gain - a.gain);
     results.forEach((x) => list.append(out.querySelector(`[data-deck="${x.d.id}"]`)));

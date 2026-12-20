@@ -161,18 +161,20 @@ def test_trial_swaps_one_copy_of_each_deck_card(tmp_path, monkeypatch):
         run(lab_api.trial(mine, lab_api.TrialRequest(card_id="o-3", opponent=opp, out="o-9")))
 
 
-def test_trial_against_all_plays_the_other_legal_decks_in_turn(tmp_path, monkeypatch):
+def test_trial_against_all_plays_itself_and_the_other_active_decks_in_turn(tmp_path, monkeypatch):
     from card_deck_tester import db, main
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
     db.init()
     with db.connect() as c:
-        ids = [c.execute("INSERT INTO decks (game, name) VALUES ('orchard', ?)", (n,)).lastrowid for n in ("Apples", "Figs", "Pears")]
-        for i in ids:
+        ids = [c.execute("INSERT INTO decks (game, name) VALUES ('orchard', ?)", (n,)).lastrowid for n in ("Apples", "Figs", "Pears", "Plums", "Empty")]
+        for i in ids[:4]:
             c.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, 'o-1', 10)", (i,))
+        c.execute("UPDATE decks SET status = 'draft' WHERE id = ?", (ids[3],))
     monkeypatch.setattr(main, "game_or_404", lambda key: TrialOrchard())
     base = run(lab_api.trial(ids[0], lab_api.TrialRequest(card_id="o-3", n=5)))
-    assert [o["name"] for o in base["opponents"]] == ["Figs", "Pears"]     # not the deck on trial
-    assert [g for _, g in base["per_opponent"]] == [3, 2] and base["wins"][0] == sum(w for w, _ in base["per_opponent"])
+    # The deck itself (a mirror match) and the other active decks with cards: not the draft, not the empty deck
+    assert [o["name"] for o in base["opponents"]] == ["Apples (as it is)", "Figs", "Pears"]
+    assert [g for _, g in base["per_opponent"]] == [2, 2, 1] and base["wins"][0] == sum(w for w, _ in base["per_opponent"])
     swap = run(lab_api.trial(ids[0], lab_api.TrialRequest(card_id="o-3", n=5, out="o-1", opponents=[ids[2]])))
     assert swap["opponents"] == [{"id": ids[2], "name": "Pears"}] and swap["per_opponent"][0][1] == 5
 
