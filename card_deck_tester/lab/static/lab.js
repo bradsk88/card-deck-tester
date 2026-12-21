@@ -561,6 +561,7 @@ async function showBuildDeck(game, card) {
     const mine = new Map();
     for (const i of swapped) for (const x of pairs[i].ins) mine.set(x.id, `Your pick, in place of ${pairs[i].outs.map((o) => `one ${o.name}`).join(' and ')}`);
     $d('.wiz-3').innerHTML = `<p class="muted"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards${swapped.length ? ` · ${swapped.length} of your picks in it` : ''}</p>
+      ${total < built.size ? `<p class="trial-warn">⚠ ${built.size - total} short: your collection has nothing more that fits${localStorage.getItem('labBuildInUse') !== '0' ? '' : ' and is free'}. Create makes it as it is${localStorage.getItem('labBuildFill') !== '0' ? '' : '; "Top up a short deck" in step 1 fills it with resource cards'}.</p>` : ''}
       <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div></div>`).join('')}</div>
       <div class="wiz-foot"><button type="button" data-go="2">‹ Back</button><button type="button" class="primary" id="bCreate">Create</button></div>`;
   }
