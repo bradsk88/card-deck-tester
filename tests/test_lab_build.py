@@ -117,3 +117,19 @@ def test_support_share():
     potion, prules = CARDS["p1"]
     assert support_share([[(sun, 1, rules), (sprout, 2, srules), (potion, 1, prules)]]) == .25
     assert support_share([]) == 1 / 3
+
+
+def test_selection_rounds_try_support_cards_the_deck_lacks(tmp_path, monkeypatch):
+    # lab-candidates answered 500 on every round (an await in a generator expression), so no round was played
+    from card_deck_tester import db
+    from card_deck_tester.lab import api
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    monkeypatch.setattr(game, "_games", {"garden-build": Garden()})
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(OWNED))
+    with db.connect() as conn:
+        deck = conn.execute("INSERT INTO decks (game, name, status) VALUES ('garden-build', 'Lab', 'lab')").lastrowid
+        conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
+                         [(deck, "c1", 1), (deck, "c2", 1), (deck, "k1", 2)])
+    cands = asyncio.run(api.lab_candidates(deck))
+    assert [c["name"] for c in cands if c["reason"] == "A card with no cost not in the deck"] == ["Grow Potion"]

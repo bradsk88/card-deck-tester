@@ -201,7 +201,8 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
     # a quarter of the round's places, the most owned first
     listed = {x["id"] for x in out} | {c.id for c, _ in rows}
     pool = await g.get_cards([cid for cid in owned if cid not in listed and free(cid) > 0])
-    support = sorted((c for c in pool.values() if is_support(await g.rules_for(c)) and not (await g.rules_for(c)).requirements),
+    prules = {cid: await g.rules_for(c) for cid, c in pool.items()}
+    support = sorted((c for c in pool.values() if is_support(prules[c.id]) and not prules[c.id].requirements),
                      key=lambda c: (-free(c.id), c.name))
     support = [{"id": c.id, "name": c.name, "image": c.image, "reason": f"{g.support_label} not in the deck",
                 "line": [{"id": c.id, "name": c.name}]} for c in support][:max(1, limit // 4)]
