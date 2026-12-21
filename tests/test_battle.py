@@ -106,6 +106,15 @@ def test_swap_trades_places():
     assert t.zone(0, "front") == [b] and t.zone(0, "rows") == [a] and a.zone == "rows"
 
 
+def test_reveal_and_flip_are_ops_on_the_table():
+    t = Table(ZONES, [[SAPLING], []], ["A", "B"], seed=1)
+    (a,) = t.zone(0, "deck")
+    with t.step("A plays Sapling."):
+        t.reveal(a)
+        heads = t.flip("Who goes first")
+    assert t.steps[-1]["ops"] == [{"op": "reveal", "uid": a.uid}, {"op": "flip", "heads": heads, "label": "Who goes first"}]
+
+
 def test_play_many_counts_wins_and_turns():
     r = run(battle.play_many(Orchard(), [deck(), deck()], ["A", "B"], 20))
     assert r["n"] == 20 and sum(r["wins"]) + r["draws"] == 20 and r["wins"][0] == 20 and r["avg_turns"] == 7

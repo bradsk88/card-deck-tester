@@ -149,7 +149,7 @@ async function renderBattle(deckId) {
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
     board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span></div>${side(seat)}
-      <div class="bt-banner" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
+      <div class="bt-banner" hidden></div><div class="bt-flips" hidden></div><div class="bt-show" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
     zoneEls = {};
     board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
     mid = board.querySelector('.bt-mid');
@@ -235,32 +235,77 @@ async function renderBattle(deckId) {
     if (!banner.hidden) banner.textContent = s.winner === null ? 'Draw' : `${b.names[s.winner]} wins`;
   }
 
-  // One-off effects for a step played forwards: lunges, coin flips, shuffles
+  // One-off effects for a step played forwards: lunges, coin flips, shuffles, a card the other side plays shown
+  // up close. -> how long they take (ms), so the next step waits for them
+  let shows = [];
+  function clearShows() {
+    shows.forEach(clearTimeout);
+    shows = [];
+    board.querySelectorAll('.bt-flips, .bt-show').forEach((x) => { x.hidden = true; });
+  }
+  const later = (ms, f) => shows.push(setTimeout(f, ms));
+  // Coins spin one after another in the middle of the table and land heads or tails; then the count
+  function coins(flips) {
+    const box = board.querySelector('.bt-flips'), per = Math.round(900 / speed);
+    const gap = Math.min(per * 0.6, 3000 / flips.length / speed);
+    const label = flips[0].label, heads = flips.filter((o) => o.heads).length;
+    const sum = flips.length === 1 ? (heads ? 'Heads' : 'Tails') : `${heads} heads of ${flips.length}`;
+    box.innerHTML = `${label ? `<div class="bt-flips-label">${esc(label)}</div>` : ''}<div class="bt-coins">${flips.map(() =>
+      '<div class="bt-coin3d"><div class="h">H</div><div class="t">T</div></div>').join('')}</div><div class="bt-flips-sum">&nbsp;</div>`;
+    box.style.top = `${mid.offsetTop + mid.offsetHeight / 2}px`;
+    box.hidden = false;
+    box.querySelectorAll('.bt-coin3d').forEach((c, i) => {
+      const end = flips[i].heads ? 1800 : 1980;     // whole turns, plus a half turn for tails
+      c.style.transform = 'rotateY(0deg)';
+      c.animate([{ transform: 'rotateY(0deg) translateY(0)' }, { transform: `rotateY(${end / 2}deg) translateY(-30px)` }, { transform: `rotateY(${end}deg) translateY(0)` }],
+        { duration: per, delay: i * gap, easing: 'ease-out', fill: 'forwards' });
+    });
+    const landed = (flips.length - 1) * gap + per;
+    later(landed, () => { box.querySelector('.bt-flips-sum').textContent = sum; });
+    const hold = Math.round(700 / speed);
+    later(landed + hold, () => { box.hidden = true; });
+    board.querySelector('.bt-coin').textContent = `${label ? label + ': ' : ''}${sum}`;
+    return landed + hold;
+  }
+  // A card the other side plays, large in the middle of the table for 2 seconds so you can read it (games you play)
+  function reveal(uid, after) {
+    const box = board.querySelector('.bt-show'), card = b.cards[b.pieces[uid].card];
+    box.innerHTML = card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}">` : `<span>${esc(card.name)}</span>`;
+    later(after, () => {
+      box.hidden = false;
+      box.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }], { duration: 200, easing: 'ease-out' });
+    });
+    later(after + 2000, () => { box.hidden = true; });
+    return after + 2000;
+  }
   function effects(step) {
-    const coin = board.querySelector('.bt-coin');
-    coin.textContent = '';
+    board.querySelector('.bt-coin').textContent = '';
+    let need = 0;
+    const flips = step.ops.filter((o) => o.op === 'flip');
+    if (flips.length) need = coins(flips);
     for (const op of step.ops) {
       if (op.op === 'hit') {
         const a = els[op.uid], t = els[op.on];
         const dx = (parseFloat(t.style.left) - parseFloat(a.style.left)) * 0.3, dy = (parseFloat(t.style.top) - parseFloat(a.style.top)) * 0.3;
         a.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: dur() * 1.2 });
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
-      } else if (op.op === 'flip') {
-        coin.textContent = `${op.label ? op.label + ': ' : ''}${op.heads ? 'Heads' : 'Tails'}`;
-        coin.animate([{ transform: 'rotateX(0)' }, { transform: 'rotateX(720deg)' }], { duration: dur() * 1.5 });
+      } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
+        need = reveal(op.uid, need);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
           els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });
         }
       }
     }
+    return need;
   }
 
   // --- Moving through the game ---
   function goTo(i, play) {
     at = Math.max(0, Math.min(states.length - 1, i));
+    clearShows();
     draw(states[at], true);
-    if (play && at > 0) effects(b.steps[at - 1]);
+    const need = play && at > 0 ? effects(b.steps[at - 1]) : 0;
     scrub.value = at;
     logEl.querySelectorAll('li.now').forEach((li) => li.classList.remove('now'));
     const li = logEl.querySelector(`li[data-i="${at - 1}"]`) || [...logEl.querySelectorAll('li')].filter((x) => Number(x.dataset.i) < at).pop();
@@ -271,6 +316,7 @@ async function renderBattle(deckId) {
     }
     $('btStatus').textContent = `Step ${at} of ${states.length - 1} · seed ${b.seed}`;
     if (live) markMoves();
+    return need;
   }
 
   // --- Playing it yourself ---
@@ -374,7 +420,12 @@ async function renderBattle(deckId) {
     scrub.max = states.length - 1;
     logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
     if (first) { buildBoard(); fit(); }
-    if (from === null) { goTo(states.length - 1); busy = false; showMove(); return; }
+    if (from === null) {
+      goTo(states.length - 1);
+      const flips = first ? b.steps.flatMap((st) => st.ops.filter((o) => o.op === 'flip')) : [];
+      if (flips.length) coins(flips);     // who goes first, flipped before your first choice
+      busy = false; showMove(); return;
+    }
     goTo(from);
     $('btToggle').textContent = '⏸';
     timer = setTimeout(tick, 150 / speed);   // tick shows the next move when it reaches the end
@@ -401,9 +452,9 @@ async function renderBattle(deckId) {
   function pause() { clearTimeout(timer); timer = null; $('btToggle').textContent = '▶'; }
   function tick() {
     if (at >= states.length - 1) { pause(); if (live) { busy = false; showMove(); } return; }
-    goTo(at + 1, true);
-    const step = b.steps[at - 1], slow = step.ops.some((o) => ['turn', 'hit', 'flip', 'end'].includes(o.op));
-    timer = setTimeout(tick, (slow ? 1100 : 650) / speed);
+    const need = goTo(at + 1, true);
+    const step = b.steps[at - 1], slow = step.ops.some((o) => ['turn', 'hit', 'end'].includes(o.op));
+    timer = setTimeout(tick, Math.max((slow ? 1100 : 650) / speed, need + 150));
   }
   function play() {
     if (at >= states.length - 1) goTo(0);
