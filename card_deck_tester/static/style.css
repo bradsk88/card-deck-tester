@@ -266,10 +266,10 @@ button.link:hover { text-decoration: underline; }
 .bt-player.compact .bt-area { gap: 4px; }
 .bt-player.compact .bt-zlabel { font-size: 10px; }
 .bt-player.top .bt-area { flex-direction: column-reverse; }
-.bt-tallrow { display: flex; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }
+.bt-tallrow { display: flex; justify-content: center; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }     /* the tall card and its lines together, centred (no empty third beside them) */
 .bt-player.top .bt-tallrow { align-items: flex-end; }     /* the other side's tall card stands over yours, head to head */
 .bt-tallrow > .bt-zone { width: auto; flex: none; }
-.bt-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.bt-lines { flex: 0 1 var(--bt-lines-w, 100%); min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .bt-player.compact .bt-lines { gap: 4px; }
 .bt-player.top .bt-lines { flex-direction: column-reverse; }
 .bt-lines .bt-slots { justify-content: flex-start; }     /* rows gather next to the tall card */
@@ -288,6 +288,7 @@ button.link:hover { text-decoration: underline; }
 .bt-zone.bt-k-hand .bt-slots { gap: 0; }
 /* the zone the game turns on: lit frame round its card, its label above in the accent colour */
 .bt-zone.bt-main-zone .bt-slot { outline: 2px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 calc(18px * var(--k)) rgba(224, 180, 58, 0.45); }
+.bt-player.top .bt-zone.bt-main-zone.empty .bt-slot { outline: 2px dashed rgba(224, 180, 58, 0.35); box-shadow: none; }     /* the other side's, empty: faint, not lit */
 .bt-zone.bt-main-zone > .bt-zlabel { color: var(--accent); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
 .bt-zone.bt-k-spread .bt-slots { display: grid; gap: 4px; justify-content: center; }
 .bt-mid { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 24px; color: var(--muted); border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); margin: 4px 0; }

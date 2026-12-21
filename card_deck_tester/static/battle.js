@@ -195,6 +195,14 @@ async function renderBattle(deckId) {
     const kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
     // Empty slots, one per top-level card (a "slot" zone always keeps one); tall zones last, sized to the lines beside them
     tallW = {};
+    // the lines beside a tall card are as wide as your widest sized line (a full Bench), both sides alike: the two tall
+    // cards stand head to head, and the lines don't stretch across the table leaving an empty third
+    const tallZ = b.zones.find((z) => z.tall);
+    const linesW = !tallZ ? 0 : Math.max(0, ...[...new Set(b.zones.filter((z) => z.area === tallZ.area && !z.tall).map((z) => z.line))].map((n) => {
+      const zs = b.zones.filter((z) => z.area === tallZ.area && !z.tall && z.line === n);
+      return zs.reduce((sum, z) => sum + (z.size ? z.size * (sizeOf(seat, z.kind) + 6) - 6 : 0), 0) + (zs.length - 1) * Math.round(24 * k);
+    }));
+    if (linesW > 0) board.style.setProperty('--bt-lines-w', `${linesW}px`); else board.style.removeProperty('--bt-lines-w');
     // tall zones last, yours before the other side's: theirs is drawn as big as yours, head to head
     const rank = (key) => (kinds[key.split('/')[1]].tall ? 1 + (Number(key.split('/')[0]) !== seat) : 0);
     const order = Object.entries(zoneEls).sort(([x], [y]) => rank(x) - rank(y));
@@ -216,6 +224,14 @@ async function renderBattle(deckId) {
       if (slots.children.length !== n) slots.innerHTML = Array(n).fill('<div class="bt-slot"></div>').join('');
       // sized every draw: fit draws at a few sizes, and a slot kept from a bigger one left its card in a corner
       for (const c of slots.children) Object.assign(c.style, { width: `${w}px`, height: `${h}px` });
+      const lines = z.kind === 'hand' && zel.closest('.bt-lines');
+      if (lines) {     // a hand beside a tall card spreads into the free room away from it before it overlaps
+        Object.assign(zel.style, { width: '', marginLeft: '', marginRight: '' });
+        const area = lines.closest('.bt-area').getBoundingClientRect(), r = lines.getBoundingClientRect();
+        const free = tallSide === 'right' ? r.left - area.left : area.right - r.right;
+        const over = Math.round(Math.max(0, Math.min(n * (w + 6) - 6 - r.width, free)));
+        if (over) Object.assign(zel.style, { width: `${r.width + over}px`, [tallSide === 'right' ? 'marginLeft' : 'marginRight']: `${-over}px` });
+      }
       if (z.kind === 'hand' && n > 1) {     // a big hand overlaps to fit
         const room = zel.clientWidth - w, step = Math.min(w + 6, room / (n - 1));
         [...slots.children].forEach((c, i) => { c.style.width = `${i < n - 1 ? Math.max(8, step) : w}px`; });
