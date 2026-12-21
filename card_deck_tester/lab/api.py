@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from .. import battle, db
 from .. import main as core
 from ..checks import check_deck
-from .build import build_deck, copy_cap, resource_share
+from .build import build_deck, copy_cap, is_support, resource_share, support_share
 from .lines import trial_line
 
 router = APIRouter()
@@ -142,7 +142,12 @@ async def lab_build(game_key: str, req: BuildRequest):
         rows = (await core.deck_rows(i))[1]
         decks.append([(c, q, await g.rules_for(c)) for c, q in rows])
     others = core.other_decks_cards(-1, g.key)
-    built = await build_deck(g, card, others, req.include_in_use, req.fill_uncapped, resource_share(decks), seen)
+    favour = {}   # card id: how many of the user's decks hold it
+    for d in decks:
+        for c, _, _ in d:
+            favour[c.id] = favour.get(c.id, 0) + 1
+    built = await build_deck(g, card, others, req.include_in_use, req.fill_uncapped, resource_share(decks), seen,
+                             support_share(decks), favour)
     name = f"{card.name} (Deck Lab)"
     with db.connect() as conn:
         deck_id = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'lab')",
@@ -166,7 +171,8 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
     """Cards a selection round may swap into the deck, best first: the deck checks' suggestions from the collection
     (a card, or with what it needs first, its line) that the deck's resources can pay for, with a free copy of each
     card of the line (or, with `include_in_use`, any owned copy), and, for a resource card, that provide only what the deck's do; then another copy of each deck card that isn't a resource card, while owned
-    copies and the copy limit allow. -> [{id, name, image, reason, line: [{id, name}], prerequisites first, the card
+    copies and the copy limit allow; a quarter of the places go to owned support cards the deck lacks (`is_support`).
+    -> [{id, name, image, reason, line: [{id, name}], prerequisites first, the card
     last}]"""
     g, rows = await core.deck_rows(deck_id)
     others = core.other_decks_cards(deck_id, g.key)
@@ -191,7 +197,16 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
         if not rules[c.id].provides and q < free(c.id) and (cap is None or q < cap):
             out.append({"id": c.id, "name": c.name, "image": c.image, "reason": f"Another copy ({q} in the deck)",
                         "line": [{"id": c.id, "name": c.name}]})
-    return out[:max(1, limit)]
+    # Support cards (no cost, no resource) the deck lacks: no check suggests one, so a round would never try them;
+    # a quarter of the round's places, the most owned first
+    listed = {x["id"] for x in out} | {c.id for c, _ in rows}
+    pool = await g.get_cards([cid for cid in owned if cid not in listed and free(cid) > 0])
+    support = sorted((c for c in pool.values() if is_support(await g.rules_for(c)) and not (await g.rules_for(c)).requirements),
+                     key=lambda c: (-free(c.id), c.name))
+    support = [{"id": c.id, "name": c.name, "image": c.image, "reason": f"{g.support_label} not in the deck",
+                "line": [{"id": c.id, "name": c.name}]} for c in support][:max(1, limit // 4)]
+    limit = max(1, limit)
+    return out[:limit - len(support)] + support if support else out[:limit]
 
 
 @router.post("/api/decks/{deck_id}/lab-finish")

@@ -24,11 +24,25 @@ def resource_share(decks):
     return sum(shares) / len(shares) if shares else .25
 
 
-async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True, share=None, seen=()):
+def is_support(rules):
+    """A card with no cost that provides no resource (a one-off effect): the checks never suggest one for its costs."""
+    return not rules.costs and not rules.provides
+
+
+def support_share(decks):
+    """The share of a deck that is support cards (`is_support`), from the user's decks ([[(Card, qty, CardRules)]]);
+    1/3 if none."""
+    shares = [sum(q for _, q, r in d if is_support(r)) / total for d in decks if (total := sum(q for _, q, _ in d))]
+    return sum(shares) / len(shares) if shares else 1 / 3
+
+
+async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True, share=None, seen=(),
+                     support=None, favour=None):
     """A first deck around `card` from the collection: the card and its line, then the collection's best suggestions
     (the deck checks' ranking) one copy each until about a third of the deck is different cards, then resource cards
-    for what the deck's costs need (`share` of the deck, default 1/4), then more copies of its cards, in the order
-    they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
+    for what the deck's costs need (`share` of the deck, default 1/4), then support cards (`is_support`: `support` of
+    the deck, default 1/3; the ones more of the user's decks hold first, `favour` {card id: decks}, then the most
+    owned, one copy of each in turn), then more copies of its cards, in the order they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
     [(deck name, qty, ...)]}, the other active decks) use. With `fill_uncapped`, a deck still short is topped up
     with resource cards that have no copy limit, owned or not, up to twice `share` (from the collection or `seen`, cards the user's decks
     hold). A card whose requirement has a `ratio` never has more copies than what that requirement's first route
@@ -151,6 +165,22 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
                     break
         if not grew:
             break
+    def meets(c):
+        held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
+        return all(any(all(sum(1 for x in held if cond.selector.matches(x)) >= cond.min for cond in route.conditions)
+                       for route in req.routes) for req in rules[c.id].requirements)
+    # 3b. Support cards: no deck card's costs or wants name them, so they would come in only to fill a deck still short
+    favour = favour or {}
+    goal_s = round(size * (support if support is not None else 1 / 3))
+    held_s = lambda: sum(q for cid, q in deck.items() if is_support(rules[cid]))
+    picks = sorted((c for c in pool.values() if is_support(rules[c.id]) and meets(c)),
+                   key=lambda c: (-favour.get(c.id, 0), -avail.get(c.id, 0), c.name))
+    grew = True
+    while held_s() < goal_s and grew:
+        grew = False
+        for c in picks:
+            if held_s() < goal_s and add(c, f"{game.support_label} for the deck"):
+                grew = True
     # 4. More copies of the deck's cards, in the order they came in; still short, more suggestions and copies
     def more_copies():
         grew = True
@@ -165,10 +195,6 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
         more_copies()
     # Still short: other owned cards the deck's resources suit (ones with no cost first), as many copies as fit, each
     # with what it needs first (its line); one whose needs the collection can't meet stays out
-    def meets(c):
-        held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
-        return all(any(all(sum(1 for x in held if cond.selector.matches(x)) >= cond.min for cond in route.conditions)
-                       for route in req.routes) for req in rules[c.id].requirements)
     for c in sorted((c for c in pool.values() if c.id not in deck and not rules[c.id].provides and on_kind(c)),
                     key=lambda c: (bool(rules[c.id].costs), -avail.get(c.id, 0))):
         if c.id in deck:   # came in with another card's line

@@ -5,7 +5,7 @@ import asyncio
 
 from card_deck_tester import main  # noqa: F401  (main first: lab imports it)
 from card_deck_tester import collection, game
-from card_deck_tester.lab.build import build_deck, copy_cap, resource_share
+from card_deck_tester.lab.build import build_deck, copy_cap, resource_share, support_share
 from card_deck_tester.model import (Card, CardRules, Condition, Cost, Limit, Provides, Requirement, Route, Section,
                                     Selector)
 
@@ -30,6 +30,7 @@ CARDS = dict((c.id, (c, r)) for c, r in [
     creature("c4", "Ember", ("rain",), ()),   # one cost only Rain pays, one any crystal pays
     creature("c5", "Bramblequeen", ("sun",), grows_from="Seedling"),   # nothing owned grows into it
     (Card("p1", "Grow Potion", "spell", tags={"spell"}), CardRules()),
+    (Card("p2", "Seed Bag", "spell", tags={"spell"}), CardRules()),   # owned only where a test says so
     crystal("k1", "sun"),
     crystal("k2", "rain"),
 ])
@@ -55,10 +56,10 @@ class Garden(game.Game):
 OWNED = {"c5": 2, "c1": 3, "c2": 2, "c3": 3, "c4": 2, "p1": 3, "k1": 2, "k2": 4}
 
 
-def build(monkeypatch, others=None, include_in_use=True, seen=(), owned=OWNED):
+def build(monkeypatch, others=None, include_in_use=True, seen=(), owned=OWNED, support=None, favour=None):
     monkeypatch.setattr(collection, "owned_counts", lambda key: dict(owned))
     g = Garden()
-    return asyncio.run(build_deck(g, CARDS["c2"][0], others or {}, include_in_use, True, .25, seen))
+    return asyncio.run(build_deck(g, CARDS["c2"][0], others or {}, include_in_use, True, .25, seen, support, favour))
 
 
 def counts(built):
@@ -99,3 +100,20 @@ def test_copy_cap_and_resource_share():
     sprout, srules = CARDS["c1"]
     assert resource_share([[(sun, 1, rules), (sprout, 3, srules)]]) == .25
     assert resource_share([]) == .25
+
+
+def test_build_takes_support_cards_before_more_copies(monkeypatch):
+    # Spells have no cost, so no check suggests them; the fill gives them their share before the extra copies
+    built = build(monkeypatch, owned={**OWNED, "c1": 4, "p2": 3}, support=.1, favour={"p2": 2, "p1": 1})
+    support = [c.name for c, why in built["steps"] if why == "A card with no cost for the deck"]
+    assert support == ["Seed Bag", "Grow Potion"]   # 2 of 20; the one more of the user's decks hold first
+    first_copy = next(i for i, (_, why) in enumerate(built["steps"]) if why == "Another copy")
+    assert max(i for i, (_, why) in enumerate(built["steps"]) if why == "A card with no cost for the deck") < first_copy
+
+
+def test_support_share():
+    sun, rules = CARDS["k1"]
+    sprout, srules = CARDS["c1"]
+    potion, prules = CARDS["p1"]
+    assert support_share([[(sun, 1, rules), (sprout, 2, srules), (potion, 1, prules)]]) == .25
+    assert support_share([]) == 1 / 3
