@@ -404,3 +404,13 @@ button.link:hover { text-decoration: underline; }
 .pick-tile .pick-noimg { display: flex; align-items: center; justify-content: center; background: var(--line); }
 .pick-tile small { font-size: 11px; color: var(--muted); }
 .pick-tile.off { opacity: 0.5; cursor: not-allowed; }
+
+/* cards to pick from that aren't on the table (e.g. a deck search): pictures, click one to take it */
+dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: fixed; }
+.bt-pickdlg h3 { margin: 0 32px 12px 0; }
+.bt-pickgrid { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; max-height: 70vh; overflow: auto; }
+.bt-pickcard { padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; cursor: pointer; width: 180px; }
+.bt-pickcard:hover:not([disabled]) { border-color: var(--accent); box-shadow: 0 0 12px rgba(224, 180, 58, 0.7); }
+.bt-pickcard img { float: none; margin: 0; max-width: none; width: 100%; display: block; border-radius: 8px; }
+.bt-pickcard span { display: flex; align-items: center; justify-content: center; height: 250px; background: #3a3f4b; border-radius: 8px; padding: 6px; }
+.bt-pickrest { display: flex; justify-content: center; gap: 10px; margin-top: 16px; }

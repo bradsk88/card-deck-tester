@@ -530,15 +530,39 @@ async function renderBattle(deckId) {
       return;
     }
     const opts = b.pending.options;
+    pickDialog(opts.some((o) => o.pick) ? b.pending : null);
     const button = (o) => `<button class="small${o.off ? ' bt-off' : ''}" data-choice="${esc(o.id)}"${o.off ? ' disabled' : ''}
       title="${esc(o.off || o.note || '')}">${esc(o.label)}${o.off ? `<small>${esc(o.off)}</small>` : o.note ? `<small>${esc(o.note)}</small>` : ''}${o.off && o.note && o.report ? `<small>${esc(o.note)}</small>` : ''}</button>${reportLink(o)}`;
     const free = (o) => !o.uids.length || o.id.startsWith('attack:');
     const turn = opts.some((o) => o.id === 'end');
     let body;
-    if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
+    if (opts.some((o) => o.pick)) body = `<button class="small primary" data-pickopen>Show the cards (${opts.filter((o) => o.pick).length})</button>${opts.filter((o) => !o.pick).map(button).join('')}`;
+    else if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
     else body = `<p class="muted">Click a card to see it up close and what it can do; glowing ones can do something now${hovers() ? ' (the top half of one in your hand does it straight away)' : ''}.</p>`;
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
     box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
+  }
+  // Cards to pick from that aren't on view (e.g. from the deck): their pictures in a dialog, each one a click to take;
+  // closing it (× or a click outside) leaves the choice in the panel, with a button to open it again
+  let pickDlg = null;
+  function pickDialog(pending, open = true) {
+    if (!pending) { if (pickDlg?.open) pickDlg.close(); return; }
+    if (!pickDlg) {
+      pickDlg = document.createElement('dialog');
+      pickDlg.className = 'bt-pickdlg';
+      document.body.appendChild(pickDlg);
+      pickDlg.addEventListener('click', (e) => {
+        if (e.target === pickDlg || e.target.closest('.dialog-x')) return pickDlg.close();
+        const t = e.target.closest('[data-choice]');
+        if (t && !t.disabled) { pickDlg.close(); liveStep(t.dataset.choice); }
+      });
+    }
+    const card = (o) => { const c = b.cards[b.pieces[o.uids[0]].card];
+      return `<button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="${esc(c.name)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}</button>`; };
+    pickDlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button><h3>${esc(pending.prompt)}</h3>
+      <div class="bt-pickgrid">${pending.options.filter((o) => o.pick).map(card).join('')}</div>
+      <div class="bt-pickrest">${pending.options.filter((o) => !o.pick).map((o) => `<button type="button" class="small" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
+    if (open && !pickDlg.open) later(dur() + 100, () => { if (b.pending === pending && !pickDlg.open) pickDlg.showModal(); });     // once the cards have landed
   }
   // A card up close, with its moves now (its attacks too, for your Active Pokémon); picking one plays it
   // A card in your hand steps through your hand (‹ › and ← →), each with its own moves
@@ -620,6 +644,7 @@ async function renderBattle(deckId) {
     const t = e.target.closest('button');
     if (!t || t.disabled) return;
     if (t.dataset.choice) liveStep(t.dataset.choice);
+    else if ('pickopen' in t.dataset) pickDialog(b.pending);
     else if ('undo' in t.dataset) liveStep(null);
     else if ('again' in t.dataset) { $('btSeed').value = ''; startLive(); }
     else if ('latest' in t.dataset) { goTo(states.length - 1); showMove(); }
