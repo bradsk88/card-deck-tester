@@ -267,7 +267,7 @@ button.link:hover { text-decoration: underline; }
 .bt-player.compact .bt-zlabel { font-size: 10px; }
 .bt-player.top .bt-area { flex-direction: column-reverse; }
 .bt-tallrow { display: flex; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }
-.bt-player.top .bt-tallrow { flex-direction: row-reverse; }
+.bt-player.top .bt-tallrow { align-items: flex-end; }     /* the other side's tall card stands over yours, head to head */
 .bt-tallrow > .bt-zone { width: auto; flex: none; }
 .bt-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .bt-player.compact .bt-lines { gap: 4px; }

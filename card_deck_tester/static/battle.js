@@ -89,11 +89,12 @@ async function renderBattle(deckId) {
             <button class="small" id="btNext" title="Step">▶|</button>
             <select id="btSpeed" title="Speed">${BT_SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>${x}×</option>`).join('')}</select>
           </div>
-          <div class="bt-move" id="btMove" hidden></div>
           <select id="btSeat" title="Whose side is shown full size, hand face up"></select>
           <input type="range" id="btScrub" min="0" max="0" value="0">
           <p class="muted bt-status" id="btStatus">&nbsp;</p>
           <ol class="bt-log" id="btLog"></ol>
+          <!-- your moves at the bottom, beside your side of the table; the log above fills what is left -->
+          <div class="bt-move" id="btMove" hidden></div>
         </div>
       </div>
     </div>`;
@@ -187,12 +188,14 @@ async function renderBattle(deckId) {
     const kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
     // Empty slots, one per top-level card (a "slot" zone always keeps one); tall zones last, sized to the lines beside them
     tallW = {};
-    const order = Object.entries(zoneEls).sort(([x], [y]) => !!kinds[x.split('/')[1]].tall - !!kinds[y.split('/')[1]].tall);
+    // tall zones last, yours before the other side's: theirs is drawn as big as yours, head to head
+    const rank = (key) => (kinds[key.split('/')[1]].tall ? 1 + (Number(key.split('/')[0]) !== seat) : 0);
+    const order = Object.entries(zoneEls).sort(([x], [y]) => rank(x) - rank(y));
     for (const [key, zel] of order) {
       const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk];
       if (z.tall) {
         const col = zel.parentElement.querySelector(':scope > .bt-lines');
-        tallW[key] = Math.max(sizeOf(p, 'row'), Math.round(col.offsetHeight / 1.3 * 63 / 88));    // 1.3: room below for what is tucked under it
+        tallW[key] = tallW[`${seat}/${zk}`] || Math.max(sizeOf(p, 'row'), Math.round(col.offsetHeight / 1.3 * 63 / 88));    // 1.3: room below for what is tucked under it
       }
       const w = zoneW(key, p, z.kind), h = btHeight(w);
       const slots = zel.querySelector('.bt-slots');
@@ -535,7 +538,18 @@ async function renderBattle(deckId) {
   const handMove = (uid) => {
     const hand = b.zones.find((z) => z.kind === 'hand');
     if (!hand || !states[at].z[seat][hand.key].map(String).includes(uid)) return undefined;   // not in your hand
-    return optionsNow().find((o) => String(o.uids[0]) === uid && !o.off && !o.id.startsWith('attack:')) || null;
+    const mine = optionsNow().filter((o) => String(o.uids[0]) === uid && !o.id.startsWith('attack:'));
+    const first = mine.find((o) => !o.off);
+    if (!first) return null;
+    // a move onto another card doesn't guess which: "Attach to…" opens the cards it can go onto
+    if (first.group && first.uids.length > 1) {
+      const items = mine.filter((o) => o.group === first.group).map((o) => {
+        const t = b.cards[b.pieces[o.uids[1]].card];
+        return { id: o.id, name: t.name, image: t.image, off: o.off };
+      });
+      return { group: first.group, short: `${first.group}…`, items };
+    }
+    return first;
   };
   const topHalf = (el, e) => e.clientY < el.getBoundingClientRect().top + el.offsetHeight / 2;
   let hovered = null;
@@ -562,6 +576,7 @@ async function renderBattle(deckId) {
     if (live) {
       const move = hovers() && topHalf(el, e) ? handMove(el.dataset.uid) : null;
       unhover();
+      if (move?.group) return showPicker(move.group, move.items, liveStep);
       return move ? liveStep(move.id) : focusCard(el.dataset.uid);
     }
     pause();
