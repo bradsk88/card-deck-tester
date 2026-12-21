@@ -308,7 +308,7 @@ async function renderBattle(deckId) {
   // up close. -> how long they take (ms), so the next step waits for them
   let shows = [];
   function clearShows() {
-    shows.forEach(clearTimeout);
+    shows.forEach((x) => (typeof x === 'number' ? clearTimeout(x) : x.cancel()));     // timers, and the glides (animations)
     shows = [];
     board.querySelectorAll('.bt-flips, .bt-show').forEach((x) => { x.hidden = true; });
   }
@@ -350,7 +350,27 @@ async function renderBattle(deckId) {
     later(after + 2000, () => { box.hidden = true; });
     return after + 2000;
   }
-  function effects(step) {
+  // A card the other side moves (benches, plays, discards from its hand): the card itself glides from where it was to the
+  // middle of the table at full size, holds a second, then glides on to where it lands, so it doesn't read as an
+  // attack (those are shown with what they use written across them, see reveal). `before`: where cards were drawn
+  const GLIDE = 400, HOLD = 1000;
+  function glide(uid, after, before) {
+    const el = els[uid], from = before[uid];
+    if (!el || el.hidden) return reveal(uid, after);
+    const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = el.offsetWidth, h = el.offsetHeight;
+    const s = Math.min(innerHeight * 0.7, 560) / h;
+    const cx = board.clientWidth / 2 - w / 2 - x, cy = board.clientHeight / 2 - h / 2 - y;
+    const start = from && !from.hidden ? `translate(${from.x - x}px, ${from.y - y}px)` : `translate(${cx}px, ${cy}px) scale(0.2)`;
+    const big = `translate(${cx}px, ${cy}px) scale(${s})`, total = 2 * GLIDE + HOLD;
+    el.style.transition = 'none';      // it glides by this animation, not by the slide to its new place
+    const anim = el.animate([{ transform: start, zIndex: 9000 }, { transform: big, zIndex: 9000, offset: GLIDE / total },
+      { transform: big, zIndex: 9000, offset: (GLIDE + HOLD) / total }, { transform: 'none', zIndex: 9000 }],
+    { duration: total, delay: after, fill: 'backwards', easing: 'ease-in-out' });
+    anim.onfinish = anim.oncancel = () => { el.style.transition = ''; };
+    shows.push(anim);
+    return after + total;
+  }
+  function effects(step, before = {}) {
     board.querySelector('.bt-coin').textContent = '';
     let need = 0;
     const flips = step.ops.filter((o) => o.op === 'flip');
@@ -363,7 +383,7 @@ async function renderBattle(deckId) {
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
       });
       else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
-        need = reveal(op.uid, need, op.label);
+        need = op.label ? reveal(op.uid, need, op.label) : glide(op.uid, need, before);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
           els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });
@@ -377,8 +397,17 @@ async function renderBattle(deckId) {
   function goTo(i, play) {
     at = Math.max(0, Math.min(states.length - 1, i));
     clearShows();
+    const before = Object.fromEntries(Object.entries(els).map(([u, e]) => [u, { x: parseFloat(e.style.left), y: parseFloat(e.style.top), hidden: e.hidden,
+      marks: e.querySelector('.bt-marks').textContent }]));
     draw(states[at], true);
-    const need = play && at > 0 ? effects(b.steps[at - 1]) : 0;
+    const need = play && at > 0 ? effects(b.steps[at - 1], before) : 0;
+    // damage counters change once the attack (or card) shown up close has gone, not while it is up
+    if (need) for (const [uid, el] of Object.entries(els)) {
+      const badge = el.querySelector('.bt-marks'), was = before[uid].marks, now = badge.textContent;
+      if (Number(was) === Number(now)) continue;
+      Object.assign(badge, { textContent: was, hidden: !Number(was) });
+      later(need, () => Object.assign(badge, { textContent: now, hidden: !Number(now) }));
+    }
     scrub.value = at;
     logEl.querySelectorAll('li.now').forEach((li) => li.classList.remove('now'));
     const li = logEl.querySelector(`li[data-i="${at - 1}"]`) || [...logEl.querySelectorAll('li')].filter((x) => Number(x.dataset.i) < at).pop();
@@ -470,6 +499,8 @@ async function renderBattle(deckId) {
     // hand, behind one button for a card in play (e.g. which card takes its place)
     const actions = ({ uid: u }) => {
       const moves = optionsNow().filter((o) => String(o.uids[0]) === u);
+      // a lit card in Attach to… shown up close: the move waiting for it is its button
+      if (aim && aim.to[u]) moves.unshift({ ...optionsNow().find((o) => o.id === aim.to[u]), group: undefined, label: `${aim.verb} ${aim.name}` });
       moves.sort((x, y) => y.id.startsWith('attack:') - x.id.startsWith('attack:'));
       const out = [], groups = {};
       for (const o of moves) {
@@ -485,7 +516,8 @@ async function renderBattle(deckId) {
       return out;
     };
     const list = (held.includes(uid) ? held : [uid]).map((u) => ({ game: gameKey(), id: b.pieces[u].card, uid: u }));
-    showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: liveStep, actions, list, at: list.findIndex((e) => e.uid === uid) });
+    const act = (id) => { if (aim) { aim = null; unhover(); } return liveStep(id); };
+    showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: act, actions, list, at: list.findIndex((e) => e.uid === uid) });
   }
   async function liveStep(choice) {
     pause();
@@ -611,8 +643,10 @@ async function renderBattle(deckId) {
   // screen always shows it up close); the half under the pointer lights up with what it does
   const handMove = (uid) => {
     const hand = b.zones.find((z) => z.kind === 'hand');
-    if (!hand || !states[at].z[seat][hand.key].map(String).includes(uid)) return undefined;   // not in your hand
     const mine = optionsNow().filter((o) => String(o.uids[0]) === uid && !o.id.startsWith('attack:'));
+    // in your hand; or one you are asked to pick, such as the next Active after a Knock Out
+    const inHand = hand && states[at].z[seat][hand.key].map(String).includes(uid);
+    if (!inHand && !(b.pieces[uid].owner === seat && mine.length && optionsNow().every((o) => o.uids.length === 1))) return undefined;
     const first = mine.find((o) => !o.off);
     if (!first) return null;
     // a move onto another card doesn't guess which: "Attach to…" opens the cards it can go onto
@@ -625,9 +659,13 @@ async function renderBattle(deckId) {
     }
     return first;
   };
-  const topHalf = (el, e) => e.clientY < el.getBoundingClientRect().top + el.offsetHeight / 2;
+  // where the card splits: 3/4 of it does the move when the move is all it can be there for (a lit card in Attach to…, the
+  // card to pick after a Knock Out), half in your hand
+  const sure = (el) => !!aim || !handIn(el.dataset.uid);
+  const handIn = (uid) => { const hand = b.zones.find((z) => z.kind === 'hand'); return !!hand && states[at].z[seat][hand.key].map(String).includes(uid); };
+  const topHalf = (el, e) => e.clientY < el.getBoundingClientRect().top + el.offsetHeight * (sure(el) ? 0.75 : 0.5);
   let hovered = null;
-  const unhover = () => { hovered?.classList.remove('bt-hov-top', 'bt-hov-bot', 'bt-hov-all'); hovered = null; };
+  const unhover = () => { hovered?.classList.remove('bt-hov-top', 'bt-hov-bot', 'bt-hov-all', 'bt-hov-sure'); hovered = null; };
   board.addEventListener('mousemove', (e) => {
     const el = e.target.closest('.bt-card:not(.down)');
     if (el !== hovered) unhover();
@@ -636,6 +674,7 @@ async function renderBattle(deckId) {
       if (!(el.dataset.uid in aim.to)) return;
       hovered = el;
       el.dataset.put = aim.verb;
+      el.classList.add('bt-hov-sure');
       el.classList.toggle('bt-hov-top', topHalf(el, e));
       el.classList.toggle('bt-hov-bot', !topHalf(el, e));
       return;
@@ -645,6 +684,7 @@ async function renderBattle(deckId) {
     hovered = el;
     el.dataset.put = move ? move.short || move.label : '';     // short: the card is the one under the pointer
     el.classList.toggle('bt-hov-all', !move);
+    el.classList.toggle('bt-hov-sure', !!move && sure(el));
     el.classList.toggle('bt-hov-top', !!move && topHalf(el, e));
     el.classList.toggle('bt-hov-bot', !!move && !topHalf(el, e));
   });

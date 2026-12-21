@@ -384,6 +384,8 @@ button.link:hover { text-decoration: underline; }
 /* the other half shows what it would do too, faded */
 .bt-card.bt-hov-bot::before, .bt-card.bt-hov-top::after { opacity: 0.4; border-color: transparent; }     /* same weight and border width: wraps the same either way */
 .bt-card.bt-hov-all::after { top: 0; }
+.bt-card.bt-hov-sure::before { bottom: 25%; }     /* the move takes 3/4 of the card where it is all the card is there for */
+.bt-card.bt-hov-sure::after { top: 75%; }
 /* A move onto another card: the cards it can go onto, as pictures (in the card dialog, or a dialog of their own) */
 .card-pick { display: flex; flex-direction: column; gap: 6px; }
 .card-moves:has(.card-pick) { display: flex; width: 100%; }
