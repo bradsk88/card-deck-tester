@@ -116,6 +116,7 @@ async function renderBattle(deckId) {
   const hovers = () => !matchMedia('(hover: none)').matches;     // a mouse, not a touch screen
   let tallSide = localStorage.getItem('battleTallSide') || 'right';
   let tallW = {};     // a tall zone's card width, set as the board is drawn
+  const BULGE_TUCK = 0.14;     // a tall card's strip for what is tucked under it, as a share of its height (others: 0.3)
   const zoneW = (key, p, kind) => tallW[key] || sizeOf(p, kind);
   const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
   // The board fills the row beside the side panel; its cards grow until the board fills the window's height (no
@@ -239,16 +240,38 @@ async function renderBattle(deckId) {
       zel.querySelector('.bt-zlabel b')?.replaceChildren(String(list.length));
       zel.classList.toggle('empty', !list.length);
     }
+    // The tall cards bulge: each grows from its edge by the lines toward the middle line, and away from the lines,
+    // the two head to head across it, with a narrower strip for what is tucked under them. Negative margins keep
+    // the board laid out as before, so nothing else moves
+    const midY = mid.getBoundingClientRect().top + mid.offsetHeight / 2;
+    const talls = order.filter(([key]) => kinds[key.split('/')[1]].tall).map(([key, zel]) => {
+      const slot = zel.querySelector('.bt-slot'), w = tallW[key], h = btHeight(w);
+      slot.style.margin = '';
+      const top = zel.querySelector('.bt-slots').getBoundingClientRect().top, mine = Number(key.split('/')[0]) === seat;
+      // yours: from just under the middle line down to where its tucked strip ended; theirs: from its top to just over it
+      const room = mine ? top + h + Math.round(h * 0.3) - (midY + 4) : midY - 4 - top;
+      return { key, slot, w, h, mine, room };
+    });
+    const bigH = Math.min(...talls.map((t) => t.room / (1 + BULGE_TUCK)));
+    for (const t of talls) {
+      const W = Math.max(t.w, Math.floor(bigH * 63 / 88)), H = btHeight(W);
+      if (W === t.w) continue;
+      tallW[t.key] = W;
+      const mt = t.mine ? t.h + Math.round(t.h * 0.3) - Math.round(H * (1 + BULGE_TUCK)) : 0;
+      Object.assign(t.slot.style, { width: `${W}px`, height: `${H}px`, marginTop: `${mt}px`, marginBottom: `${t.h - H - mt}px`,
+        [tallSide === 'right' ? 'marginRight' : 'marginLeft']: `${t.w - W}px` });
+    }
     const bb = board.getBoundingClientRect();
     const place = {};
     const at_ = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - bb.left, y: r.top - bb.top }; };
-    const putTree = (uid, x, y, w, z, hidden) => {
+    // `show`: how much of a tucked card shows below the card it is under, as a share of that card's height
+    const putTree = (uid, x, y, w, z, hidden, show = 0.225) => {
       const h = btHeight(w);
       place[uid] = { x, y, w, z, hidden };
-      (s.und[uid] || []).slice().reverse().forEach((u, k) => putTree(u, x - 4 * (k + 1), y - 4 * (k + 1), w, z - 2 - k, hidden));
+      (s.und[uid] || []).slice().reverse().forEach((u, k) => putTree(u, x - 4 * (k + 1), y - 4 * (k + 1), w, z - 2 - k, hidden, show));
       // tucked under its bottom edge, side by side; many overlap, each showing its left edge
       const att = s.att[uid] || [], aw = Math.round(w * 0.5), gap = Math.min(aw + 2, Math.max(22, (w * 1.4) / att.length));
-      att.forEach((u, i) => putTree(u, x + 2 + Math.round(i * gap), y + h - Math.round(btHeight(aw) * 0.55), aw, z - 1 - i, hidden));
+      att.forEach((u, i) => putTree(u, x + 2 + Math.round(i * gap), y + h + Math.round(h * show) - btHeight(aw), aw, z - 1 - i, hidden));
     };
     for (const [key, zel] of Object.entries(zoneEls)) {
       const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = zoneW(key, p, z.kind);
@@ -257,7 +280,7 @@ async function renderBattle(deckId) {
       list.forEach((uid, i) => {
         const pos = at_(slots[Math.min(i, slots.length - 1)]);
         const pile = z.kind === 'pile';
-        putTree(uid, pos.x - (pile ? Math.min(i, 6) * 0.5 : 0), pos.y - (pile ? Math.min(i, 6) * 0.5 : 0), w, 100 + i * 10, hidden);
+        putTree(uid, pos.x - (pile ? Math.min(i, 6) * 0.5 : 0), pos.y - (pile ? Math.min(i, 6) * 0.5 : 0), w, 100 + i * 10, hidden, z.tall ? BULGE_TUCK : undefined);
       });
     }
     for (const [uid, el] of Object.entries(els)) {
