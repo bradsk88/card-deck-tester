@@ -479,9 +479,12 @@ async function showBestDeck(game, card) {
 // selection rounds improve it. Each round takes the collection's next best candidate (lab-candidates), trials it in
 // place of each deck card (not the card built around or its line), replays the best swap and the deck as it is on
 // fresh games, and keeps the swap only if it wins by more than luck. A candidate that needs earlier cards (an
-// evolution line) comes in whole, in place of sets of as many cards from the ones the deck misses least. Thoroughness sets how many rounds. Only then
-// does the deck become a draft; closing the dialog before that deletes it.
+// evolution line) comes in whole, in place of sets of as many cards from the ones the deck misses least. Thoroughness sets how many rounds.
+// A wizard: 1 the rounds; 2 a pick between two cards for each round whose best swap was neither better nor worse (the
+// person tailors the deck where the battles can't tell), one pair at a time, with a way back; 3 the whole deck, and
+// Create. Only Create makes the deck a draft; closing the dialog before that deletes it.
 const BUILD_GAMES = 10;   // games per swap in a round
+const BUILD_PAIRS = 6;    // most pairs step 2 asks about
 const buildRounds = (t) => 2 * t;
 async function showBuildDeck(game, card) {
   const battles = gameOf(game).battles;
@@ -490,6 +493,8 @@ async function showBuildDeck(game, card) {
   const dlg = document.createElement('dialog');
   dlg.className = 'build-dialog lab-dialog';
   dlg.innerHTML = `${LAB_TAG}<h2>Build a deck around ${esc(card.name)}</h2>
+    <ol class="wiz-steps"><li data-step="1" class="on">Rounds</li><li data-step="2">Choose</li><li data-step="3">Review</li></ol>
+    <div class="wiz-1">
     <div class="build-setup">
       <p class="muted">Starts from ${esc(card.name)} and what it needs, and fills a deck from your collection: its best suggestions, the resource cards its costs use, more copies, other cards you own that fit.${battles ? ` Then selection rounds improve it: each round tries your collection's next best card in place of each deck card in test battles, and keeps the best swap only if it wins clearly more on new games.` : ''} The deck appears in your decks as a draft when it is done.</p>
       ${battles ? `<label>Thoroughness <input type="range" id="bThorough" min="1" max="10" value="${t0}"> <b id="bThoroughOut"></b></label>` : ''}
@@ -498,10 +503,67 @@ async function showBuildDeck(game, card) {
       <div class="dialog-actions"><button type="button" class="primary" id="bRun">Build the deck</button></div>
     </div>
     <div class="build-out"></div>
+    </div>
+    <div class="wiz-2" hidden></div>
+    <div class="wiz-3" hidden></div>
     <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
   document.body.append(dlg);
   const $d = (sel) => dlg.querySelector(sel);
   let built = null, done = false, stop = false;
+  let step = 1, deck0 = null, pairs = [], picks = [], at = 0;
+  const why = new Map();
+  const show = (n) => {
+    step = n;
+    for (const k of [1, 2, 3]) $d(`.wiz-${k}`).hidden = k !== n;
+    dlg.querySelectorAll('.wiz-steps li').forEach((li) => li.classList.toggle('on', Number(li.dataset.step) === n));
+    if (n === 2 && at >= pairs.length && pairs.length) {   // back from Review: the last pair asked
+      at = pairs.length - 1;
+      while (at > 0 && picks[at] === 'gone') at--;
+    }
+    if (n === 2) showPair(); else if (n === 3) showDeck();
+  };
+  // The deck with the picks of pairs before `upto` applied: {cards: Map(id -> {card, qty}), swapped: [pair index]}.
+  // A pick whose cards an earlier pick already took out no longer applies.
+  const deckWith = (upto) => {
+    const cards = new Map(deck0.cards.map((x) => [x.id, { card: x, qty: x.quantity }])), swapped = [];
+    for (let i = 0; i < upto; i++) {
+      const pr = pairs[i];
+      if (picks[i] !== 'swap' || !fits(cards, pr)) continue;
+      for (const o of pr.outs) { const e = cards.get(o.id); if (!--e.qty) cards.delete(o.id); }
+      for (const x of pr.ins) { const e = cards.get(x.id); if (e) e.qty++; else cards.set(x.id, { card: x, qty: 1 }); }
+      swapped.push(i);
+    }
+    return { cards, swapped };
+  };
+  const fits = (cards, pr) => pr.outs.every((o) => (cards.get(o.id)?.qty || 0) >= pr.outs.filter((x) => x.id === o.id).length);
+  const pic = (c) => c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg">${esc(c.name)}</div>`;
+  function showPair() {
+    const box = $d('.wiz-2');
+    while (at < pairs.length && !fits(deckWith(at).cards, pairs[at])) { picks[at] = 'gone'; at++; }
+    if (at >= pairs.length) { at = pairs.length; return pairs.length ? show(3) : (box.innerHTML = `<p class="muted">No round ended even: every card the rounds tried was clearly better (kept) or worse than the deck's, so there is nothing to choose.</p>
+      <div class="dialog-actions wiz-nav"><button type="button" data-go="1">‹ Back</button><button type="button" class="primary" data-go="3">Next ›</button></div>`); }
+    const pr = pairs[at], n = pairs.filter((_, i) => picks[i] !== 'gone').length, k = pairs.slice(0, at + 1).filter((_, i) => picks[i] !== 'gone').length;
+    const rest = pr.ins.slice(0, -1).map((x) => x.name);
+    box.innerHTML = `<p class="muted">Pair ${k} of ${n} · Our analysis found these cards have similar outcomes. Pick your favourite.</p>
+      <div class="pair" style="--n: ${pr.outs.length + 1}">
+        <button type="button" class="pair-side${picks[at] === 'keep' ? ' chosen' : ''}" data-pick="keep">
+          <span class="pair-cards">${pr.outs.map((o) => pic(deck0.cards.find((x) => x.id === o.id) || o)).join('')}</span>
+          <b>${pr.outs.map((o) => esc(o.name)).join(' and ')}</b><span class="muted">In the deck now</span></button>
+        <span class="pair-or">or</span>
+        <button type="button" class="pair-side${picks[at] === 'swap' ? ' chosen' : ''}" data-pick="swap">
+          <span class="pair-cards">${pic(pr.c)}</span>
+          <b>${esc(pr.c.name)}</b><span class="muted">${rest.length ? `With ${rest.map(esc).join(' and ')}, i` : 'I'}n its place</span></button>
+      </div>
+      <div class="dialog-actions wiz-nav">${k > 1 ? '<button type="button" data-prev>‹ Previous pair</button>' : '<button type="button" data-go="1">‹ Back to the rounds</button>'}</div>`;
+  }
+  function showDeck() {
+    const { cards, swapped } = deckWith(pairs.length), total = [...cards.values()].reduce((t, x) => t + x.qty, 0);
+    const mine = new Map();
+    for (const i of swapped) for (const x of pairs[i].ins) mine.set(x.id, `Your pick, in place of ${pairs[i].outs.map((o) => `one ${o.name}`).join(' and ')}`);
+    $d('.wiz-3').innerHTML = `<p class="muted"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards${swapped.length ? ` · ${swapped.length} of your picks in it` : ''}</p>
+      <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div></div>`).join('')}</div>
+      <div class="wiz-foot"><button type="button" data-go="2">‹ Back</button><button type="button" class="primary" id="bCreate">Create</button></div>`;
+  }
   dlg.addEventListener('close', () => {
     stop = true;
     if (built && !done) api(`/api/decks/${built.deck_id}`, { method: 'DELETE' }).catch(() => {});   // never shown: gone
@@ -510,13 +572,17 @@ async function showBuildDeck(game, card) {
   dlg.addEventListener('click', (ev) => {
     if (ev.target === dlg || ev.target.closest('.dialog-x')) return dlg.close();
     if (ev.target.closest('#bStop')) { stop = true; ev.target.disabled = true; ev.target.textContent = 'Stopping after this test…'; return; }
-    if (ev.target.closest('#bOpen')) {
-      document.querySelectorAll('dialog[open]').forEach((d) => d.close());
-      location.hash = `#/deck/${built.deck_id}`;
-      return;
+    const go = ev.target.closest('[data-go]');
+    if (go) return show(Number(go.dataset.go));
+    const side = ev.target.closest('[data-pick]');
+    if (side) { picks[at] = side.dataset.pick; at++; return showPair(); }
+    if (ev.target.closest('[data-prev]')) {
+      do at--; while (at > 0 && picks[at] === 'gone');
+      return showPair();
     }
+    if (ev.target.closest('#bCreate')) return create(ev.target.closest('#bCreate'));
     const t = ev.target.closest('.card[data-id]');
-    if (t) showCardFrom(dlg.querySelectorAll('.build-out .card[data-id]'), t, (n) => ({ game, id: n.dataset.id }));
+    if (t) showCardFrom(t.closest('.wiz-1, .wiz-3').querySelectorAll('.card[data-id]'), t, (n) => ({ game, id: n.dataset.id }));
   });
   const showT = () => {
     const r = buildRounds(Number($d('#bThorough').value));
@@ -540,7 +606,8 @@ async function showBuildDeck(game, card) {
       built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { card_id: card.id, include_in_use: inUse, fill_uncapped: fill } });
     } catch (err) { out.innerHTML = `<p class="trial-warn">⚠ ${esc(err.message)}</p>`; return; }
     if (stop) return;
-    const head = out.querySelector('.build-head'), why = new Map(built.steps.map((s) => [s.id, s.reason]));
+    const head = out.querySelector('.build-head');
+    for (const s of built.steps) why.set(s.id, s.reason);
     for (const s of [...built.steps].reverse()) why.set(s.id, s.reason);   // a card's first reason
     const tried = new Set(), kept = [];
     let alone = null;   // the deck's cards, missed least first (each out alone), for line swaps
@@ -613,6 +680,7 @@ async function showBuildDeck(game, card) {
           c.line.forEach((x) => why.set(x.id, `Round ${r}: ${k > 1 ? `the ${c.name} line ` : ''}in place of ${best.outs.map((o) => `one ${o.name}`).join(' and ')}`));
           what.innerHTML = `✔ Kept: ${esc(c.name)} in place of ${outText}<span class="muted"> · ${esc(top)} played in ${played} of ${TRIAL_RECHECK_GAMES}</span>`;
         } else {
+          if (played && gain >= -LAB_BAND) pairs.push({ r, c, gain, outs: best.outs, ins: c.line.map((x, i) => (i === k - 1 ? c : x)) });
           what.innerHTML = `✖ Not kept: ${esc(c.name)}${k > 1 ? ' line' : ''}'s best swap (for ${outText}) ${played ? (gain < -LAB_BAND ? 'lost games' : 'is not an obvious win') : (k > 1 ? `never got ${esc(top)} into play` : 'was never played')}`;
         }
       } catch (err) {
@@ -623,15 +691,27 @@ async function showBuildDeck(game, card) {
     if (!dlg.open) return;
     out.querySelectorAll('.best-row.stencil').forEach((x) => x.remove());
     out.querySelector('#bStop')?.parentElement.remove();
-    await api(`/api/decks/${built.deck_id}/lab-finish`, { method: 'POST' });
-    done = true;
-    const deck = await api(`/api/decks/${built.deck_id}`);
-    const total = deck.cards.reduce((t, x) => t + x.quantity, 0), playedRounds = out.querySelectorAll('.best-row:not(.skipped)').length;
-    head.innerHTML = `<b>${esc(built.name)}</b> · ${total} of ${built.size} cards · saved as a draft${rounds ? ` · ${kept.length} of ${playedRounds} round${playedRounds === 1 ? '' : 's'} changed it · ${Math.round((performance.now() - started) / 1000)} s` : ''}`;
+    deck0 = await api(`/api/decks/${built.deck_id}`);
+    const total = deck0.cards.reduce((t, x) => t + x.quantity, 0), playedRounds = out.querySelectorAll('.best-row:not(.skipped)').length;
+    head.innerHTML = `<b>${esc(built.name)}</b> · ${total} of ${built.size} cards${rounds ? ` · ${kept.length} of ${playedRounds} round${playedRounds === 1 ? '' : 's'} changed it · ${Math.round((performance.now() - started) / 1000)} s` : ''}`;
+    pairs = pairs.sort((a, b) => b.gain - a.gain).slice(0, BUILD_PAIRS);
     out.insertAdjacentHTML('beforeend', `${built.short ? `<p class="trial-warn">⚠ ${built.short} short: your collection has nothing more that fits${inUse ? '' : ' and is free'}.</p>` : ''}
       ${built.issues.length ? `<p class="trial-warn">⚠ ${built.issues.map((i) => esc(i.message)).join(' · ')}</p>` : ''}
-      <div class="results build-tiles">${deck.cards.map((x) => `<div class="build-tile">${cardTile(x)}<div class="build-why"><b>${x.quantity}×</b> ${esc(why.get(x.id) || '')}</div></div>`).join('')}</div>
-      <div class="dialog-actions"><button type="button" class="primary" id="bOpen">Open the deck</button></div>`);
+      <div class="dialog-actions"><button type="button" class="primary" data-go="${pairs.length ? 2 : 3}">Next ›</button></div>`);
+    show(pairs.length ? 2 : 3);
   };
+  // Create: the picked swaps go into the deck, which becomes a draft, and opens
+  async function create(btn) {
+    btn.disabled = true; btn.textContent = 'Creating…';
+    try {
+      for (const i of deckWith(pairs.length).swapped) {
+        await api(`/api/decks/${built.deck_id}/lab-swap`, { method: 'POST', body: { outs: pairs[i].outs.map((x) => x.id), ins: pairs[i].ins.map((x) => x.id) } });
+      }
+      await api(`/api/decks/${built.deck_id}/lab-finish`, { method: 'POST' });
+    } catch (err) { btn.disabled = false; btn.textContent = 'Create'; return alert(err.message); }
+    done = true;
+    document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+    location.hash = `#/deck/${built.deck_id}`;
+  }
   dlg.showModal();
 }

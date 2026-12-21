@@ -122,3 +122,21 @@
 .build-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; max-height: 60vh; overflow-y: auto; }
 .build-tile .card { cursor: pointer; }
 .build-why { font-size: 12px; line-height: 1.3; margin-top: 2px; }
+
+/* Build wizard: 1 rounds, 2 choose between pairs, 3 review and Create */
+.wiz-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 4px 0 14px; counter-reset: wiz; }
+.wiz-steps li { counter-increment: wiz; padding: 4px 12px; border-radius: 14px; background: var(--line); color: var(--muted); font-size: 13px; }
+.wiz-steps li::before { content: counter(wiz) " · "; }
+.wiz-steps li.on { background: #6d4bd8; color: #fff; }
+.pair { display: flex; align-items: center; justify-content: center; gap: 18px; margin: 12px 0; container-type: inline-size; }
+.pair-side { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px; border: 2px solid var(--line);
+  border-radius: 12px; background: none; color: inherit; cursor: pointer; font: inherit; }
+.pair-side:hover { border-color: #8b6cf0; box-shadow: 0 0 14px rgba(139, 108, 240, 0.6); }
+.pair-side.chosen { border-color: #8b6cf0; background: rgba(139, 108, 240, 0.12); }
+.pair-cards { display: flex; gap: 8px; }
+.pair-cards img, .pair-cards .noimg { width: min(240px, calc((60vh - 60px) / 1.4), calc((100cqi - 130px - var(--n, 2) * 8px) / var(--n, 2))); display: block; border-radius: 8px; }
+.pair-or { color: var(--muted); font-size: 18px; }
+.wiz-nav { justify-content: flex-start; }
+.wiz-3 .build-tiles { max-height: none; overflow: visible; }
+.wiz-foot { position: sticky; bottom: -18px; display: flex; justify-content: space-between; gap: 10px; margin: 12px -22px -18px;
+  padding: 12px 22px; background: var(--panel); border-top: 1px solid var(--line); }
