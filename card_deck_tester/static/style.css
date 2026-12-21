@@ -367,7 +367,7 @@ button.link:hover { text-decoration: underline; }
 .bt-card.bt-hov-top::after, .bt-card.bt-hov-bot::after { top: 50%; }
 .bt-card.bt-hov-top, .bt-card.bt-hov-bot, .bt-card.bt-hov-all { z-index: 900 !important; }     /* above the hand cards overlapping it */
 /* the other half shows what it would do too, faded */
-.bt-card.bt-hov-bot::before, .bt-card.bt-hov-top::after { opacity: 0.4; border-color: transparent; font-weight: 600; }
+.bt-card.bt-hov-bot::before, .bt-card.bt-hov-top::after { opacity: 0.4; border-color: transparent; }     /* same weight and border width: wraps the same either way */
 .bt-card.bt-hov-all::after { top: 0; }
 /* A move onto another card: the cards it can go onto, as pictures (in the card dialog, or a dialog of their own) */
 .card-pick { display: flex; flex-direction: column; gap: 6px; }
