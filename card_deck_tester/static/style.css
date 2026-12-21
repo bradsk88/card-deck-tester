@@ -413,9 +413,13 @@ button.link:hover { text-decoration: underline; }
 dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: fixed; }
 .bt-pickdlg h3 { margin: 0 32px 12px 0; }
 .bt-pickgrid { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; max-height: 70vh; overflow: auto; }
-.bt-pickcard { padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; cursor: pointer; width: 180px; }
+.bt-pickcard { padding: 0; border: 2px solid transparent; border-radius: 10px; background: none; cursor: pointer;
+  width: min(180px, calc((70vh - 84px) / 2 / 1.4)); }   /* two rows, captions too, fit the grid */
 .bt-pickcard:hover:not([disabled]) { border-color: var(--accent); box-shadow: 0 0 12px rgba(224, 180, 58, 0.7); }
 .bt-pickcard img { float: none; margin: 0; max-width: none; width: 100%; display: block; border-radius: 8px; }
+.bt-pickcard[disabled] { cursor: default; }
+.bt-pickcard[disabled] img, .bt-pickcard[disabled] span { opacity: 0.35; filter: grayscale(0.8); }
+.bt-pickcard small { display: block; margin-top: 4px; color: var(--muted, #aab); font-size: 13px; text-align: center; }
 .bt-pickcard span { display: flex; align-items: center; justify-content: center; height: 250px; background: #3a3f4b; border-radius: 8px; padding: 6px; }
 .bt-pickrest { display: flex; justify-content: center; gap: 10px; margin-top: 16px; }
 /* words the game puts on the front card (e.g. the state it is in), under its marks and limit */

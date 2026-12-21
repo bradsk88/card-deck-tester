@@ -562,11 +562,12 @@ async function renderBattle(deckId) {
         if (t && !t.disabled) { pickDlg.close(); liveStep(t.dataset.choice); }
       });
     }
+    const none = !pending.options.some((o) => o.pick && !o.off);   // nothing to take (a search found nothing): OK is the move
     const card = (o) => { const c = b.cards[b.pieces[o.uids[0]].card];
-      return `<button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="${esc(c.name)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}</button>`; };
+      return `<button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="${esc(c.name)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}${o.off ? `<small>${esc(o.off)}</small>` : ''}</button>`; };
     pickDlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button><h3>${esc(pending.prompt)}</h3>
       <div class="bt-pickgrid">${pending.options.filter((o) => o.pick).map(card).join('')}</div>
-      <div class="bt-pickrest">${pending.options.filter((o) => !o.pick).map((o) => `<button type="button" class="small" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
+      <div class="bt-pickrest">${pending.options.filter((o) => !o.pick).map((o) => `<button type="button" class="small${none ? ' primary' : ''}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
     if (open && !pickDlg.open) later(dur() + 100, () => { if (b.pending === pending && !pickDlg.open) pickDlg.showModal(); });     // once the cards have landed
   }
   // A card up close, with its moves now (its attacks too, for your Active Pokémon); picking one plays it
