@@ -286,8 +286,9 @@ async function renderBattle(deckId) {
         putTree(uid, pos.x - (pile ? Math.min(i, 6) * 0.5 : 0), pos.y - (pile ? Math.min(i, 6) * 0.5 : 0), w, 100 + i * 10, hidden, z.tall ? BULGE_TUCK : undefined);
       });
     }
-    // Picking your next Active after a Knock Out: your hand goes, and the cards to pick from grow as big as they fit,
-    // in one line across the room your Active, Bench and hand had (there is no Active to leave room for)
+    // Picking your next Active after a Knock Out, or your first one at setup: your hand goes, and the cards to pick
+    // from grow as big as they fit, in one line across the room your Active, Bench and hand had (there is no Active
+    // to leave room for)
     const ko = koPick(s);
     board.classList.toggle('bt-ko', !!ko);
     if (ko) {
@@ -461,8 +462,9 @@ async function renderBattle(deckId) {
 
   // --- Playing it yourself ---
   const optionsNow = () => (live && !busy && at === states.length - 1 && b.pending ? b.pending.options : []);
-  // You pick a card already in play to fill your empty tall spot (the next Active after a Knock Out, not setup, which
-  // picks from the hand): -> { tall, hand: zone keys, uids: the cards it can be, in their order on the table }
+  // You pick a card to fill your empty tall spot, from the cards in play (the next Active after a Knock Out) or from
+  // your hand (setup: only the cards it can be, e.g. Basics): -> { tall, hand: zone keys, uids: the cards it can be,
+  // in their order on the table or in the hand }
   function koPick(s) {
     if (!b) return null;
     const tall = b.zones.find((z) => z.tall), hand = b.zones.find((z) => z.kind === 'hand');
@@ -470,8 +472,9 @@ async function renderBattle(deckId) {
     const opts = optionsNow().filter((o) => !o.off);
     if (!opts.length || opts.some((o) => o.uids.length !== 1)) return null;
     const ids = new Set(opts.map((o) => String(o.uids[0])));
-    const from = b.zones.filter((z) => z.area === tall.area && !z.tall && z.kind !== 'hand').flatMap((z) => s.z[seat][z.key]);
-    if (![...ids].every((u) => from.map(String).includes(u))) return null;
+    const inPlay = b.zones.filter((z) => z.area === tall.area && !z.tall && z.kind !== 'hand').flatMap((z) => s.z[seat][z.key]);
+    const from = [inPlay, s.z[seat][hand.key]].find((list) => [...ids].every((u) => list.map(String).includes(u)));
+    if (!from) return null;
     return { tall: tall.key, hand: hand.key, uids: from.filter((u) => ids.has(String(u))) };
   }
   // Cards you can do something with glow
