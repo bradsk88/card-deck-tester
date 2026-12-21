@@ -1,6 +1,13 @@
 # Not needed in the image; keeps the build upload small (data/ holds the live database and card caches)
-.git
-plugins/*/.git
+.git/*
+plugins/*/.git/*
+# ...but each repo's HEAD and refs: the build reads which commit it is (build.py) for bug reports
+!.git/HEAD
+!.git/refs
+!.git/packed-refs
+!plugins/*/.git/HEAD
+!plugins/*/.git/refs
+!plugins/*/.git/packed-refs
 .venv
 data
 .scratch-data

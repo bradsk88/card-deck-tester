@@ -416,7 +416,7 @@ async function showHand(deckId, game, deckName) {
   let report = '';
   const lines = (cards) => cards.map((c) => `  ${c.name} (${c.id})`);
   function debugText(h, summary, redrew) {
-    return [`Opening hand debug · ${new Date().toISOString()}`, `Deck: ${deckName || ''} (id ${deckId}, game ${game})`, summary,
+    return [`Opening hand debug · ${new Date().toISOString()}`, ...(appVersion ? [`App version: ${appVersion}`] : []), `Deck: ${deckName || ''} (id ${deckId}, game ${game})`, summary,
       ...(redrew ? [`Note: ${redrew}`] : []), ...(h.note ? [`Warning: ${h.note}`] : []),
       `Hand (${h.hand.length}):`, ...lines(h.hand),
       ...h.set_aside.flatMap((s) => [`${s.label} (${s.cards.length}):`, ...lines(s.cards)]),
@@ -1117,6 +1117,23 @@ function gameBadge(r) {
   const name = r.source_game || 'no game set';
   return `<a class="game-badge bad" href="#/settings/game/" title="No installed plugin handles this game">✗ ${esc(name)}</a>`;
 }
+
+// This build's version (each repo's branch@commit, see build.py), added to every report so it says which code it was
+let appVersion = '';
+api('/api/version').then((v) => { appVersion = v.version; }).catch(() => {});
+function withVersion(url) {
+  try {
+    const u = new URL(url);
+    if (!appVersion || !u.searchParams.has('body') || u.searchParams.get('body').includes('App version:')) return url;
+    u.searchParams.set('body', `${u.searchParams.get('body').replace(/\n*$/, '')}\n\nApp version: ${appVersion}\n`);
+    return u.toString();
+  } catch { return url; }
+}
+// a report link opened from anywhere gets the version at the moment it's clicked (links drawn before it had loaded too)
+document.addEventListener('click', (e) => {
+  const a = e.target.closest && e.target.closest('a.report-link');
+  if (a) a.href = withVersion(a.href);
+}, true);
 
 // A move the game's plugin can't play all of yet carries a link to report it (filled in by the plugin; its words: report_label)
 function reportLink(m) {

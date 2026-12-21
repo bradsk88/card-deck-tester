@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import battle, collection, db, game as games, versions
+from . import battle, build, collection, db, game as games, versions
 from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text
 from .hand import draw_opening_hand
@@ -46,6 +46,12 @@ def list_games():
              "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones),
              "measure": g.measure, "solo": plays_solo(g)}
             for g in games.games().values()]
+
+
+@app.get("/api/version")
+def get_version():
+    """This build's version line (build.py), put in bug reports."""
+    return {"version": build.version()}
 
 
 @app.get("/api/plugins")

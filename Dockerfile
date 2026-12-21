@@ -16,6 +16,11 @@ RUN for p in plugins/*/; do \
       if [ -f "$p/pyproject.toml" ]; then pip install --no-cache-dir --no-deps "$p" || exit 1; fi; \
     done
 
+# Which commit each repo is on (only .git's HEAD and refs come in, see .dockerignore), kept for bug reports
+COPY .git/ ./.git/
+RUN python -m card_deck_tester.build /app > /app/VERSION && cat /app/VERSION && rm -rf .git plugins/*/.git
+ENV VERSION_FILE=/app/VERSION
+
 ENV DATA_DIR=/data
 EXPOSE 8081
 VOLUME ["/data"]
