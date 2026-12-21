@@ -562,6 +562,7 @@ async function renderBattle(deckId) {
     const seedText = $('btSeed').value.trim();
     live = { decks: d, seed: seedText === '' ? null : Number(seedText), choices: [] };
     b = null;
+    at = 0;     // Play again: the last game's step would be past the end of this one's (and the board drew nothing)
     watch = '0'; seat = 0;      // your side, full size at the bottom, hand face up
     $('btSeat').hidden = true;
     await liveStep();
