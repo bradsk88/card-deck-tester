@@ -273,7 +273,8 @@ button.link:hover { text-decoration: underline; }
 .bt-player.compact .bt-lines { gap: 4px; }
 .bt-player.top .bt-lines { flex-direction: column-reverse; }
 .bt-lines .bt-slots { justify-content: flex-start; }     /* rows gather next to the tall card */
-.bt-player.top .bt-lines .bt-slots { justify-content: flex-end; }
+.bt-tall-right .bt-tallrow { flex-direction: row-reverse; }     /* the tall card on the right, rows gathered to its left */
+.bt-tall-right .bt-lines .bt-slots { justify-content: flex-end; }
 .bt-line { display: flex; justify-content: center; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }
 .bt-player.top .bt-line { flex-direction: row-reverse; }     /* mirrored: across the table from yours */
 .bt-line > .bt-zone:not(:only-child) { width: auto; flex: none; }
@@ -318,10 +319,12 @@ button.link:hover { text-decoration: underline; }
 .bt-show { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9999; pointer-events: none;
   filter: drop-shadow(0 8px 30px rgba(0, 0, 0, 0.8)); }
 .bt-show img { display: block; height: min(70vh, 560px); border-radius: 14px; }
+.bt-show-label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-6deg); white-space: nowrap; padding: 8px 22px;
+  background: rgba(17, 17, 17, 0.82); border: 2px solid var(--accent); border-radius: 10px; color: var(--accent); font-size: 34px; font-weight: 800; }
 .bt-show span { display: flex; align-items: center; justify-content: center; width: 300px; height: 420px; background: #3a3f4b; border: 2px solid var(--accent);
   border-radius: 14px; font-size: 22px; font-weight: 700; text-align: center; padding: 12px; }
 .bt-side-panel { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; }
-.bt-side-panel input[type=range], .bt-side-panel #btSeat { width: 100%; }
+.bt-side-panel input[type=range], .bt-side-panel #btSeat, .bt-side-panel #btTallSide { width: 100%; }
 .bt-side-panel input[type=range] { padding: 0; }
 .bt-status { margin: 0; font-size: 12px; }
 .bt-move { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }

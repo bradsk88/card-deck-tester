@@ -146,10 +146,10 @@ class Table:
         self._op({"op": "flip", "heads": heads, "label": label})
         return heads
 
-    def reveal(self, piece):
+    def reveal(self, piece, label=""):
         """Show `piece` to everyone: the page puts a card the other side plays large in the middle for a moment, so
-        the person playing can read it."""
-        self._op({"op": "reveal", "uid": piece.uid})
+        the person playing can read it; `label` (e.g. what the card uses) is written large across it."""
+        self._op({"op": "reveal", "uid": piece.uid, **({"label": label} if label else {})})
 
     def choose(self, player, prompt, options, unlisted=""):
         """Ask the person playing seat `player` to pick one of `options` ([{"id", "label", "uids": the pieces it

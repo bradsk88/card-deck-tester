@@ -90,6 +90,7 @@ async function renderBattle(deckId) {
             <select id="btSpeed" title="Speed">${BT_SPEEDS.map((x) => `<option value="${x}"${x === 1 ? ' selected' : ''}>${x}×</option>`).join('')}</select>
           </div>
           <select id="btSeat" title="Whose side is shown full size, hand face up"></select>
+          <select id="btTallSide" title="Which side of the table the big card stands on" hidden></select>
           <input type="range" id="btScrub" min="0" max="0" value="0">
           <p class="muted bt-status" id="btStatus">&nbsp;</p>
           <ol class="bt-log" id="btLog"></ol>
@@ -113,6 +114,7 @@ async function renderBattle(deckId) {
   // `k`: how much bigger than the base sizes everything is drawn, fitted to the window (see fit)
   let k = 1;
   const hovers = () => !matchMedia('(hover: none)').matches;     // a mouse, not a touch screen
+  let tallSide = localStorage.getItem('battleTallSide') || 'right';
   let tallW = {};     // a tall zone's card width, set as the board is drawn
   const zoneW = (key, p, kind) => tallW[key] || sizeOf(p, kind);
   const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
@@ -142,6 +144,11 @@ async function renderBattle(deckId) {
 
   // --- Drawing ---
   function buildBoard() {
+    // a tall zone stands on the right (the default) or the left of the lines beside it, both sides alike
+    const tallZ = b.zones.find((z) => z.tall), sideSel = $('btTallSide');
+    sideSel.hidden = !tallZ;
+    if (tallZ) sideSel.innerHTML = ['right', 'left'].map((x) => `<option value="${x}"${x === tallSide ? ' selected' : ''}>${esc(tallZ.label)} on the ${x}</option>`).join('');
+    board.classList.toggle('bt-tall-right', tallSide === 'right');
     const side = (p) => {
       const areas = ['left', 'center', 'right'].map((area) => {
         const zone = (z) => `
@@ -291,11 +298,13 @@ async function renderBattle(deckId) {
     board.querySelector('.bt-coin').textContent = `${label ? label + ': ' : ''}${sum}`;
     return landed + hold;
   }
-  // A card the other side plays, large in the middle of the table for 2 seconds so you can read it (games you play)
-  function reveal(uid, after) {
+  // A card the other side plays (or what it uses, written across it), large in the middle of the table for 2 seconds
+  function reveal(uid, after, label) {
     const box = board.querySelector('.bt-show'), card = b.cards[b.pieces[uid].card];
-    box.innerHTML = card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}">` : `<span>${esc(card.name)}</span>`;
+    if (card.image) new Image().src = card.image;     // loading while what comes before it plays
     later(after, () => {
+      box.innerHTML = (card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}">` : `<span>${esc(card.name)}</span>`)
+        + (label ? `<b class="bt-show-label">${esc(label)}</b>` : '');
       box.hidden = false;
       box.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }], { duration: 200, easing: 'ease-out' });
     });
@@ -308,13 +317,14 @@ async function renderBattle(deckId) {
     const flips = step.ops.filter((o) => o.op === 'flip');
     if (flips.length) need = coins(flips);
     for (const op of step.ops) {
-      if (op.op === 'hit') {
+      if (op.op === 'hit') later(need, () => {     // after the card is shown, if it is
         const a = els[op.uid], t = els[op.on];
         const dx = (parseFloat(t.style.left) - parseFloat(a.style.left)) * 0.3, dy = (parseFloat(t.style.top) - parseFloat(a.style.top)) * 0.3;
         a.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: dur() * 1.2 });
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
-      } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
-        need = reveal(op.uid, need);
+      });
+      else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
+        need = reveal(op.uid, need, op.label);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
           els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });
@@ -523,6 +533,12 @@ async function renderBattle(deckId) {
   $('btNext').addEventListener('click', () => { pause(); goTo(at + 1, true); });
   $('btBack').addEventListener('click', () => { pause(); goTo(at - 1); showMove(); });
   $('btStart').addEventListener('click', () => { pause(); goTo(0); showMove(); });
+  $('btTallSide').addEventListener('change', (e) => {
+    tallSide = e.target.value;
+    localStorage.setItem('battleTallSide', tallSide);
+    buildBoard();
+    fit();
+  });
   $('btSeat').addEventListener('change', (e) => {
     watch = e.target.value;
     seat = watch === 'current' ? (states[at].p ?? seat) : Number(watch);
