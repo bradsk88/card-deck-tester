@@ -164,9 +164,10 @@ async def lab_build(game_key: str, req: BuildRequest):
 @router.get("/api/decks/{deck_id}/lab-candidates")
 async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int = 12):
     """Cards a selection round may swap into the deck, best first: the deck checks' suggestions from the collection
-    that are one card (no line to bring), that the deck's resources can pay for, and that have a free copy (or, with
-    `include_in_use`, any owned copy), and, for a resource card, that provide only what the deck's do; then another copy of each deck card that isn't a resource card, while owned
-    copies and the copy limit allow. -> [{id, name, image, reason}]"""
+    (a card, or with what it needs first, its line) that the deck's resources can pay for, with a free copy of each
+    card of the line (or, with `include_in_use`, any owned copy), and, for a resource card, that provide only what the deck's do; then another copy of each deck card that isn't a resource card, while owned
+    copies and the copy limit allow. -> [{id, name, image, reason, line: [{id, name}], prerequisites first, the card
+    last}]"""
     g, rows = await core.deck_rows(deck_id)
     others = core.other_decks_cards(deck_id, g.key)
     result = await check_deck(g, [(c.id, q) for c, q in rows], others)
@@ -180,14 +181,16 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
     async def on_kind(cid):   # a resource card provides only what the deck's resource cards do (as the build keeps it)
         p = cid in cands and (await g.rules_for(cands[cid])).provides
         return not p or not kinds or p.resources <= kinds
-    out = [{"id": s["card_id"], "name": s["name"], "image": s["image"], "reason": s["reason"]}
+    out = [{"id": s["card_id"], "name": s["name"], "image": s["image"], "reason": s["reason"],
+            "line": [{"id": x["card_id"], "name": x["name"]} for x in s["line"]]}
            for s in result["suggestions"]
-           if len(s["line"]) == 1 and not s.get("unpaid") and free(s["card_id"]) > 0
+           if not s.get("unpaid") and all(free(x["card_id"]) > 0 for x in s["line"])
            and (include_in_use or not s.get("in_use")) and await on_kind(s["card_id"])]
     for c, q in rows:
         cap = copy_cap(g.limits, c)
         if not rules[c.id].provides and q < free(c.id) and (cap is None or q < cap):
-            out.append({"id": c.id, "name": c.name, "image": c.image, "reason": f"Another copy ({q} in the deck)"})
+            out.append({"id": c.id, "name": c.name, "image": c.image, "reason": f"Another copy ({q} in the deck)",
+                        "line": [{"id": c.id, "name": c.name}]})
     return out[:max(1, limit)]
 
 
@@ -202,25 +205,27 @@ def lab_finish(deck_id: int):
 
 
 class SwapRequest(BaseModel):
-    out: str
-    put_in: str
+    outs: list[str]   # one copy of each leaves
+    ins: list[str]    # one copy of each comes in
 
 
 @router.post("/api/decks/{deck_id}/lab-swap")
 def lab_swap(deck_id: int, req: SwapRequest):
-    """A selection round keeps a swap: one copy of `out` leaves the Lab deck and one of `put_in` comes in."""
+    """A selection round keeps a swap: one copy of each of `outs` leaves the Lab deck and one of each of `ins` comes
+    in (a line: the card and what it needs)."""
     d, entries = core.deck_row(deck_id)
     if d["status"] != "lab":
         raise HTTPException(400, "only a deck Deck Lab is still building")
     qty = dict(entries)
-    if not qty.get(req.out):
-        raise HTTPException(400, "that card isn't in the deck")
+    for cid in req.outs:
+        if qty.get(cid, 0) < 1:
+            raise HTTPException(400, "that card isn't in the deck")
+        qty[cid] -= 1
+    for cid in req.ins:
+        qty[cid] = qty.get(cid, 0) + 1
     with db.connect() as conn:
-        if qty[req.out] == 1:
-            conn.execute("DELETE FROM deck_cards WHERE deck_id = ? AND card_id = ?", (deck_id, req.out))
-        else:
-            conn.execute("UPDATE deck_cards SET quantity = quantity - 1 WHERE deck_id = ? AND card_id = ?", (deck_id, req.out))
-        conn.execute("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, 1) ON CONFLICT (deck_id, card_id)"
-                     " DO UPDATE SET quantity = quantity + 1", (deck_id, req.put_in))
+        conn.execute("DELETE FROM deck_cards WHERE deck_id = ?", (deck_id,))
+        conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
+                         [(deck_id, cid, q) for cid, q in qty.items() if q > 0])
         conn.execute("UPDATE decks SET updated_at = datetime('now') WHERE id = ?", (deck_id,))
     return {"ok": True}

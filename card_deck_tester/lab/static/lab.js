@@ -478,7 +478,8 @@ async function showBestDeck(game, card) {
 // suggestions, the resources the line uses, more copies, other owned cards that fit) and keeps it hidden while
 // selection rounds improve it. Each round takes the collection's next best candidate (lab-candidates), trials it in
 // place of each deck card (not the card built around or its line), replays the best swap and the deck as it is on
-// fresh games, and keeps the swap only if it wins by more than luck. Thoroughness sets how many rounds. Only then
+// fresh games, and keeps the swap only if it wins by more than luck. A candidate that needs earlier cards (an
+// evolution line) comes in whole, in place of sets of as many cards from the ones the deck misses least. Thoroughness sets how many rounds. Only then
 // does the deck become a draft; closing the dialog before that deletes it.
 const BUILD_GAMES = 10;   // games per swap in a round
 const buildRounds = (t) => 2 * t;
@@ -542,6 +543,7 @@ async function showBuildDeck(game, card) {
     const head = out.querySelector('.build-head'), why = new Map(built.steps.map((s) => [s.id, s.reason]));
     for (const s of [...built.steps].reverse()) why.set(s.id, s.reason);   // a card's first reason
     const tried = new Set(), kept = [];
+    let alone = null;   // the deck's cards, missed least first (each out alone), for line swaps
     const started = performance.now();
     let r = 0;
     for (r = 1; r <= rounds && !stop; r++) {
@@ -558,41 +560,60 @@ async function showBuildDeck(game, card) {
           break;
         }
         tried.add(c.id);
+        const ins = c.line.map((x) => x.id), k = ins.length, top = c.line[k - 1].name;
         const go = (body, n = BUILD_GAMES, seed = r * 1000) => api(`/api/decks/${built.deck_id}/trial`, { method: 'POST', body: { card_id: c.id, n, seed, opponents: oppIds, ...body } });
         let oppIds = null;
         what.textContent = `Trying ${c.name} (${c.reason})`;
         const base = await go({});
         oppIds = base.opponents ? base.opponents.map((o) => o.id) : null;
-        const swaps = base.swaps.filter((sw) => !built.kept.includes(sw.id));
-        const steps = swaps.length + 2;
+        const swaps = base.swaps.filter((sw) => !built.kept.includes(sw.id) && !ins.includes(sw.id));
+        // A line of k cards goes in for k deck cards: sets of k from the cards the deck misses least, measured once
+        // per deck (each card out alone, the same games) until a kept swap changes it
+        const needAlone = k > 1 && !alone;
+        const sets = k === 1 ? null : choose(Math.min(TRIAL_LEAST, swaps.length), k);
+        const steps = (k === 1 ? swaps.length : (needAlone ? swaps.length : 0) + sets) + 2;
         let n = 0;
+        const tick = (label) => { bar.style.width = `${Math.round(100 * ++n / steps)}%`; what.textContent = label; };
+        if (k > 1 && swaps.length < k) throw new Error(`${c.name} needs ${k} cards out, and the deck has ${swaps.length} to take out`);
+        if (needAlone) {
+          const rs = [];
+          for (const sw of swaps) {
+            if (stop) break;
+            rs.push({ sw, res: await api(`/api/decks/${built.deck_id}/trial`, { method: 'POST', body: { card_id: c.id, n: BUILD_GAMES, seed: 0, opponents: oppIds, outs: [sw.id], ins: [] } }) });
+            tick(`Line ${c.name}: which cards the deck misses least · ${rs.length} of ${swaps.length}`);
+          }
+          if (!stop) alone = rs.sort((a, b) => labScore(b.res) - labScore(a.res)).map((x) => x.sw);
+        }
+        const outSets = k === 1 ? swaps.map((sw) => [sw])
+          : combinations((alone || []).filter((sw) => swaps.some((x) => x.id === sw.id)).slice(0, TRIAL_LEAST), k);
         const rs = [];
-        for (const sw of swaps) {
+        for (const outs of outSets) {
           if (stop) break;
-          rs.push({ sw, res: await go({ outs: [sw.id], ins: [c.id] }) });
-          bar.style.width = `${Math.round(100 * ++n / steps)}%`;
-          what.textContent = `Trying ${c.name} in place of each card · ${n} of ${swaps.length}`;
+          rs.push({ outs, res: await go({ outs: outs.map((x) => x.id), ins }) });
+          tick(k === 1 ? `Trying ${c.name} in place of each card · ${rs.length} of ${outSets.length}`
+            : `Line ${c.name} in for ${k} cards the deck misses least · ${rs.length} of ${outSets.length}`);
         }
         if (stop || !rs.length) { row.classList.remove('busy'); row.classList.add('skipped'); what.textContent = stop ? 'Stopped' : `Trying ${c.name}: nothing to swap it for`; continue; }
         rs.sort((a, b) => labScore(b.res) - labScore(a.res));
-        const best = rs[0];
-        what.textContent = `Rechecking ${c.name} in place of ${best.sw.name} on new games…`;
+        const best = rs[0], outText = best.outs.map((x) => `one ${esc(x.name)}`).join(' and ');
+        what.textContent = `Rechecking ${c.name} in place of ${best.outs.map((x) => x.name).join(' and ')} on new games…`;
         const seed = TRIAL_RECHECK_SEED + r * 1000;
         const base2 = await go({}, TRIAL_RECHECK_GAMES, seed);
         bar.style.width = `${Math.round(100 * ++n / steps)}%`;
-        const best2 = await go({ outs: [best.sw.id], ins: [c.id] }, TRIAL_RECHECK_GAMES, seed);
+        const best2 = await go({ outs: best.outs.map((x) => x.id), ins }, TRIAL_RECHECK_GAMES, seed);
         bar.style.width = '100%';
         const gain = labScore(best2) - labScore(base2), played = (best2.played_in || {})[c.id] || 0;
         const keep = gain > LAB_BAND && played > 0;
         row.classList.remove('busy'); row.classList.add(keep ? 'good' : gain < -LAB_BAND ? 'bad' : 'even');
         row.querySelector('.best-gain').innerHTML = `<b>${labSigned(gain)}</b> <span class="muted">${best2.wins[0]} vs ${base2.wins[0]}</span>`;
         if (keep) {
-          await api(`/api/decks/${built.deck_id}/lab-swap`, { method: 'POST', body: { out: best.sw.id, put_in: c.id } });
-          kept.push({ r, c, out: best.sw });
-          why.set(c.id, `Round ${r}: in place of one ${best.sw.name}`);
-          what.innerHTML = `✔ Kept: ${esc(c.name)} in place of one ${esc(best.sw.name)}<span class="muted"> · played in ${played} of ${TRIAL_RECHECK_GAMES}</span>`;
+          await api(`/api/decks/${built.deck_id}/lab-swap`, { method: 'POST', body: { outs: best.outs.map((x) => x.id), ins } });
+          alone = null;   // the deck changed: what it misses least is measured again
+          kept.push({ r, c, outs: best.outs });
+          c.line.forEach((x) => why.set(x.id, `Round ${r}: ${k > 1 ? `the ${c.name} line ` : ''}in place of ${best.outs.map((o) => `one ${o.name}`).join(' and ')}`));
+          what.innerHTML = `✔ Kept: ${esc(c.name)} in place of ${outText}<span class="muted"> · ${esc(top)} played in ${played} of ${TRIAL_RECHECK_GAMES}</span>`;
         } else {
-          what.innerHTML = `✖ Not kept: ${esc(c.name)}'s best swap (for one ${esc(best.sw.name)}) ${played ? (gain < -LAB_BAND ? 'lost games' : 'is not an obvious win') : 'was never played'}`;
+          what.innerHTML = `✖ Not kept: ${esc(c.name)}${k > 1 ? ' line' : ''}'s best swap (for ${outText}) ${played ? (gain < -LAB_BAND ? 'lost games' : 'is not an obvious win') : (k > 1 ? `never got ${esc(top)} into play` : 'was never played')}`;
         }
       } catch (err) {
         row.classList.remove('busy'); row.classList.add('skipped');

@@ -52,11 +52,14 @@ def test_a_deck_lab_is_still_building_is_hidden_until_finished(decks, monkeypatc
     assert "Plums" not in [d["name"] for d in main.list_decks()]
     assert "Plums" not in [n for n, *_ in main.other_decks_cards(decks["Apples"], "orchard")["o-1"]]
     # a kept swap: one copy out, one in
-    lab.lab_swap(decks["Plums"], lab.SwapRequest(out="o-1", put_in="o-2"))
-    lab.lab_swap(decks["Plums"], lab.SwapRequest(out="o-1", put_in="o-2"))
+    lab.lab_swap(decks["Plums"], lab.SwapRequest(outs=["o-1"], ins=["o-2"]))
+    lab.lab_swap(decks["Plums"], lab.SwapRequest(outs=["o-1"], ins=["o-2"]))
     assert main.deck_row(decks["Plums"])[1] == [("o-2", 2)]
+    # a line: two copies out, both of its cards in
+    lab.lab_swap(decks["Plums"], lab.SwapRequest(outs=["o-2", "o-2"], ins=["o-3", "o-4"]))
+    assert sorted(main.deck_row(decks["Plums"])[1]) == [("o-3", 1), ("o-4", 1)]
     with pytest.raises(HTTPException):
-        lab.lab_swap(decks["Apples"], lab.SwapRequest(out="o-1", put_in="o-2"))   # only a deck still building
+        lab.lab_swap(decks["Apples"], lab.SwapRequest(outs=["o-1"], ins=["o-2"]))   # only a deck still building
     lab.lab_finish(decks["Plums"])
     assert main.deck_row(decks["Plums"])[0]["status"] == "draft"
     assert "Plums" in [d["name"] for d in main.list_decks()]

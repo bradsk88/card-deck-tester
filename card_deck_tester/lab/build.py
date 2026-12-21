@@ -31,7 +31,8 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
     [(deck name, qty, ...)]}, the other active decks) use. With `fill_uncapped`, a deck still short is topped up
     with resource cards that have no copy limit, owned or not, up to twice `share` (from the collection or `seen`, cards the user's decks
-    hold). The deck keeps to the resources the card and its line use: a suggestion that provides others, or whose
+    hold). A card whose requirement has a `ratio` never has more copies than what that requirement's first route
+    names (no 4 of a card over 1 of what it grows from). The deck keeps to the resources the card and its line use: a suggestion that provides others, or whose
     costs only others pay, is passed over. Every game limit is kept.
     -> {"cards": [(Card, qty)], "steps": [(Card, reason)], "size": n, "short": n}"""
     limits = game.limits
@@ -61,6 +62,11 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
             return False
         if not kept and n >= avail.get(c.id, 0) and not (fill_uncapped and cap is None and rules[c.id].provides):
             return False
+        for req in rules[c.id].requirements:   # a ratio requirement: no more copies than what its first route names
+            if req.ratio and req.routes and req.routes[0].conditions:
+                sel = req.routes[0].conditions[0].selector
+                if n >= sum(q for cid, q in deck.items() if sel.matches(cards[cid])):
+                    return False
         for lim in limits:   # group caps (e.g. one of a kind of card per deck)
             if lim.per == "total" and lim.selector is not None and lim.max is not None and lim.selector.matches(c):
                 if sum(q for cid, q in deck.items() if lim.selector.matches(cards[cid])) >= lim.max:
@@ -157,11 +163,26 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     if total() < size:
         take_suggestions(size)
         more_copies()
-    # Still short: other owned cards the deck's resources suit (ones with no cost first), as many copies as fit
+    # Still short: other owned cards the deck's resources suit (ones with no cost first), as many copies as fit, each
+    # with what it needs first (its line); one whose needs the collection can't meet stays out
+    def meets(c):
+        held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
+        return all(any(all(sum(1 for x in held if cond.selector.matches(x)) >= cond.min for cond in route.conditions)
+                       for route in req.routes) for req in rules[c.id].requirements)
     for c in sorted((c for c in pool.values() if c.id not in deck and not rules[c.id].provides and on_kind(c)),
                     key=lambda c: (bool(rules[c.id].costs), -avail.get(c.id, 0))):
-        while add(c, "Fits the deck's resources"):
-            pass
+        if c.id in deck:   # came in with another card's line
+            continue
+        line = await trial_line(game, [cards[cid] for cid, q in deck.items() for _ in range(q)], c)
+        if any(x.id not in pool for x in line) or not all(fits(x) and on_kind(x) for x in line):
+            continue
+        for x in line[:-1]:
+            add(x, f"Needed for {c.name}")
+        if not meets(c):
+            continue
+        while add(c, "Fits the deck's resources"):   # each further copy with another of what it needs, if owned
+            for x in line[:-1]:
+                add(x, f"Needed for {c.name}")
     # 5. Still short: resource cards with no copy limit, owned or not, one printing at a time (the deck's own first)
     if fill_uncapped:
         uncapped = sorted((c for c in providers if copy_cap(limits, c) is None

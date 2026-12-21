@@ -14,7 +14,7 @@ def creature(id, name, *costs, grows_from=None):
     rules = CardRules(costs=[Cost(f"Attack {i}", set(c)) for i, c in enumerate(costs)])
     if grows_from:
         rules.requirements.append(Requirement("grows from", [Route([Condition(Selector.of(name=grows_from),
-                                                                             grows_from)])]))
+                                                                             grows_from)])], ratio=True))
     return Card(id, name, "creature", tags={"creature"}), rules
 
 
@@ -28,6 +28,7 @@ CARDS = dict((c.id, (c, r)) for c, r in [
     creature("c2", "Thornback", ("sun",), grows_from="Sproutling"),
     creature("c3", "Rainling", ("rain",)),
     creature("c4", "Ember", ("rain",), ()),   # one cost only Rain pays, one any crystal pays
+    creature("c5", "Bramblequeen", ("sun",), grows_from="Seedling"),   # nothing owned grows into it
     (Card("p1", "Grow Potion", "spell", tags={"spell"}), CardRules()),
     crystal("k1", "sun"),
     crystal("k2", "rain"),
@@ -51,11 +52,11 @@ class Garden(game.Game):
         return CARDS[card.id][1]
 
 
-OWNED = {"c1": 3, "c2": 2, "c3": 3, "c4": 2, "p1": 3, "k1": 2, "k2": 4}
+OWNED = {"c5": 2, "c1": 3, "c2": 2, "c3": 3, "c4": 2, "p1": 3, "k1": 2, "k2": 4}
 
 
-def build(monkeypatch, others=None, include_in_use=True, seen=()):
-    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(OWNED))
+def build(monkeypatch, others=None, include_in_use=True, seen=(), owned=OWNED):
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(owned))
     g = Garden()
     return asyncio.run(build_deck(g, CARDS["c2"][0], others or {}, include_in_use, True, .25, seen))
 
@@ -69,6 +70,7 @@ def test_build_keeps_the_card_its_line_and_its_resource(monkeypatch):
     have = counts(built)
     assert [c.name for c, _ in built["cards"][:2]] == ["Sproutling", "Thornback"]   # the line, prerequisite first
     assert "Rain Crystal" not in have and "Rainling" not in have   # the deck keeps to the line's Sun
+    assert "Bramblequeen" not in have   # it fits the deck's Sun, but nothing owned is the Seedling it grows from
     assert have["Ember"] == 2   # its any-crystal cost fits, but its Rain cost asks for no Rain Crystal
     assert have["Sproutling"] == 3 and have["Thornback"] == 2 and have["Grow Potion"] == 3   # owned copies, cap 3
 
@@ -84,6 +86,11 @@ def test_build_without_cards_in_use_takes_only_free_copies(monkeypatch):
     have = counts(build(monkeypatch, others, include_in_use=False))
     assert have["Sproutling"] == 1 and "Grow Potion" not in have
     assert counts(build(monkeypatch, others))["Sproutling"] == 3   # default: copies in other decks count
+
+
+def test_build_never_puts_more_of_a_card_than_what_it_grows_from(monkeypatch):
+    have = counts(build(monkeypatch, owned={**OWNED, "c1": 1, "c2": 3}))
+    assert have["Sproutling"] == 1 and have["Thornback"] == 1   # was 3 Thornback over 1 Sproutling
 
 
 def test_copy_cap_and_resource_share():
