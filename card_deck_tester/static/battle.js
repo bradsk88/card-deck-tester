@@ -578,7 +578,7 @@ async function renderBattle(deckId) {
     let body;
     if (opts.some((o) => o.pick)) body = `<button class="small primary" data-pickopen>Show the cards (${opts.filter((o) => o.pick).length})</button>${opts.filter((o) => !o.pick).map(button).join('')}`;
     else if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
-    else body = `<p class="muted">Click a card to see it up close and what it can do; glowing ones can do something now${hovers() ? ' (the top half of one in your hand does it straight away; on a card worth reading first, the top opens it to read and Play, the strip under it is Quick Play)' : ''}.</p>`;
+    else body = `<p class="muted">Click a card to see it up close and what it can do; glowing ones can do something now${hovers() ? ' (the top half of one in your hand does it straight away; on a card worth reading first, the top is Check, which opens it to read and play, the strip under it is Quick Play)' : ''}.</p>`;
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
     box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
   }
@@ -779,7 +779,7 @@ async function renderBattle(deckId) {
         const t = b.cards[b.pieces[o.uids[1]].card];
         return { id: o.id, uid: String(o.uids[1]), name: t.name, image: t.image, off: o.off };
       });
-      return { group: first.group, short: `${first.group}…`, items };
+      return { group: first.group, short: `${first.group}…`, items, plain: first.plain };
     }
     return first;
   };
@@ -787,8 +787,9 @@ async function renderBattle(deckId) {
   // card to pick after a Knock Out), half in your hand
   const sure = (el) => !!aim || !handIn(el.dataset.uid);
   const handIn = (uid) => { const hand = b.zones.find((z) => z.kind === 'hand'); return !!hand && states[at].z[seat][hand.key].map(String).includes(uid); };
-  // a move worth reading first (the game's `preview`): 3/4 of the card is its Play, which opens it up close, 1/4 its Quick Play
-  const topHalf = (el, e, move) => e.clientY < el.getBoundingClientRect().top + el.offsetHeight * (sure(el) || move?.preview ? 0.75 : 0.5);
+  // a move worth reading first (the game's `preview`): 3/4 of the card is Check, which opens it up close, 1/4 its Quick Play;
+  // a move plain to see (`plain`): 3/4 does it, 1/4 is Details
+  const topHalf = (el, e, move) => e.clientY < el.getBoundingClientRect().top + el.offsetHeight * (sure(el) || move?.preview || move?.plain ? 0.75 : 0.5);
   let hovered = null;
   const unhover = () => { hovered?.classList.remove('bt-hov-top', 'bt-hov-bot', 'bt-hov-all', 'bt-hov-sure', 'bt-hov-prev'); hovered = null; };
   board.addEventListener('mousemove', (e) => {
@@ -807,11 +808,11 @@ async function renderBattle(deckId) {
     const move = handMove(el.dataset.uid);
     if (move === undefined) return;
     hovered = el;
-    el.dataset.put = move ? move.short || move.label : '';     // short: the card is the one under the pointer
+    el.dataset.put = move?.preview ? 'Check' : move ? move.short || move.label : '';     // short: the card is the one under the pointer
     el.dataset.quick = move?.preview ? `Quick ${move.short || 'Play'}` : '';
     el.classList.toggle('bt-hov-all', !move);
     el.classList.toggle('bt-hov-prev', !!move?.preview);
-    el.classList.toggle('bt-hov-sure', !!move && (sure(el) || !!move.preview));
+    el.classList.toggle('bt-hov-sure', !!move && (sure(el) || !!move.preview || !!move.plain));
     el.classList.toggle('bt-hov-top', !!move && topHalf(el, e, move));
     el.classList.toggle('bt-hov-bot', !!move && !topHalf(el, e, move));
   });
@@ -831,7 +832,7 @@ async function renderBattle(deckId) {
     if (live) {
       const move = hovers() ? handMove(el.dataset.uid) : null, top = !!move && topHalf(el, e, move);
       unhover();
-      if (move?.preview) return top ? focusCard(el.dataset.uid) : liveStep(move.id);     // Play reads it first; Quick Play doesn't
+      if (move?.preview) return top ? focusCard(el.dataset.uid) : liveStep(move.id);     // Check reads it first; Quick Play doesn't
       if (!top) return focusCard(el.dataset.uid);
       if (move.group) return startAim(el.dataset.uid, move);
       return liveStep(move.id);

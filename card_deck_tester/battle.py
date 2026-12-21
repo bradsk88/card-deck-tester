@@ -179,7 +179,9 @@ class Table:
     def choose(self, player, prompt, options, unlisted=""):
         """Ask the person playing seat `player` to pick one of `options` ([{"id", "label", "uids": the pieces it
         involves, "off": why it can't be picked now (optional), "preview": true when the card is worth reading before
-        the move (optional: in the hand, most of the card opens it up close, a strip does it straight away)}]); `unlisted` says why a card no option names can't be
+        the move (optional: in the hand, most of the card opens it up close, a strip does it straight away), "plain": true when
+        what the move does is plain to see (optional: in the hand, most of the card does it, a strip opens it up close)}]);
+        `unlisted` says why a card no option names can't be
         picked (shown on that card up close). -> the picked option's id, or None for a seat
         the game's AI plays (the plugin decides as usual). With no choice left to take, the game stops here
         (`Pending`) and the page asks; the next request replays the game from its seed with that choice added."""
