@@ -283,8 +283,11 @@ button.link:hover { text-decoration: underline; }
 .bt-zlabel { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .bt-slots { display: flex; justify-content: center; gap: 6px; width: 100%; }   /* min-height and room for tucked cards set per side in battle.js */
 .bt-slot { flex: none; border-radius: 5px; }
-.bt-zone.bt-k-slot .bt-slot, .bt-zone.bt-k-pile .bt-slot { outline: 1px dashed rgba(255, 255, 255, 0.15); }
+.bt-zone.bt-k-slot .bt-slot, .bt-zone.bt-k-pile .bt-slot, .bt-zone.bt-k-row .bt-slot { outline: 1px dashed rgba(255, 255, 255, 0.15); }
 .bt-zone.bt-k-hand .bt-slots { gap: 0; }
+/* the zone the game turns on: lit frame round its card, its label above in the accent colour */
+.bt-zone.bt-main-zone .bt-slot { outline: 2px solid var(--accent); outline-offset: 3px; box-shadow: 0 0 calc(18px * var(--k)) rgba(224, 180, 58, 0.45); }
+.bt-zone.bt-main-zone > .bt-zlabel { color: var(--accent); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
 .bt-zone.bt-k-spread .bt-slots { display: grid; gap: 4px; justify-content: center; }
 .bt-mid { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 24px; color: var(--muted); border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); margin: 4px 0; }
 .bt-coin { color: var(--accent); font-weight: 700; }
@@ -346,6 +349,7 @@ button.link:hover { text-decoration: underline; }
 .card-moves { display: inline-flex; flex-direction: column; gap: 6px; min-width: 300px; }
 .card-moves button small { display: block; font-size: 11px; opacity: 0.8; }
 .card-moves button.off { opacity: 0.55; cursor: not-allowed; }
+.card-moves button.bad, .card-moves button.bad:hover { opacity: 1; background: var(--error); border-color: var(--error); color: #fff; font-weight: 600; }
 
 /* What the table waits for: on the line between the sides, and inside your empty spot */
 .bt-ask { color: var(--accent); font-weight: 600; }

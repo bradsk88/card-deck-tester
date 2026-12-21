@@ -144,8 +144,8 @@ async function renderBattle(deckId) {
     const side = (p) => {
       const areas = ['left', 'center', 'right'].map((area) => {
         const zone = (z) => `
-          <div class="bt-zone bt-k-${z.kind}${z.tall ? ' bt-tall' : ''}" data-p="${p}" data-z="${esc(z.key)}">
-            ${['pile', 'spread'].includes(z.kind) ? `<div class="bt-zlabel">${esc(z.label)} <b></b></div>` : ''}
+          <div class="bt-zone bt-k-${z.kind}${z.tall ? ' bt-tall' : ''}${z.main ? ' bt-main-zone' : ''}" data-p="${p}" data-z="${esc(z.key)}">
+            ${z.main ? `<div class="bt-zlabel">${esc(z.label)}</div>` : ''}${['pile', 'spread'].includes(z.kind) ? `<div class="bt-zlabel">${esc(z.label)} <b></b></div>` : ''}
             <div class="bt-slots"></div>
           </div>`;
         const zs = b.zones.filter((z) => z.area === area && !z.tall), tall = b.zones.filter((z) => z.area === area && z.tall);
@@ -201,8 +201,11 @@ async function renderBattle(deckId) {
       Object.assign(slots.style, { minHeight: `${h + tuck}px`, paddingBottom: `${tuck}px` });
       if (z.kind === 'spread') slots.style.gridTemplateColumns = `repeat(2, ${w}px)`;
       if (z.size) slots.style.minWidth = `${z.size * (w + 6) - 6}px`;     // room for a full row, so what sits beside it stays put
-      const n = ['pile'].includes(z.kind) ? 1 : z.kind === 'slot' ? 1 : list.length;
-      if (slots.children.length !== n) slots.innerHTML = Array(n).fill(`<div class="bt-slot" style="width:${w}px;height:${h}px"></div>`).join('');
+      // a row with a size shows all its places, the empty ones dashed
+      const n = ['pile', 'slot'].includes(z.kind) ? 1 : z.kind === 'row' && z.size ? Math.max(z.size, list.length) : list.length;
+      if (slots.children.length !== n) slots.innerHTML = Array(n).fill('<div class="bt-slot"></div>').join('');
+      // sized every draw: fit draws at a few sizes, and a slot kept from a bigger one left its card in a corner
+      for (const c of slots.children) Object.assign(c.style, { width: `${w}px`, height: `${h}px` });
       if (z.kind === 'hand' && n > 1) {     // a big hand overlaps to fit
         const room = zel.clientWidth - w, step = Math.min(w + 6, room / (n - 1));
         [...slots.children].forEach((c, i) => { c.style.width = `${i < n - 1 ? Math.max(8, step) : w}px`; });
@@ -406,6 +409,8 @@ async function renderBattle(deckId) {
         const t = b.cards[b.pieces[o.uids[1]].card];
         groups[o.group].pick.items.push({ id: o.id, name: t.name, image: t.image, off: o.off });
       }
+      // a card no option names, when the game says why (e.g. setup takes only some kinds of card)
+      if (!moves.length && b.pending?.unlisted && optionsNow().length) out.push({ label: b.pending.unlisted, off: true, bad: true });
       const firstOn = out.find((a) => !a.pick && !a.off);
       if (firstOn) firstOn.primary = true;
       return out;

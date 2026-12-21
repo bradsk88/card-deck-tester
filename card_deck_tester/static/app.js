@@ -207,6 +207,7 @@ async function showCard(game, id, opts = {}) {
       <div class="dialog-actions">${acts?.length ? `<div class="card-moves">${acts.map((a, n) => (a.pick ? (a.pick.inline
           ? `<div class="card-pick"><b>${esc(a.pick.label)}</b><div class="pick-grid">${a.pick.items.map(pickTile).join('')}</div></div>`
           : `<button type="button" data-pick="${n}">${esc(a.pick.label)}</button>`)
+        : a.bad ? `<button type="button" class="off bad" disabled>${esc(a.label)}</button>`
         : `<button type="button" class="${a.primary ? 'primary' : ''}${a.off ? ' off' : ''}"
           data-move="${esc(a.id)}"${a.off ? ' disabled' : ''}>${esc(a.label)}${a.off || a.note ? `<small>${esc(a.off || a.note)}</small>` : ''}</button>`)).join('')}</div>` : ''}${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Start a deck using this card</button>' : ''}${opts.onAdd

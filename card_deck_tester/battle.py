@@ -19,7 +19,8 @@ class BattleZone:
     "hand". `hidden`: shown face down. `area` ("left", "center", "right") and `line` (0 = next to the
     middle of the table, then outwards) place it on the board; zones on the same area and line sit side by side, in
     the order given. `size`: for a row, how many cards it holds, room kept for them even while it is emptier. `tall`:
-    beside all the other lines of its area instead of on one, its card as tall as they are together."""
+    beside all the other lines of its area instead of on one, its card as tall as they are together. `main`: the
+    zone the game turns on, drawn framed and lit, its label above it."""
     key: str
     label: str
     kind: str = "row"
@@ -28,6 +29,7 @@ class BattleZone:
     line: int = 0
     size: int = 0
     tall: bool = False
+    main: bool = False
 
 
 @dataclass
@@ -77,7 +79,7 @@ class Table:
         self.humans = set()         # seats a person plays (see `choose`)
         self.choices = []           # their choices so far, in order: option ids
         self.used = 0               # how many of `choices` the game has taken
-        self.pending = None         # the choice the game stopped at: {"p", "prompt", "options"}
+        self.pending = None         # the choice the game stopped at: {"p", "prompt", "options", "unlisted"}
         self.pieces = {}
         self.players = [{z.key: [] for z in zones} for _ in decks]
         for p, cards in enumerate(decks):
@@ -149,15 +151,16 @@ class Table:
         the person playing can read it."""
         self._op({"op": "reveal", "uid": piece.uid})
 
-    def choose(self, player, prompt, options):
+    def choose(self, player, prompt, options, unlisted=""):
         """Ask the person playing seat `player` to pick one of `options` ([{"id", "label", "uids": the pieces it
-        involves, "off": why it can't be picked now (optional)}]). -> the picked option's id, or None for a seat
+        involves, "off": why it can't be picked now (optional)}]); `unlisted` says why a card no option names can't be
+        picked (shown on that card up close). -> the picked option's id, or None for a seat
         the game's AI plays (the plugin decides as usual). With no choice left to take, the game stops here
         (`Pending`) and the page asks; the next request replays the game from its seed with that choice added."""
         if player not in self.humans:
             return None
         if self.used == len(self.choices):
-            self.pending = {"p": player, "prompt": prompt, "options": options}
+            self.pending = {"p": player, "prompt": prompt, "options": options, **({"unlisted": unlisted} if unlisted else {})}
             raise Pending()
         pick = self.choices[self.used]
         if not any(o["id"] == pick and not o.get("off") for o in options):
