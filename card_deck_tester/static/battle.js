@@ -357,7 +357,8 @@ async function renderBattle(deckId) {
   function glide(uid, after, before) {
     const el = els[uid], from = before[uid];
     if (!el || el.hidden) return reveal(uid, after);
-    const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = el.offsetWidth, h = el.offsetHeight;
+    // the size it lands at: offsetWidth/Height would be mid-way through the slide to it, so the zoom came out too big
+    const x = parseFloat(el.style.left), y = parseFloat(el.style.top), w = parseFloat(el.style.width), h = parseFloat(el.style.height);
     const s = Math.min(innerHeight * 0.7, 560) / h;
     const cx = board.clientWidth / 2 - w / 2 - x, cy = board.clientHeight / 2 - h / 2 - y;
     const start = from && !from.hidden ? `translate(${from.x - x}px, ${from.y - y}px)` : `translate(${cx}px, ${cy}px) scale(0.2)`;
