@@ -343,12 +343,13 @@ async function renderBattle(deckId) {
     board.querySelectorAll('.bt-flips, .bt-show').forEach((x) => { x.hidden = true; });
   }
   const later = (ms, f) => shows.push(setTimeout(f, ms));
-  // `badge` counts from `from` to `to`, one at a time, over `ms`
+  // `badge` counts from `from` to `to`, one at a time, over `ms`: fast at first, slowing to the last one (ease-out)
   function countUp(badge, from, to, ms) {
     const t0 = performance.now();
     let frame;
     const tick = (t) => {
-      const n = from + Math.min(to - from, Math.floor((to - from) * (t - t0) / ms) + 1);
+      const left = 1 - Math.min(1, (t - t0) / ms);
+      const n = from + Math.floor((to - from) * (1 - left ** 3));
       Object.assign(badge, { textContent: n, hidden: !n });
       if (n < to) frame = requestAnimationFrame(tick);
     };
@@ -463,7 +464,7 @@ async function renderBattle(deckId) {
     draw(states[at], true);
     let need = play && at > 0 ? effects(b.steps[at - 1], before) : 0;
     // damage counters change once the attack (or card) shown up close has gone, not while it is up; on the front
-    // card they then count up one at a time, always over 3 s (a big hit spins them fast, a small one ticks slowly)
+    // card they then count up one at a time, always over 3 s, fast at first and slowing to the end (a big hit spins them)
     let count = 0;
     if (play) for (const [uid, el] of Object.entries(els)) {
       const badge = el.querySelector('.bt-marks'), was = Number(before[uid].marks), now = Number(badge.textContent);
