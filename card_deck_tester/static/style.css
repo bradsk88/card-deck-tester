@@ -359,6 +359,7 @@ button.link:hover { text-decoration: underline; }
 .card-moves { display: inline-flex; flex-direction: column; gap: 6px; min-width: 300px; }
 .card-moves button small { display: block; font-size: 11px; opacity: 0.8; }
 .card-moves button.off { opacity: 0.55; cursor: not-allowed; }
+.report-link { align-self: flex-end; margin-top: -4px; font-size: 11px; }     /* under the move it's about */
 .card-moves button.bad, .card-moves button.bad:hover { opacity: 1; background: var(--error); border-color: var(--error); color: #fff; font-weight: 600; }
 
 /* What the table waits for: on the line between the sides, and inside your empty spot */

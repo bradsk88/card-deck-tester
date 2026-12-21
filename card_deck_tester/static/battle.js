@@ -429,7 +429,7 @@ async function renderBattle(deckId) {
     }
     const opts = b.pending.options;
     const button = (o) => `<button class="small${o.off ? ' bt-off' : ''}" data-choice="${esc(o.id)}"${o.off ? ' disabled' : ''}
-      title="${esc(o.off || o.note || '')}">${esc(o.label)}${o.off ? `<small>${esc(o.off)}</small>` : o.note ? `<small>${esc(o.note)}</small>` : ''}</button>`;
+      title="${esc(o.off || o.note || '')}">${esc(o.label)}${o.off ? `<small>${esc(o.off)}</small>` : o.note ? `<small>${esc(o.note)}</small>` : ''}${o.off && o.note && o.report ? `<small>${esc(o.note)}</small>` : ''}</button>${reportLink(o)}`;
     const free = (o) => !o.uids.length || o.id.startsWith('attack:');
     const turn = opts.some((o) => o.id === 'end');
     let body;
