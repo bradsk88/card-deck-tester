@@ -295,7 +295,7 @@ button.link:hover { text-decoration: underline; }
 .bt-mid { min-height: 34px; display: flex; align-items: center; justify-content: center; gap: 24px; color: var(--muted); border-top: 1px dashed var(--line); border-bottom: 1px dashed var(--line); margin: 4px 0; }
 .bt-coin { color: var(--accent); font-weight: 700; }
 .bt-card { position: absolute; border-radius: 5px; cursor: pointer;
-  transition: left var(--bt-dur) ease, top var(--bt-dur) ease, width var(--bt-dur) ease, height var(--bt-dur) ease; }
+  transition: left var(--bt-dur) ease, top var(--bt-dur) ease, width var(--bt-dur) ease, height var(--bt-dur) ease, translate 0.15s ease; }
 .bt-still .bt-card { transition: none; }
 .bt-face, .bt-back { position: absolute; inset: 0; border-radius: 5px; overflow: hidden; }
 .bt-face img { width: 100%; height: 100%; display: block; }
@@ -344,6 +344,10 @@ button.link:hover { text-decoration: underline; }
 .bt-opts button.bt-off { opacity: 0.55; cursor: not-allowed; }
 .bt-pickname { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
 .bt-card.bt-can { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 2px rgba(224, 180, 58, 0.6); }
+/* a card you can pick also sits a little higher than its neighbours (`translate`, apart from the animations' transform);
+   not when every card is one to pick (your Active at setup or after a Knock Out) or aiming dims it */
+.bt-card.bt-can, .bt-card.bt-target { translate: 0 -10%; }
+.bt-ko .bt-card.bt-can, .bt-aiming .bt-card.bt-can:not(.bt-target):not(.bt-aim-src) { translate: none; }
 /* Attach mode: the cards the move can go onto stay lit, the rest dim; the card being moved has a white frame */
 .bt-aiming .bt-card:not(.bt-target):not(.bt-aim-src) { filter: brightness(0.35) saturate(0.5); }
 .bt-aiming .bt-card.bt-can:not(.bt-target):not(.bt-aim-src) { box-shadow: none; }
