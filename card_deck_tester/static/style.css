@@ -293,9 +293,9 @@ button.link:hover { text-decoration: underline; }
   border-radius: 12px; padding: 8px 18px; text-align: center; pointer-events: none; perspective: 400px; }
 .bt-flips-label { color: var(--muted); font-size: 13px; }
 .bt-coins { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 8px 0 4px; max-width: 420px; }
-.bt-coin3d { position: relative; width: 48px; height: 48px; transform-style: preserve-3d; }
+.bt-coin3d { position: relative; width: 72px; height: 72px; transform-style: preserve-3d; }
 .bt-coin3d div { position: absolute; inset: 0; border-radius: 50%; backface-visibility: hidden; display: flex; align-items: center; justify-content: center;
-  font-weight: 800; font-size: 20px; border: 3px solid #8a6a12; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.35); }
+  font-weight: 800; font-size: 30px; border: 4px solid #8a6a12; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.35); }
 .bt-coin3d .h { background: radial-gradient(circle at 35% 30%, #fff3b0, #e0b021 60%, #a77c0e); color: #5a4206; }
 .bt-coin3d .t { background: radial-gradient(circle at 35% 30%, #eef0f4, #a9afbb 60%, #6b717d); color: #343842; transform: rotateY(180deg); }
 .bt-flips-sum { color: var(--accent); font-weight: 700; font-size: 18px; min-height: 1.3em; }
@@ -318,7 +318,7 @@ button.link:hover { text-decoration: underline; }
 .bt-pickname { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
 .bt-card.bt-can { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 2px rgba(224, 180, 58, 0.6); }
 .bt-card.bt-picked { box-shadow: 0 0 0 3px #fff, 0 0 14px 4px rgba(224, 180, 58, 0.9); }
-.bt-log { height: 560px; overflow-y: auto; margin: 0; padding: 6px 6px 6px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
+.bt-log { flex: 1 1 0; min-height: 240px; overflow-y: auto; margin: 0; padding: 6px 6px 6px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .bt-log li { cursor: pointer; padding: 1px 2px; border-radius: 3px; }
 .bt-log li.turn { margin-top: 6px; font-weight: 600; color: var(--muted); }
 .bt-log li.now { background: rgba(224, 180, 58, 0.22); color: var(--text); }

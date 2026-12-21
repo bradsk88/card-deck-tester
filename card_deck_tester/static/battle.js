@@ -123,14 +123,14 @@ async function renderBattle(deckId) {
     board.style.width = `${width}px`;
     const most = Math.min(3, (width - 60) / (2 * 130 + 5 * (BT_SIZE.full.row + 6) + 40));
     k = most;
-    for (let i = 0; i < 3; i++) {      // drawn at k, then shrunk until it fits
+    for (let i = 0; i < 8; i++) {      // drawn at k, then shrunk until it fits (labels and gaps don't shrink, so it takes a few goes)
       board.style.setProperty('--k', k);
       draw(states[at], false);
       const h = board.offsetHeight;
-      if (h <= availH || k <= 0.75) break;
-      k = Math.max(0.75, k * availH / h * 0.98);
+      if (h <= availH || k <= 0.6) break;
+      k = Math.max(0.6, k * availH / h * 0.98);
     }
-    logEl.style.height = `${Math.max(240, board.getBoundingClientRect().bottom - logEl.getBoundingClientRect().top)}px`;
+    panel.style.height = `${board.offsetHeight}px`;     // the log fills what the panel has left, however tall the move box grows
   }
   const dur = () => Math.round(450 / speed);
 
@@ -246,8 +246,9 @@ async function renderBattle(deckId) {
   const later = (ms, f) => shows.push(setTimeout(f, ms));
   // Coins spin one after another in the middle of the table and land heads or tails; then the count
   function coins(flips) {
-    const box = board.querySelector('.bt-flips'), per = Math.round(900 / speed);
-    const gap = Math.min(per * 0.6, 3000 / flips.length / speed);
+    // each coin takes 2 s to land, the next one starting before it does: time to watch it (and to think)
+    const box = board.querySelector('.bt-flips'), per = Math.round(2000 / speed);
+    const gap = Math.min(per * 0.6, 8000 / flips.length / speed);
     const label = flips[0].label, heads = flips.filter((o) => o.heads).length;
     const sum = flips.length === 1 ? (heads ? 'Heads' : 'Tails') : `${heads} heads of ${flips.length}`;
     box.innerHTML = `${label ? `<div class="bt-flips-label">${esc(label)}</div>` : ''}<div class="bt-coins">${flips.map(() =>
@@ -257,12 +258,12 @@ async function renderBattle(deckId) {
     box.querySelectorAll('.bt-coin3d').forEach((c, i) => {
       const end = flips[i].heads ? 1800 : 1980;     // whole turns, plus a half turn for tails
       c.style.transform = 'rotateY(0deg)';
-      c.animate([{ transform: 'rotateY(0deg) translateY(0)' }, { transform: `rotateY(${end / 2}deg) translateY(-30px)` }, { transform: `rotateY(${end}deg) translateY(0)` }],
+      c.animate([{ transform: 'rotateY(0deg) translateY(0)' }, { transform: `rotateY(${end / 2}deg) translateY(-40px) scale(1.15)` }, { transform: `rotateY(${end}deg) translateY(0)` }],
         { duration: per, delay: i * gap, easing: 'ease-out', fill: 'forwards' });
     });
     const landed = (flips.length - 1) * gap + per;
     later(landed, () => { box.querySelector('.bt-flips-sum').textContent = sum; });
-    const hold = Math.round(700 / speed);
+    const hold = Math.round(1200 / speed);
     later(landed + hold, () => { box.hidden = true; });
     board.querySelector('.bt-coin').textContent = `${label ? label + ': ' : ''}${sum}`;
     return landed + hold;
