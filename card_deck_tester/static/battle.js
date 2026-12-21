@@ -538,6 +538,7 @@ async function renderBattle(deckId) {
     localStorage.setItem('battleTallSide', tallSide);
     buildBoard();
     fit();
+    if (live) markMoves();     // a new board has no glow, prompt or End turn button yet
   });
   $('btSeat').addEventListener('change', (e) => {
     watch = e.target.value;
@@ -545,6 +546,7 @@ async function renderBattle(deckId) {
     localStorage.setItem('battleSeat', watch);
     buildBoard();
     draw(states[at], false);
+    if (live) markMoves();
   });
   $('btSpeed').addEventListener('change', (e) => { speed = Number(e.target.value); });
   scrub.addEventListener('input', () => { pause(); goTo(Number(scrub.value)); showMove(); });
