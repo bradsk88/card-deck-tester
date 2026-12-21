@@ -266,6 +266,14 @@ button.link:hover { text-decoration: underline; }
 .bt-player.compact .bt-area { gap: 4px; }
 .bt-player.compact .bt-zlabel { font-size: 10px; }
 .bt-player.top .bt-area { flex-direction: column-reverse; }
+.bt-tallrow { display: flex; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }
+.bt-player.top .bt-tallrow { flex-direction: row-reverse; }
+.bt-tallrow > .bt-zone { width: auto; flex: none; }
+.bt-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.bt-player.compact .bt-lines { gap: 4px; }
+.bt-player.top .bt-lines { flex-direction: column-reverse; }
+.bt-lines .bt-slots { justify-content: flex-start; }     /* rows gather next to the tall card */
+.bt-player.top .bt-lines .bt-slots { justify-content: flex-end; }
 .bt-line { display: flex; justify-content: center; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }
 .bt-player.top .bt-line { flex-direction: row-reverse; }     /* mirrored: across the table from yours */
 .bt-line > .bt-zone:not(:only-child) { width: auto; flex: none; }
@@ -351,12 +359,15 @@ button.link:hover { text-decoration: underline; }
   border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 10px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5), 0 0 0 3px rgba(224, 180, 58, 0.25); cursor: pointer; }
 .bt-next:hover { filter: brightness(1.1); }
 /* A hand card under the pointer: the top half plays its first move, the bottom half shows it up close */
-.bt-card.bt-hov-top::before, .bt-card.bt-hov-bot::after, .bt-card.bt-hov-all::after { position: absolute; left: 0; right: 0; z-index: 2;
+.bt-card.bt-hov-top::before, .bt-card.bt-hov-bot::before, .bt-card.bt-hov-top::after, .bt-card.bt-hov-bot::after, .bt-card.bt-hov-all::after { position: absolute; left: 0; right: 0; z-index: 2;
   display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px; box-sizing: border-box;
   font-size: calc(12px * var(--k)); font-weight: 800; border-radius: 5px; pointer-events: none; }
-.bt-card.bt-hov-top::before { content: attr(data-put); top: 0; bottom: 50%; color: #1a1a1a; background: rgba(224, 180, 58, 0.92); border: 3px solid #fff; }
-.bt-card.bt-hov-bot::after, .bt-card.bt-hov-all::after { content: 'Details'; bottom: 0; color: #fff; background: rgba(20, 30, 40, 0.85); border: 3px solid var(--accent); }
-.bt-card.bt-hov-bot::after { top: 50%; }
+.bt-card.bt-hov-top::before, .bt-card.bt-hov-bot::before { content: attr(data-put); top: 0; bottom: 50%; color: #1a1a1a; background: rgba(224, 180, 58, 0.92); border: 3px solid #fff; }
+.bt-card.bt-hov-top::after, .bt-card.bt-hov-bot::after, .bt-card.bt-hov-all::after { content: 'Details'; bottom: 0; color: #fff; background: rgba(20, 30, 40, 0.85); border: 3px solid var(--accent); }
+.bt-card.bt-hov-top::after, .bt-card.bt-hov-bot::after { top: 50%; }
+.bt-card.bt-hov-top, .bt-card.bt-hov-bot, .bt-card.bt-hov-all { z-index: 900 !important; }     /* above the hand cards overlapping it */
+/* the other half shows what it would do too, faded */
+.bt-card.bt-hov-bot::before, .bt-card.bt-hov-top::after { opacity: 0.4; border-color: transparent; font-weight: 600; }
 .bt-card.bt-hov-all::after { top: 0; }
 /* A move onto another card: the cards it can go onto, as pictures (in the card dialog, or a dialog of their own) */
 .card-pick { display: flex; flex-direction: column; gap: 6px; }

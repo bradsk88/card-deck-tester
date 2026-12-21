@@ -112,6 +112,8 @@ async function renderBattle(deckId) {
   // `k`: how much bigger than the base sizes everything is drawn, fitted to the window (see fit)
   let k = 1;
   const hovers = () => !matchMedia('(hover: none)').matches;     // a mouse, not a touch screen
+  let tallW = {};     // a tall zone's card width, set as the board is drawn
+  const zoneW = (key, p, kind) => tallW[key] || sizeOf(p, kind);
   const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
   // The board fills the row beside the side panel; its cards grow until the board fills the window's height (no
   // scrolling), as long as a full Bench still fits across the middle column
@@ -121,8 +123,9 @@ async function renderBattle(deckId) {
     const width = Math.max(720, main.clientWidth - panel.offsetWidth - 16);
     const availH = innerHeight - board.getBoundingClientRect().top - 16;
     board.style.width = `${width}px`;
-    const centre = Math.max(...[0, 1, 2].map((n) => b.zones.filter((z) => z.area === 'center' && z.line === n)     // the widest line of the middle column
-      .reduce((sum, z) => sum + (z.kind === 'row' ? (z.size || 5) * (BT_SIZE.full.row + 6) : BT_SIZE.full[z.kind] || 0) + 24, 0)));
+    const centre = Math.max(...[0, 1, 2].map((n) => b.zones.filter((z) => z.area === 'center' && z.line === n && !z.tall)     // the widest line of the middle column
+      .reduce((sum, z) => sum + (z.kind === 'row' ? (z.size || 5) * (BT_SIZE.full.row + 6) : BT_SIZE.full[z.kind] || 0) + 24, 0)))
+      + (b.zones.some((z) => z.area === 'center' && z.tall) ? 2.2 * BT_SIZE.full.row : 0);     // and a tall card beside them
     const most = Math.min(3, (width - 60) / (2 * 130 + centre + 40));
     k = most;
     for (let i = 0; i < 8; i++) {      // drawn at k, then shrunk until it fits (labels and gaps don't shrink, so it takes a few goes)
@@ -140,13 +143,16 @@ async function renderBattle(deckId) {
   function buildBoard() {
     const side = (p) => {
       const areas = ['left', 'center', 'right'].map((area) => {
-        const zs = b.zones.filter((z) => z.area === area);
-        const lines = [...new Set(zs.map((z) => z.line))].sort((x, y) => x - y);    // zones on one line sit side by side
-        return `<div class="bt-area bt-${area}">${lines.map((n) => `<div class="bt-line">${zs.filter((z) => z.line === n).map((z) => `
-          <div class="bt-zone bt-k-${z.kind}" data-p="${p}" data-z="${esc(z.key)}">
+        const zone = (z) => `
+          <div class="bt-zone bt-k-${z.kind}${z.tall ? ' bt-tall' : ''}" data-p="${p}" data-z="${esc(z.key)}">
             ${['pile', 'spread'].includes(z.kind) ? `<div class="bt-zlabel">${esc(z.label)} <b></b></div>` : ''}
             <div class="bt-slots"></div>
-          </div>`).join('')}</div>`).join('')}</div>`;
+          </div>`;
+        const zs = b.zones.filter((z) => z.area === area && !z.tall), tall = b.zones.filter((z) => z.area === area && z.tall);
+        const lines = [...new Set(zs.map((z) => z.line))].sort((x, y) => x - y);    // zones on one line sit side by side
+        const rows = lines.map((n) => `<div class="bt-line">${zs.filter((z) => z.line === n).map(zone).join('')}</div>`).join('');
+        // a tall zone stands beside the lines, as tall as they are together
+        return `<div class="bt-area bt-${area}">${tall.length ? `<div class="bt-tallrow">${tall.map(zone).join('')}<div class="bt-lines">${rows}</div></div>` : rows}</div>`;
       }).join('');
       return `<div class="bt-player ${p === seat ? 'bottom' : 'top compact'}" data-p="${p}">
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
@@ -179,9 +185,16 @@ async function renderBattle(deckId) {
     board.classList.toggle('bt-still', !animate);
     board.style.setProperty('--bt-dur', `${dur()}ms`);
     const kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
-    // Empty slots, one per top-level card (a "slot" zone always keeps one)
-    for (const [key, zel] of Object.entries(zoneEls)) {
-      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = sizeOf(p, z.kind), h = btHeight(w);
+    // Empty slots, one per top-level card (a "slot" zone always keeps one); tall zones last, sized to the lines beside them
+    tallW = {};
+    const order = Object.entries(zoneEls).sort(([x], [y]) => !!kinds[x.split('/')[1]].tall - !!kinds[y.split('/')[1]].tall);
+    for (const [key, zel] of order) {
+      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk];
+      if (z.tall) {
+        const col = zel.parentElement.querySelector(':scope > .bt-lines');
+        tallW[key] = Math.max(sizeOf(p, 'row'), Math.round(col.offsetHeight / 1.3 * 63 / 88));    // 1.3: room below for what is tucked under it
+      }
+      const w = zoneW(key, p, z.kind), h = btHeight(w);
       const slots = zel.querySelector('.bt-slots');
       // a card's height, plus room below for what is tucked under cards in a slot or row
       const tuck = ['slot', 'row'].includes(z.kind) ? Math.round(h * 0.3) : 0;
@@ -209,7 +222,7 @@ async function renderBattle(deckId) {
       att.forEach((u, i) => putTree(u, x + 2 + Math.round(i * gap), y + h - Math.round(btHeight(aw) * 0.55), aw, z - 1 - i, hidden));
     };
     for (const [key, zel] of Object.entries(zoneEls)) {
-      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = sizeOf(p, z.kind);
+      const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = zoneW(key, p, z.kind);
       const hidden = z.hidden || (z.kind === 'hand' && Number(p) !== seat);   // the other seat's hand stays face down
       const slots = [...zel.querySelectorAll('.bt-slot')];
       list.forEach((uid, i) => {
@@ -529,7 +542,7 @@ async function renderBattle(deckId) {
     const move = handMove(el.dataset.uid);
     if (move === undefined) return;
     hovered = el;
-    el.dataset.put = move ? move.label : '';
+    el.dataset.put = move ? move.short || move.label : '';     // short: the card is the one under the pointer
     el.classList.toggle('bt-hov-all', !move);
     el.classList.toggle('bt-hov-top', !!move && topHalf(el, e));
     el.classList.toggle('bt-hov-bot', !!move && !topHalf(el, e));

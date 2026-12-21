@@ -18,7 +18,8 @@ class BattleZone:
     (a small face-down grid, e.g. cards set aside to win), "slot" (one card), "row" (cards side by side) or
     "hand". `hidden`: shown face down. `area` ("left", "center", "right") and `line` (0 = next to the
     middle of the table, then outwards) place it on the board; zones on the same area and line sit side by side, in
-    the order given. `size`: for a row, how many cards it holds, room kept for them even while it is emptier."""
+    the order given. `size`: for a row, how many cards it holds, room kept for them even while it is emptier. `tall`:
+    beside all the other lines of its area instead of on one, its card as tall as they are together."""
     key: str
     label: str
     kind: str = "row"
@@ -26,6 +27,7 @@ class BattleZone:
     area: str = "center"
     line: int = 0
     size: int = 0
+    tall: bool = False
 
 
 @dataclass
