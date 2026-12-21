@@ -17,13 +17,15 @@ class BattleZone:
     """Where cards sit on one player's side. `kind`: "pile" (stacked: a deck, a discard pile), "spread"
     (a small face-down grid, e.g. cards set aside to win), "slot" (one card), "row" (cards side by side) or
     "hand". `hidden`: shown face down. `area` ("left", "center", "right") and `line` (0 = next to the
-    middle of the table, then outwards) place it on the board."""
+    middle of the table, then outwards) place it on the board; zones on the same area and line sit side by side, in
+    the order given. `size`: for a row, how many cards it holds, room kept for them even while it is emptier."""
     key: str
     label: str
     kind: str = "row"
     hidden: bool = False
     area: str = "center"
     line: int = 0
+    size: int = 0
 
 
 @dataclass

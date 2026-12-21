@@ -6,7 +6,7 @@
 // render puts the pieces on their slots, and a CSS transition slides them there.
 
 // Card width by zone kind: the seat you watch from is full size, the other side a compact strip
-const BT_SIZE = { full: { slot: 96, row: 74, hand: 62, pile: 60, spread: 38 }, compact: { slot: 46, row: 40, hand: 30, pile: 32, spread: 22 } };
+const BT_SIZE = { full: { slot: 110, row: 80, hand: 62, pile: 60, spread: 38 }, compact: { slot: 84, row: 64, hand: 30, pile: 40, spread: 24 } };
 const BT_SPEEDS = [0.5, 1, 2, 4];
 const btHeight = (w) => Math.round(w * 88 / 63);
 
@@ -121,7 +121,9 @@ async function renderBattle(deckId) {
     const width = Math.max(720, main.clientWidth - panel.offsetWidth - 16);
     const availH = innerHeight - board.getBoundingClientRect().top - 16;
     board.style.width = `${width}px`;
-    const most = Math.min(3, (width - 60) / (2 * 130 + 5 * (BT_SIZE.full.row + 6) + 40));
+    const centre = Math.max(...[0, 1, 2].map((n) => b.zones.filter((z) => z.area === 'center' && z.line === n)     // the widest line of the middle column
+      .reduce((sum, z) => sum + (z.kind === 'row' ? (z.size || 5) * (BT_SIZE.full.row + 6) : BT_SIZE.full[z.kind] || 0) + 24, 0)));
+    const most = Math.min(3, (width - 60) / (2 * 130 + centre + 40));
     k = most;
     for (let i = 0; i < 8; i++) {      // drawn at k, then shrunk until it fits (labels and gaps don't shrink, so it takes a few goes)
       board.style.setProperty('--k', k);
@@ -138,12 +140,13 @@ async function renderBattle(deckId) {
   function buildBoard() {
     const side = (p) => {
       const areas = ['left', 'center', 'right'].map((area) => {
-        const zs = b.zones.filter((z) => z.area === area).sort((x, y) => x.line - y.line);
-        return `<div class="bt-area bt-${area}">${zs.map((z) => `
+        const zs = b.zones.filter((z) => z.area === area);
+        const lines = [...new Set(zs.map((z) => z.line))].sort((x, y) => x - y);    // zones on one line sit side by side
+        return `<div class="bt-area bt-${area}">${lines.map((n) => `<div class="bt-line">${zs.filter((z) => z.line === n).map((z) => `
           <div class="bt-zone bt-k-${z.kind}" data-p="${p}" data-z="${esc(z.key)}">
             ${['pile', 'spread'].includes(z.kind) ? `<div class="bt-zlabel">${esc(z.label)} <b></b></div>` : ''}
             <div class="bt-slots"></div>
-          </div>`).join('')}</div>`;
+          </div>`).join('')}</div>`).join('')}</div>`;
       }).join('');
       return `<div class="bt-player ${p === seat ? 'bottom' : 'top compact'}" data-p="${p}">
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
@@ -184,6 +187,7 @@ async function renderBattle(deckId) {
       const tuck = ['slot', 'row'].includes(z.kind) ? Math.round(h * 0.3) : 0;
       Object.assign(slots.style, { minHeight: `${h + tuck}px`, paddingBottom: `${tuck}px` });
       if (z.kind === 'spread') slots.style.gridTemplateColumns = `repeat(2, ${w}px)`;
+      if (z.size) slots.style.minWidth = `${z.size * (w + 6) - 6}px`;     // room for a full row, so what sits beside it stays put
       const n = ['pile'].includes(z.kind) ? 1 : z.kind === 'slot' ? 1 : list.length;
       if (slots.children.length !== n) slots.innerHTML = Array(n).fill(`<div class="bt-slot" style="width:${w}px;height:${h}px"></div>`).join('');
       if (z.kind === 'hand' && n > 1) {     // a big hand overlaps to fit

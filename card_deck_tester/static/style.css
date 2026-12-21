@@ -266,6 +266,11 @@ button.link:hover { text-decoration: underline; }
 .bt-player.compact .bt-area { gap: 4px; }
 .bt-player.compact .bt-zlabel { font-size: 10px; }
 .bt-player.top .bt-area { flex-direction: column-reverse; }
+.bt-line { display: flex; justify-content: center; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }
+.bt-player.top .bt-line { flex-direction: row-reverse; }     /* mirrored: across the table from yours */
+.bt-line > .bt-zone:not(:only-child) { width: auto; flex: none; }
+.bt-line > .bt-zone:not(:only-child) .bt-slots { justify-content: flex-start; }     /* a row's cards gather next to what it sits beside */
+.bt-player.top .bt-line > .bt-zone:not(:only-child) .bt-slots { justify-content: flex-end; }
 .bt-zone { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
 .bt-zlabel { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .bt-slots { display: flex; justify-content: center; gap: 6px; width: 100%; }   /* min-height and room for tucked cards set per side in battle.js */
