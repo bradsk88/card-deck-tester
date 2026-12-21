@@ -337,6 +337,12 @@ button.link:hover { text-decoration: underline; }
 .bt-opts button.bt-off { opacity: 0.55; cursor: not-allowed; }
 .bt-pickname { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
 .bt-card.bt-can { box-shadow: 0 0 0 2px var(--accent), 0 0 10px 2px rgba(224, 180, 58, 0.6); }
+/* Attach mode: the cards the move can go onto stay lit, the rest dim; the card being moved has a white frame */
+.bt-aiming .bt-card:not(.bt-target):not(.bt-aim-src) { filter: brightness(0.35) saturate(0.5); }
+.bt-aiming .bt-card.bt-can:not(.bt-target):not(.bt-aim-src) { box-shadow: none; }
+.bt-aiming .bt-zone.bt-main-zone .bt-slot { box-shadow: none; outline-color: rgba(224, 180, 58, 0.3); }
+.bt-card.bt-target { box-shadow: 0 0 0 3px var(--accent), 0 0 16px 4px rgba(224, 180, 58, 0.7); }
+.bt-aiming .bt-card.bt-aim-src { box-shadow: 0 0 0 3px #fff, 0 0 14px 4px rgba(224, 180, 58, 0.9); }
 .bt-card.bt-picked { box-shadow: 0 0 0 3px #fff, 0 0 14px 4px rgba(224, 180, 58, 0.9); }
 .bt-log { flex: 1 1 0; min-height: 240px; overflow-y: auto; margin: 0; padding: 6px 6px 6px 28px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; font-size: 12px; }
 .bt-log li { cursor: pointer; padding: 1px 2px; border-radius: 3px; }

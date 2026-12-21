@@ -394,7 +394,24 @@ async function renderBattle(deckId) {
     const can = new Set(optionsNow().filter((o) => !o.off && o.uids.length && !o.id.startsWith('attack:')).map((o) => String(o.uids[0])));   // attacks are buttons of their own
     for (const [uid, el] of Object.entries(els)) el.classList.toggle('bt-can', can.has(uid));
     tableAsk();
+    // Attach mode: only the cards the move can go onto stay lit
+    if (aim && !optionsNow().length) aim = null;     // a move was made, or the game moved on
+    board.classList.toggle('bt-aiming', !!aim);
+    for (const [uid, el] of Object.entries(els)) {
+      el.classList.toggle('bt-target', !!aim && uid in aim.to);
+      el.classList.toggle('bt-aim-src', aim?.src === uid);
+    }
+    if (aim) board.querySelector('.bt-ask').textContent = `${aim.verb} ${aim.name}: click a lit card (Esc to cancel)`;
   }
+  // A move onto another card ("Attach to…", "Evolve…") is a mode, not a dialog: the cards it can go onto stay lit, the
+  // top half of one does it, the bottom half shows it up close; Esc, or a click anywhere else, leaves the mode
+  let aim = null;     // { src: uid, verb, name, to: { target uid: option id } }
+  function startAim(src, move) {
+    const to = Object.fromEntries(move.items.filter((t) => !t.off).map((t) => [t.uid, t.id]));
+    aim = { src, verb: move.group.replace(/ to$/, ''), name: b.cards[b.pieces[src].card].name, to };
+    markMoves();
+  }
+  function endAim() { aim = null; unhover(); markMoves(); }
   function showMove() {
     const box = $('btMove');
     box.hidden = !live;
@@ -579,7 +596,7 @@ async function renderBattle(deckId) {
     if (first.group && first.uids.length > 1) {
       const items = mine.filter((o) => o.group === first.group).map((o) => {
         const t = b.cards[b.pieces[o.uids[1]].card];
-        return { id: o.id, name: t.name, image: t.image, off: o.off };
+        return { id: o.id, uid: String(o.uids[1]), name: t.name, image: t.image, off: o.off };
       });
       return { group: first.group, short: `${first.group}…`, items };
     }
@@ -592,6 +609,14 @@ async function renderBattle(deckId) {
     const el = e.target.closest('.bt-card:not(.down)');
     if (el !== hovered) unhover();
     if (!el || !live || busy || !hovers()) return;
+    if (aim) {      // a lit target: top half does it, bottom half shows it
+      if (!(el.dataset.uid in aim.to)) return;
+      hovered = el;
+      el.dataset.put = aim.verb;
+      el.classList.toggle('bt-hov-top', topHalf(el, e));
+      el.classList.toggle('bt-hov-bot', !topHalf(el, e));
+      return;
+    }
     const move = handMove(el.dataset.uid);
     if (move === undefined) return;
     hovered = el;
@@ -604,13 +629,19 @@ async function renderBattle(deckId) {
   board.addEventListener('click', (e) => {
     const next = e.target.closest('[data-next]');
     if (next) return liveStep(next.dataset.next);
+    if (aim && !busy) {
+      const t = e.target.closest('.bt-card'), id = t && aim.to[t.dataset.uid];
+      if (!id) return endAim();
+      if (!hovers() || topHalf(t, e)) { aim = null; unhover(); return liveStep(id); }
+      return focusCard(t.dataset.uid);
+    }
     const el = e.target.closest('.bt-card');
     if (!el || el.classList.contains('down')) return;
     if (live && busy) return;
     if (live) {
       const move = hovers() && topHalf(el, e) ? handMove(el.dataset.uid) : null;
       unhover();
-      if (move?.group) return showPicker(move.group, move.items, liveStep);
+      if (move?.group) return startAim(el.dataset.uid, move);
       return move ? liveStep(move.id) : focusCard(el.dataset.uid);
     }
     pause();
@@ -620,6 +651,7 @@ async function renderBattle(deckId) {
   // ← and → step back and forward, as the step buttons do (not while typing, or while a card popup steps its own list)
   const onKey = (e) => {
     if (!document.body.contains(board)) return document.removeEventListener('keydown', onKey);
+    if (e.key === 'Escape' && aim && !document.querySelector('dialog[open]')) return endAim();
     if (!b || !['ArrowLeft', 'ArrowRight'].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
     if (document.querySelector('dialog[open]') || e.target.matches('input:not([type=range]), textarea')) return;
     e.preventDefault();   // a focused picker or the scrubber would otherwise move too
