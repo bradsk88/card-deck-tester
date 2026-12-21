@@ -273,7 +273,8 @@ button.link:hover { text-decoration: underline; }
 .bt-player.compact .bt-lines { gap: 4px; }
 .bt-player.top .bt-lines { flex-direction: column-reverse; }
 .bt-lines .bt-slots { justify-content: flex-start; }     /* rows gather next to the tall card */
-.bt-tall-right .bt-tallrow { flex-direction: row-reverse; }     /* the tall card on the right, rows gathered to its left */
+.bt-tall-right .bt-tallrow { flex-direction: row-reverse; }
+.bt-ko .bt-player.bottom .bt-tallrow { visibility: hidden; }     /* picking the next Active: its cards are laid out over this, bigger */     /* the tall card on the right, rows gathered to its left */
 .bt-tall-right .bt-lines .bt-slots { justify-content: flex-end; }
 .bt-line { display: flex; justify-content: center; align-items: flex-start; gap: calc(24px * var(--k)); width: 100%; }
 .bt-player.top .bt-line { flex-direction: row-reverse; }     /* mirrored: across the table from yours */

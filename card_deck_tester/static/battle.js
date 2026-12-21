@@ -283,6 +283,17 @@ async function renderBattle(deckId) {
         putTree(uid, pos.x - (pile ? Math.min(i, 6) * 0.5 : 0), pos.y - (pile ? Math.min(i, 6) * 0.5 : 0), w, 100 + i * 10, hidden, z.tall ? BULGE_TUCK : undefined);
       });
     }
+    // Picking your next Active after a Knock Out: your hand goes, and the cards to pick from grow as big as they fit,
+    // in one line across the room your Active, Bench and hand had (there is no Active to leave room for)
+    const ko = koPick(s);
+    board.classList.toggle('bt-ko', !!ko);
+    if (ko) {
+      for (const uid of s.z[seat][ko.hand]) delete place[uid];
+      const r = zoneEls[`${seat}/${ko.tall}`].closest('.bt-tallrow').getBoundingClientRect(), gap = Math.round(16 * k);
+      const n = ko.uids.length, W = Math.floor(Math.min((r.width - gap * (n - 1)) / n, r.height / (1 + BULGE_TUCK) * 63 / 88)), H = btHeight(W);
+      const x0 = r.left - bb.left + (r.width - (n * W + (n - 1) * gap)) / 2, y0 = r.top - bb.top + (r.height - H * (1 + BULGE_TUCK)) / 2;
+      ko.uids.forEach((uid, i) => putTree(uid, Math.round(x0 + i * (W + gap)), Math.round(y0), W, 100 + i * 10, false, BULGE_TUCK));
+    }
     for (const [uid, el] of Object.entries(els)) {
       const pl = place[uid];
       if (!pl) { el.hidden = true; continue; }
@@ -424,6 +435,19 @@ async function renderBattle(deckId) {
 
   // --- Playing it yourself ---
   const optionsNow = () => (live && !busy && at === states.length - 1 && b.pending ? b.pending.options : []);
+  // You pick a card already in play to fill your empty tall spot (the next Active after a Knock Out, not setup, which
+  // picks from the hand): -> { tall, hand: zone keys, uids: the cards it can be, in their order on the table }
+  function koPick(s) {
+    if (!b) return null;
+    const tall = b.zones.find((z) => z.tall), hand = b.zones.find((z) => z.kind === 'hand');
+    if (!tall || !hand || s !== states[states.length - 1] || !b.pending || b.pending.p !== seat || s.z[seat][tall.key].length) return null;
+    const opts = optionsNow().filter((o) => !o.off);
+    if (!opts.length || opts.some((o) => o.uids.length !== 1)) return null;
+    const ids = new Set(opts.map((o) => String(o.uids[0])));
+    const from = b.zones.filter((z) => z.area === tall.area && !z.tall && z.kind !== 'hand').flatMap((z) => s.z[seat][z.key]);
+    if (![...ids].every((u) => from.map(String).includes(u))) return null;
+    return { tall: tall.key, hand: hand.key, uids: from.filter((u) => ids.has(String(u))) };
+  }
   // Cards you can do something with glow
   function tableAsk() {
     const askEl = board.querySelector('.bt-ask');
@@ -444,6 +468,7 @@ async function renderBattle(deckId) {
     if (go) { next.textContent = go.label; next.dataset.next = go.id; }
   }
   function markMoves() {
+    if (!!koPick(states[at]) !== board.classList.contains('bt-ko')) draw(states[at], true);     // the pick's own layout, in or out
     const can = new Set(optionsNow().filter((o) => !o.off && o.uids.length && !o.id.startsWith('attack:')).map((o) => String(o.uids[0])));   // attacks are buttons of their own
     for (const [uid, el] of Object.entries(els)) el.classList.toggle('bt-can', can.has(uid));
     tableAsk();
