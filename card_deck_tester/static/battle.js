@@ -586,6 +586,7 @@ async function renderBattle(deckId) {
       for (const o of moves) {
         if (!o.group || o.uids.length < 2) { out.push({ ...o }); continue; }
         if (!groups[o.group]) out.push(groups[o.group] = { pick: { label: o.group, inline: held.includes(u), items: [] } });
+        if (o.report) groups[o.group].report = o.report;     // a card this app can't play yet: its Report it link stays
         const t = b.cards[b.pieces[o.uids[1]].card];
         groups[o.group].pick.items.push({ id: o.id, name: t.name, image: t.image, off: o.off });
       }

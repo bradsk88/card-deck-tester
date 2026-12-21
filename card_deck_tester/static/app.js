@@ -209,8 +209,8 @@ async function showCard(game, id, opts = {}) {
         : `<a href="#" class="unowned" data-variants="${esc(x.name)}" title="You own no ${esc(x.name)}; see its ${esc(gameOf(list[at].game).variant_word)}s">${esc(x.name)}</a> <span class="leads-none">×0</span>`).join(', ')}</p>`).join('')}
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${acts?.length ? `<div class="card-moves">${acts.map((a, n) => (a.pick ? (a.pick.inline
-          ? `<div class="card-pick"><b>${esc(a.pick.label)}</b><div class="pick-grid">${a.pick.items.map(pickTile).join('')}</div></div>`
-          : `<button type="button" data-pick="${n}">${esc(a.pick.label)}</button>`)
+          ? `<div class="card-pick"><b>${esc(a.pick.label)}</b><div class="pick-grid">${a.pick.items.map(pickTile).join('')}</div>${reportLink(a)}</div>`
+          : `<button type="button" data-pick="${n}">${esc(a.pick.label)}</button>${reportLink(a)}`)
         : a.bad ? `<button type="button" class="off bad" disabled>${esc(a.label)}</button>`
         : `<button type="button" class="${a.primary ? 'primary' : ''}${a.off ? ' off' : ''}"
           data-move="${esc(a.id)}"${a.off ? ' disabled' : ''}>${esc(a.label)}${a.off || a.note ? `<small>${esc(a.off || a.note)}</small>` : ''}${a.off && a.note && a.report ? `<small>${esc(a.note)}</small>` : ''}</button>${reportLink(a)}`)).join('')}</div>` : ''}${opts.buildAround
