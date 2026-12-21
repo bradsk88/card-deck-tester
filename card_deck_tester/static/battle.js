@@ -12,7 +12,7 @@ const btHeight = (w) => Math.round(w * 88 / 63);
 
 // The table after each step, from the start (all in the deck) through every op
 function btStates(b) {
-  let s = { z: [0, 1].map((p) => structuredClone(b.start[p])), att: {}, und: {}, marks: {}, turn: 0, p: null, winner: undefined };
+  let s = { z: [0, 1].map((p) => structuredClone(b.start[p])), att: {}, und: {}, marks: {}, lim: {}, turn: 0, p: null, winner: undefined };
   const states = [s];
   const owner = (uid) => b.pieces[uid].owner;
   const lift = (uid) => {
@@ -46,6 +46,7 @@ function btStates(b) {
         const [za, ia] = where(op.a), [zb, ib] = where(op.b);
         if (za && zb) { za[ia] = op.b; zb[ib] = op.a; }
       } else if (op.op === 'marks') s.marks[op.uid] = op.n;
+      else if (op.op === 'limit') s.lim[op.uid] = op.n;
       else if (op.op === 'shuffle') s.z[op.p][op.zone] = [...op.order];
       else if (op.op === 'turn') { s.turn = op.n; s.p = op.p; }
       else if (op.op === 'end') s.winner = op.winner;
@@ -178,7 +179,7 @@ async function renderBattle(deckId) {
       el.className = 'bt-card';
       el.dataset.uid = uid;
       el.innerHTML = `<div class="bt-face">${card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}" loading="eager">` : `<span>${esc(card.name)}</span>`}</div>
-        <div class="bt-back"></div><span class="bt-marks" hidden></span>`;
+        <div class="bt-back"></div><span class="bt-marks" hidden></span><span class="bt-lim" hidden></span>`;
       el.title = card.name;
       board.appendChild(el);
       els[uid] = el;
@@ -194,6 +195,7 @@ async function renderBattle(deckId) {
     board.classList.toggle('bt-still', !animate);
     board.style.setProperty('--bt-dur', `${dur()}ms`);
     const kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
+    const mainKeys = b.zones.filter((z) => z.main).map((z) => z.key);
     // Empty slots, one per top-level card (a "slot" zone always keeps one); tall zones last, sized to the lines beside them
     tallW = {};
     // the lines beside a tall card are as wide as your widest sized line (a full Bench), both sides alike: the two tall
@@ -306,6 +308,11 @@ async function renderBattle(deckId) {
       const m = s.marks[uid] || 0, badge = el.querySelector('.bt-marks');
       badge.hidden = !m;
       badge.textContent = m;
+      // the front card: its marks sit at its upper right, with the most it can take (e.g. its HP) beside them
+      const front = !pl.hidden && [0, 1].some((p) => mainKeys.some((k) => s.z[p][k]?.includes(Number(uid)))), lim = el.querySelector('.bt-lim');
+      el.classList.toggle('bt-front', front);
+      lim.hidden = !(front && s.lim[uid]);
+      lim.textContent = `${s.lim[uid] || ''}${b.limit_label ? ` ${b.limit_label}` : ''}`;
     }
     board.querySelectorAll('.bt-player').forEach((side) => side.classList.toggle('current', Number(side.dataset.p) === s.p));
     board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';
@@ -324,6 +331,18 @@ async function renderBattle(deckId) {
     board.querySelectorAll('.bt-flips, .bt-show').forEach((x) => { x.hidden = true; });
   }
   const later = (ms, f) => shows.push(setTimeout(f, ms));
+  // `badge` counts from `from` to `to`, one at a time, over `ms`
+  function countUp(badge, from, to, ms) {
+    const t0 = performance.now();
+    let frame;
+    const tick = (t) => {
+      const n = from + Math.min(to - from, Math.floor((to - from) * (t - t0) / ms) + 1);
+      Object.assign(badge, { textContent: n, hidden: !n });
+      if (n < to) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    shows.push({ cancel: () => { cancelAnimationFrame(frame); Object.assign(badge, { textContent: to, hidden: !to }); } });
+  }
   // Coins spin one after another in the middle of the table and land heads or tails; then the count
   function coins(flips) {
     // each coin takes 2 s to land, the next one starting before it does: time to watch it (and to think)
@@ -412,14 +431,19 @@ async function renderBattle(deckId) {
     const before = Object.fromEntries(Object.entries(els).map(([u, e]) => [u, { x: parseFloat(e.style.left), y: parseFloat(e.style.top), hidden: e.hidden,
       marks: e.querySelector('.bt-marks').textContent }]));
     draw(states[at], true);
-    const need = play && at > 0 ? effects(b.steps[at - 1], before) : 0;
-    // damage counters change once the attack (or card) shown up close has gone, not while it is up
-    if (need) for (const [uid, el] of Object.entries(els)) {
-      const badge = el.querySelector('.bt-marks'), was = before[uid].marks, now = badge.textContent;
-      if (Number(was) === Number(now)) continue;
-      Object.assign(badge, { textContent: was, hidden: !Number(was) });
-      later(need, () => Object.assign(badge, { textContent: now, hidden: !Number(now) }));
+    let need = play && at > 0 ? effects(b.steps[at - 1], before) : 0;
+    // damage counters change once the attack (or card) shown up close has gone, not while it is up; on the front
+    // card they then count up one at a time, always over 3 s (a big hit spins them fast, a small one ticks slowly)
+    let count = 0;
+    if (play) for (const [uid, el] of Object.entries(els)) {
+      const badge = el.querySelector('.bt-marks'), was = Number(before[uid].marks), now = Number(badge.textContent);
+      if (was === now) continue;
+      Object.assign(badge, { textContent: was, hidden: !was });
+      if (!el.classList.contains('bt-front') || now < was) { later(need, () => Object.assign(badge, { textContent: now, hidden: !now })); continue; }
+      count = Math.round(3000 / speed);
+      later(need, () => countUp(badge, was, now, count));
     }
+    need += count;
     scrub.value = at;
     logEl.querySelectorAll('li.now').forEach((li) => li.classList.remove('now'));
     const li = logEl.querySelector(`li[data-i="${at - 1}"]`) || [...logEl.querySelectorAll('li')].filter((x) => Number(x.dataset.i) < at).pop();

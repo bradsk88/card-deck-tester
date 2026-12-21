@@ -80,6 +80,9 @@ class Table:
         self.choices = []           # their choices so far, in order: option ids
         self.used = 0               # how many of `choices` the game has taken
         self.pending = None         # the choice the game stopped at: {"p", "prompt", "options", "unlisted"}
+        self.limit = None           # plugin: piece -> the most marks it can take (e.g. hits), shown beside them
+        self.limit_label = ""       # plugin: the word shown with it (e.g. "max")
+        self._limits = {}           # uid: the last limit sent for it
         self.pieces = {}
         self.players = [{z.key: [] for z in zones} for _ in decks]
         for p, cards in enumerate(decks):
@@ -104,8 +107,23 @@ class Table:
             yield
         finally:
             s, self._open = self._open, None
+            s["ops"] += self._limit_ops()
             if s["ops"] or s["log"]:
                 self.steps.append(s)
+
+    def _limit_ops(self):
+        """`limit` ops for the pieces in tall zones whose limit changed (it came into the zone, or what is attached to it changed)."""
+        if not self.limit:
+            return []
+        out = []
+        for side in self.players:
+            for z in self.zones:
+                for piece in side[z.key] if z.tall else ():
+                    n = self.limit(piece)
+                    if n and self._limits.get(piece.uid) != n:
+                        self._limits[piece.uid] = n
+                        out.append({"op": "limit", "uid": piece.uid, "n": n})
+        return out
 
     def _op(self, op):
         if self._open is None:
@@ -253,7 +271,7 @@ class Table:
                 "zones": [vars(z) for z in self.zones], "cards": cards,
                 "pieces": {x.uid: {"card": x.card.id, "owner": x.owner} for x in self.pieces.values()},
                 "start": self.start, "steps": self.steps, "humans": sorted(self.humans), "choices": self.choices,
-                "pending": self.pending}
+                "pending": self.pending, "limit_label": self.limit_label}
 
 
 async def play(game, decks, names, seed=None):

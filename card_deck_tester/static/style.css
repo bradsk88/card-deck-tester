@@ -306,6 +306,12 @@ button.link:hover { text-decoration: underline; }
 .bt-card.down .bt-face { display: none; }
 .bt-marks { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); background: var(--error); color: #fff; font-weight: 700; font-size: 12px;
   border-radius: 10px; padding: 0 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
+/* the front card's: just right of its top corner (clear of what the card prints there), the most it can take (e.g. its HP) under them */
+.bt-card.bt-front .bt-marks { top: 0; left: calc(100% + 6px); transform: none; font-size: 22px; padding: 2px 12px; border-radius: 16px; z-index: 2;
+  font-variant-numeric: tabular-nums; min-width: 1.6em; text-align: center; }
+.bt-lim { position: absolute; top: 40px; left: calc(100% + 6px); background: rgba(0, 0, 0, 0.8); color: #fff; font-weight: 700; font-size: 13px; border-radius: 10px;
+  padding: 1px 8px; border: 1px solid #c9ccd6; white-space: nowrap; z-index: 1; }
+.bt-card.bt-front .bt-marks[hidden] + .bt-lim { top: 0; }
 .bt-banner { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 9999; background: rgba(0, 0, 0, 0.85); color: var(--accent);
   font-size: 20px; font-weight: 700; padding: 6px 24px; white-space: nowrap; border-radius: 10px; border: 2px solid var(--accent); pointer-events: none; }
 .bt-flips { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 9998; background: rgba(0, 0, 0, 0.8); border: 2px solid var(--accent);
