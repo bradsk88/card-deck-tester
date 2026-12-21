@@ -305,9 +305,9 @@ button.link:hover { text-decoration: underline; }
 .bt-back { display: none; background: repeating-linear-gradient(45deg, #2b3a66, #2b3a66 4px, #23305a 4px, #23305a 8px); border: 2px solid #c9ccd6; }
 /* how a card's tags make it look (the game's `looks`): turned, an aura, a shield bubble */
 .bt-face { transition: rotate 0.3s, scale 0.3s; }
-.bt-card.look-left .bt-face { rotate: -90deg; scale: 0.72; }     /* turned, it still fits its place */
-.bt-card.look-right .bt-face { rotate: 90deg; scale: 0.72; }
-.bt-card.look-flip .bt-face { rotate: 180deg; }
+.bt-turns .bt-card.look-left .bt-face { rotate: -90deg; scale: 0.72; }     /* turned (only with "Turn cards by their status" on), it still fits its place */
+.bt-turns .bt-card.look-right .bt-face { rotate: 90deg; scale: 0.72; }
+.bt-turns .bt-card.look-flip .bt-face { rotate: 180deg; }
 .bt-card.look-aura .bt-face { animation: bt-aura 1.6s ease-in-out infinite alternate; }
 @keyframes bt-aura { from { box-shadow: 0 0 6px 2px var(--aura); } to { box-shadow: 0 0 22px 8px var(--aura); } }
 .bt-card.look-shield::after { content: ''; position: absolute; inset: -4% -6%; border-radius: 18%; pointer-events: none; z-index: 1;
@@ -352,6 +352,7 @@ button.link:hover { text-decoration: underline; }
   border-radius: 14px; font-size: 22px; font-weight: 700; text-align: center; padding: 12px; }
 .bt-side-panel { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; }
 .bt-side-panel input[type=range], .bt-side-panel #btSeat, .bt-side-panel #btTallSide { width: 100%; }
+.bt-side-panel .bt-opt { display: flex; align-items: center; gap: 6px; font-size: 13px; margin: 4px 0; }
 .bt-side-panel input[type=range] { padding: 0; }
 .bt-status { margin: 0; font-size: 12px; }
 .bt-move { background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
@@ -416,6 +417,7 @@ button.link:hover { text-decoration: underline; }
 .bt-card.bt-hov-all::after { top: 0; }
 .bt-card.bt-hov-sure::before { bottom: 25%; }     /* the move takes 3/4 of the card where it is all the card is there for */
 .bt-card.bt-hov-sure::after { top: 75%; }
+.bt-card.bt-hov-prev::after { content: attr(data-quick); }     /* the strip under a move worth reading first: it skips the reading */
 /* A move onto another card: the cards it can go onto, as pictures (in the card dialog, or a dialog of their own) */
 .card-pick { display: flex; flex-direction: column; gap: 6px; }
 .card-pick .report-link { align-self: center; margin-top: 0; }     /* under the cards it can go onto */
