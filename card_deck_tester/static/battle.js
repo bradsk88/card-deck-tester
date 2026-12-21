@@ -316,6 +316,15 @@ async function renderBattle(deckId) {
       lim.hidden = !(front && s.lim[uid]);
       lim.textContent = `${s.lim[uid] || ''}${b.limit_label ? ` ${b.limit_label}` : ''}`;
       el.querySelector('.bt-tags').innerHTML = (front ? s.tags[uid] || [] : []).map((x) => `<span>${esc(x)}</span>`).join('');
+      // how its tags make it look (the game's `looks`): a shield bubble, turned, or an aura of a colour (the first one)
+      const looks = (front ? s.tags[uid] || [] : []).map((x) => b.looks?.[x]).filter(Boolean);
+      el.classList.toggle('look-shield', looks.includes('shield'));
+      el.classList.toggle('look-left', looks.includes('left'));
+      el.classList.toggle('look-right', looks.includes('right'));
+      el.classList.toggle('look-flip', looks.includes('upside-down'));
+      const aura = looks.find((x) => !['shield', 'left', 'right', 'upside-down'].includes(x));
+      el.classList.toggle('look-aura', !!aura);
+      el.style.setProperty('--aura', aura || 'transparent');
     }
     board.querySelectorAll('.bt-player').forEach((side) => side.classList.toggle('current', Number(side.dataset.p) === s.p));
     board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';

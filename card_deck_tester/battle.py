@@ -84,6 +84,8 @@ class Table:
         self.pending = None         # the choice the game stopped at: {"p", "prompt", "options", "unlisted"}
         self.limit = None           # plugin: piece -> the most marks it can take (e.g. hits), shown beside them
         self.limit_label = ""       # plugin: the word shown with it (e.g. "max")
+        self.looks = {}             # plugin: tag -> how the card wearing it looks: "shield" (a glowing bubble), "left"/
+                                    # "right" (turned a quarter), "upside-down", or a CSS colour (an aura of it)
         self._limits = {}           # uid: the last limit sent for it
         self.pieces = {}
         self.players = [{z.key: [] for z in zones} for _ in decks]
@@ -291,7 +293,7 @@ class Table:
                 "zones": [vars(z) for z in self.zones], "cards": cards,
                 "pieces": {x.uid: {"card": x.card.id, "owner": x.owner} for x in self.pieces.values()},
                 "start": self.start, "steps": self.steps, "humans": sorted(self.humans), "choices": self.choices,
-                "pending": self.pending, "limit_label": self.limit_label}
+                "pending": self.pending, "limit_label": self.limit_label, "looks": self.looks}
 
 
 async def play(game, decks, names, seed=None):
