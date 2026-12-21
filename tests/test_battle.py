@@ -321,3 +321,18 @@ def test_live_battle_api(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as e:
         run(main.play_live_battle(main.BattleRequest(decks=ids, seed=first["seed"], choices=["dance"])))
     assert e.value.status_code == 400
+
+
+def test_tags_show_while_in_the_main_zone_and_come_off_when_it_leaves():
+    from card_deck_tester.battle import BattleZone, Table
+    from card_deck_tester.model import Card
+    zones = [BattleZone("deck", "Deck", "pile"), BattleZone("front", "Front", "slot", tall=True, main=True), BattleZone("row", "Row", "row")]
+    t = Table(zones, [[Card(str(i), f"c{i}", "g") for i in range(3)], []], ["A", "B"], 1)
+    a, b, c = t.zone(0, "deck")
+    t.move(a, "front"); t.move(b, "row")
+    t.tag(a, ["Sleepy"])
+    assert t.steps[-1]["ops"][-1] == {"op": "tags", "uid": a.uid, "tags": ["Sleepy"]}
+    t.swap(a, b)
+    assert a.tags == [] and t.steps[-1]["ops"][-1] == {"op": "tags", "uid": a.uid, "tags": []}
+    t.tag(b, ["Sleepy"]); t.stack(c, b)
+    assert b.tags == [] and c.tags == []

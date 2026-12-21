@@ -12,7 +12,7 @@ const btHeight = (w) => Math.round(w * 88 / 63);
 
 // The table after each step, from the start (all in the deck) through every op
 function btStates(b) {
-  let s = { z: [0, 1].map((p) => structuredClone(b.start[p])), att: {}, und: {}, marks: {}, lim: {}, turn: 0, p: null, winner: undefined };
+  let s = { z: [0, 1].map((p) => structuredClone(b.start[p])), att: {}, und: {}, marks: {}, lim: {}, tags: {}, turn: 0, p: null, winner: undefined };
   const states = [s];
   const owner = (uid) => b.pieces[uid].owner;
   const lift = (uid) => {
@@ -47,6 +47,7 @@ function btStates(b) {
         if (za && zb) { za[ia] = op.b; zb[ib] = op.a; }
       } else if (op.op === 'marks') s.marks[op.uid] = op.n;
       else if (op.op === 'limit') s.lim[op.uid] = op.n;
+      else if (op.op === 'tags') s.tags[op.uid] = op.tags;
       else if (op.op === 'shuffle') s.z[op.p][op.zone] = [...op.order];
       else if (op.op === 'turn') { s.turn = op.n; s.p = op.p; }
       else if (op.op === 'end') s.winner = op.winner;
@@ -179,7 +180,7 @@ async function renderBattle(deckId) {
       el.className = 'bt-card';
       el.dataset.uid = uid;
       el.innerHTML = `<div class="bt-face">${card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}" loading="eager">` : `<span>${esc(card.name)}</span>`}</div>
-        <div class="bt-back"></div><span class="bt-marks" hidden></span><span class="bt-lim" hidden></span>`;
+        <div class="bt-back"></div><span class="bt-marks" hidden></span><span class="bt-lim" hidden></span><span class="bt-tags"></span>`;
       el.title = card.name;
       board.appendChild(el);
       els[uid] = el;
@@ -313,6 +314,7 @@ async function renderBattle(deckId) {
       el.classList.toggle('bt-front', front);
       lim.hidden = !(front && s.lim[uid]);
       lim.textContent = `${s.lim[uid] || ''}${b.limit_label ? ` ${b.limit_label}` : ''}`;
+      el.querySelector('.bt-tags').innerHTML = (front ? s.tags[uid] || [] : []).map((x) => `<span>${esc(x)}</span>`).join('');
     }
     board.querySelectorAll('.bt-player').forEach((side) => side.classList.toggle('current', Number(side.dataset.p) === s.p));
     board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';

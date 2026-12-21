@@ -36,7 +36,8 @@ class BattleZone:
 class Piece:
     """One card copy on the table. `attached`: pieces put on it (they move with it); `under`: pieces it was
     stacked on (e.g. what it grew from). `marks`: a number shown on it (e.g. hits taken). `state`: the
-    plugin's own notes (e.g. the turn it came into play)."""
+    plugin's own notes (e.g. the turn it came into play). `tags`: words shown on it while it is in a main zone (e.g. a
+    state it is in); they come off when it leaves one (see `tag`)."""
     uid: int
     card: object
     owner: int
@@ -45,6 +46,7 @@ class Piece:
     under: list = field(default_factory=list)
     marks: int = 0
     state: dict = field(default_factory=dict)
+    tags: list = field(default_factory=list)
 
 
 class TurnLimit(Exception):
@@ -208,6 +210,7 @@ class Table:
         z.insert(0, piece) if top else z.append(piece)
         piece.zone = key
         self._op({"op": "move", "uid": piece.uid, "zone": key, "top": top, "spill": spill})
+        self._untag(piece)
         if spill:
             carried = piece.attached + piece.under
             piece.attached, piece.under, piece.marks = [], [], 0
@@ -240,6 +243,7 @@ class Table:
         piece.attached, piece.marks = onto.attached, onto.marks
         onto.under, onto.attached, onto.marks = [], [], 0
         self._op({"op": "stack", "uid": piece.uid, "on": onto.uid})
+        self._untag(onto)
 
     def swap(self, a, b):
         """Two pieces trade places (e.g. the front card and one behind it)."""
@@ -248,6 +252,19 @@ class Table:
         za[ia], zb[ib] = b, a
         a.zone, b.zone = b.zone, a.zone
         self._op({"op": "swap", "a": a.uid, "b": b.uid})
+        self._untag(a, b)
+
+    def tag(self, piece, tags):
+        """Words shown on `piece` (e.g. the states it is in), replacing its old ones; they come off by themselves when
+        it leaves the main zone (moved, swapped out, or stacked on)."""
+        piece.tags = list(tags)
+        self._op({"op": "tags", "uid": piece.uid, "tags": piece.tags})
+
+    def _untag(self, *pieces):
+        main = {z.key for z in self.zones if z.main}
+        for x in pieces:
+            if x.tags and x.zone not in main:
+                self.tag(x, [])
 
     def mark(self, piece, n):
         piece.marks = n

@@ -414,3 +414,6 @@ dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: 
 .bt-pickcard img { float: none; margin: 0; max-width: none; width: 100%; display: block; border-radius: 8px; }
 .bt-pickcard span { display: flex; align-items: center; justify-content: center; height: 250px; background: #3a3f4b; border-radius: 8px; padding: 6px; }
 .bt-pickrest { display: flex; justify-content: center; gap: 10px; margin-top: 16px; }
+/* words the game puts on the front card (e.g. the state it is in), under its marks and limit */
+.bt-tags { position: absolute; top: 68px; left: calc(100% + 6px); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; z-index: 1; }
+.bt-tags span { background: #6b3fa0; color: #fff; font-weight: 700; font-size: 13px; border-radius: 10px; padding: 1px 8px; white-space: nowrap; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }
