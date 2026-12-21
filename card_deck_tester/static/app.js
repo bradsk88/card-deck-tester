@@ -1118,9 +1118,9 @@ function gameBadge(r) {
   return `<a class="game-badge bad" href="#/settings/game/" title="No installed plugin handles this game">✗ ${esc(name)}</a>`;
 }
 
-// A move the game's plugin can't play all of yet carries a link to report it (filled in by the plugin)
+// A move the game's plugin can't play all of yet carries a link to report it (filled in by the plugin; its words: report_label)
 function reportLink(m) {
-  return m.report ? `<a class="report-link" href="${esc(m.report)}" target="_blank" rel="noopener" title="Ask for it to be added">Report it</a>` : '';
+  return m.report ? `<a class="report-link" href="${esc(m.report)}" target="_blank" rel="noopener" title="Ask for it to be added">${esc(m.report_label || 'Report it')}</a>` : '';
 }
 
 async function pickMapping(rowId, name, game) {
