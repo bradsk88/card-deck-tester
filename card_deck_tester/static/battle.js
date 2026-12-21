@@ -346,16 +346,20 @@ async function renderBattle(deckId) {
     frame = requestAnimationFrame(tick);
     shows.push({ cancel: () => { cancelAnimationFrame(frame); Object.assign(badge, { textContent: to, hidden: !to }); } });
   }
-  // Coins spin one after another in the middle of the table and land heads or tails; then the count
-  function coins(flips) {
-    // each coin takes 2 s to land, the next one starting before it does: time to watch it (and to think)
-    const box = board.querySelector('.bt-flips'), per = Math.round(2000 / speed);
-    const gap = Math.min(per * 0.6, 8000 / flips.length / speed);
+  // Coins spin one after another in the middle of the table and land heads or tails; then the count. `on`: the
+  // spotlight box they flip over (an attack's coins), low on its card, clear of the name written across it
+  // each coin takes 2 s to land, the next one starting before it does: time to watch it (and to think)
+  const coinTimes = (n) => { const per = Math.round(2000 / speed); return { per, gap: Math.min(per * 0.6, 8000 / n / speed), hold: Math.round(1200 / speed) }; };
+  const coinsLand = (n) => { const c = coinTimes(n); return (n - 1) * c.gap + c.per; };
+  function coins(flips, on) {
+    const box = board.querySelector('.bt-flips'), { per, gap, hold } = coinTimes(flips.length);
     const label = flips[0].label, heads = flips.filter((o) => o.heads).length;
     const sum = flips.length === 1 ? (heads ? 'Heads' : 'Tails') : `${heads} heads of ${flips.length}`;
     box.innerHTML = `${label ? `<div class="bt-flips-label">${esc(label)}</div>` : ''}<div class="bt-coins">${flips.map(() =>
       '<div class="bt-coin3d"><div class="h">H</div><div class="t">T</div></div>').join('')}</div><div class="bt-flips-sum">&nbsp;</div>`;
-    box.style.top = `${mid.offsetTop + mid.offsetHeight / 2}px`;
+    box.classList.toggle('on-show', !!on);
+    if (on) { const r = on.getBoundingClientRect(), br = board.getBoundingClientRect(); box.style.top = `${r.top - br.top + r.height * 0.74}px`; }
+    else box.style.top = `${mid.offsetTop + mid.offsetHeight / 2}px`;
     box.hidden = false;
     box.querySelectorAll('.bt-coin3d').forEach((c, i) => {
       const end = flips[i].heads ? 1800 : 1980;     // whole turns, plus a half turn for tails
@@ -363,25 +367,34 @@ async function renderBattle(deckId) {
       c.animate([{ transform: 'rotateY(0deg) translateY(0)' }, { transform: `rotateY(${end / 2}deg) translateY(-40px) scale(1.15)` }, { transform: `rotateY(${end}deg) translateY(0)` }],
         { duration: per, delay: i * gap, easing: 'ease-out', fill: 'forwards' });
     });
-    const landed = (flips.length - 1) * gap + per;
+    const landed = coinsLand(flips.length);
     later(landed, () => { box.querySelector('.bt-flips-sum').textContent = sum; });
-    const hold = Math.round(1200 / speed);
     later(landed + hold, () => { box.hidden = true; });
     board.querySelector('.bt-coin').textContent = `${label ? label + ': ' : ''}${sum}`;
     return landed + hold;
   }
-  // A card the other side plays (or what it uses, written across it), large in the middle of the table for 2 seconds
-  function reveal(uid, after, label) {
+  // A card the other side plays (or what it uses, written across it), large in the middle of the table for 2 seconds.
+  // `n`: what that use did (an attack's damage), in a circle on the label once its `flips` (coins) have landed on it
+  function reveal(uid, after, label, n, flips = []) {
     const box = board.querySelector('.bt-show'), card = b.cards[b.pieces[uid].card];
     if (card.image) new Image().src = card.image;     // loading while what comes before it plays
+    const IN = 400, landed = flips.length ? IN + coinsLand(flips.length) : 300;
     later(after, () => {
       box.innerHTML = (card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}">` : `<span>${esc(card.name)}</span>`)
-        + (label ? `<b class="bt-show-label">${esc(label)}</b>` : '');
+        + (label ? `<b class="bt-show-label">${esc(label)}${n !== undefined ? `<i class="bt-show-n" hidden>${n}</i>` : ''}</b>` : '');
       box.hidden = false;
       box.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }], { duration: 200, easing: 'ease-out' });
     });
-    later(after + 2000, () => { box.hidden = true; });
-    return after + 2000;
+    if (flips.length) later(after + IN, () => coins(flips, box));
+    if (n !== undefined) later(after + landed, () => {
+      const c = box.querySelector('.bt-show-n');
+      if (!c) return;
+      c.hidden = false;
+      c.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
+    });
+    const end = Math.max(after + 2000, after + landed + (flips.length ? coinTimes(flips.length).hold : 1200));
+    later(end, () => { box.hidden = true; });
+    return end;
   }
   // A card the other side moves (benches, plays, discards from its hand): the card itself glides from where it was to the
   // middle of the table at full size, holds a second, then glides on to where it lands, so it doesn't read as an
@@ -408,7 +421,9 @@ async function renderBattle(deckId) {
     board.querySelector('.bt-coin').textContent = '';
     let need = 0;
     const flips = step.ops.filter((o) => o.op === 'flip');
-    if (flips.length) need = coins(flips);
+    // an attack (a card shown with what it uses, either side's): its coins flip on its spotlight; others' on the table
+    let spot = live && step.ops.find((o) => o.op === 'reveal' && o.label);
+    if (flips.length && !spot) need = coins(flips);
     for (const op of step.ops) {
       if (op.op === 'hit') later(need, () => {     // after the card is shown, if it is
         const a = els[op.uid], t = els[op.on];
@@ -416,8 +431,11 @@ async function renderBattle(deckId) {
         a.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: dur() * 1.2 });
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
       });
-      else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
-        need = op.label ? reveal(op.uid, need, op.label) : glide(op.uid, need, before);
+      else if (op.op === 'reveal' && op === spot) {
+        need = reveal(op.uid, need, op.label, op.n, flips);
+        spot = null;
+      } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
+        need = op.label ? reveal(op.uid, need, op.label, op.n) : glide(op.uid, need, before);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
           els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });

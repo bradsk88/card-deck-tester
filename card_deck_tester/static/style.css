@@ -318,6 +318,7 @@ button.link:hover { text-decoration: underline; }
   font-size: 20px; font-weight: 700; padding: 6px 24px; white-space: nowrap; border-radius: 10px; border: 2px solid var(--accent); pointer-events: none; }
 .bt-flips { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 9998; background: rgba(0, 0, 0, 0.8); border: 2px solid var(--accent);
   border-radius: 12px; padding: 8px 18px; text-align: center; pointer-events: none; perspective: 400px; }
+.bt-flips.on-show { z-index: 10000; }     /* an attack's coins, over its spotlight card */
 .bt-flips-label { color: var(--muted); font-size: 13px; }
 .bt-coins { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 8px 0 4px; max-width: 420px; }
 .bt-coin3d { position: relative; width: 72px; height: 72px; transform-style: preserve-3d; }
@@ -331,6 +332,10 @@ button.link:hover { text-decoration: underline; }
 .bt-show img { display: block; height: min(70vh, 560px); border-radius: 14px; }
 .bt-show-label { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-6deg); white-space: nowrap; padding: 8px 22px;
   background: rgba(17, 17, 17, 0.82); border: 2px solid var(--accent); border-radius: 10px; color: var(--accent); font-size: 34px; font-weight: 800; }
+.bt-show-n { position: absolute; right: -30px; top: -34px; min-width: 58px; height: 58px; padding: 0 6px; box-sizing: border-box; border-radius: 29px;
+  display: flex; align-items: center; justify-content: center; background: #d32f2f; border: 3px solid #fff; color: #fff; font-size: 26px;
+  font-style: normal; font-weight: 800; transform: rotate(6deg); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); }
+.bt-show-n[hidden] { display: none; }
 .bt-show span { display: flex; align-items: center; justify-content: center; width: 300px; height: 420px; background: #3a3f4b; border: 2px solid var(--accent);
   border-radius: 14px; font-size: 22px; font-weight: 700; text-align: center; padding: 12px; }
 .bt-side-panel { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; }

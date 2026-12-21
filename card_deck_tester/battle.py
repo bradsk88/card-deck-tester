@@ -168,8 +168,11 @@ class Table:
 
     def reveal(self, piece, label=""):
         """Show `piece` to everyone: the page puts a card the other side plays large in the middle for a moment, so
-        the person playing can read it; `label` (e.g. what the card uses) is written large across it."""
-        self._op({"op": "reveal", "uid": piece.uid, **({"label": label} if label else {})})
+        the person playing can read it; `label` (e.g. what the card uses) is written large across it. -> the op: set
+        its "n" to a number (e.g. what that use did, once known) and the page shows it in a circle beside the label."""
+        op = {"op": "reveal", "uid": piece.uid, **({"label": label} if label else {})}
+        self._op(op)
+        return op
 
     def choose(self, player, prompt, options, unlisted=""):
         """Ask the person playing seat `player` to pick one of `options` ([{"id", "label", "uids": the pieces it
