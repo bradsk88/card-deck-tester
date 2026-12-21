@@ -72,7 +72,7 @@ async function showTrial(game, card, deckId) {
   // Cards as a stack, the last on top and the others peeking out above it (a line: the picked card on top)
   const stack = (cs) => (cs.length === 1 ? img(cs[0]) : `<div class="tr-stack" style="--n:${cs.length}">${cs.map((c, i) => `<div class="tr-stack-card" style="--i:${cs.length - 1 - i}">${img(c)}</div>`).join('')}</div>`);
   const dlg = document.createElement('dialog');
-  dlg.className = 'trial-dialog lab-dialog';
+  dlg.className = 'trial-dialog lab-dialog high-risk';
   dlg.innerHTML = `${LAB_TAG}<h2>Trial ${esc(card.name)}</h2>
     <div class="trial-setup">
       <p class="muted">Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.</p>
@@ -350,7 +350,7 @@ async function showBestDeck(game, card) {
   if (!decks.length) throw new Error('Make a deck first: this tries the card in each of your decks.');
   const n0 = Number(localStorage.getItem('bestDeckGames')) || 10;
   const dlg = document.createElement('dialog');
-  dlg.className = 'best-dialog lab-dialog';
+  dlg.className = 'best-dialog lab-dialog high-risk';
   dlg.innerHTML = `${LAB_TAG}<h2>Best deck for ${esc(card.name)}</h2>
     <div class="best-setup">
       <p class="muted">Each of your ${decks.length} decks tries ${esc(card.name)} in place of each of its cards (bringing what it needs first, if anything), with test battles against itself as it is and your other active decks. Each deck's best swap and the deck as it is then replay ${TRIAL_RECHECK_GAMES} new games, and the decks rank by what that swap gains.</p>
@@ -365,7 +365,7 @@ async function showBestDeck(game, card) {
   let run = 0;
   dlg.addEventListener('close', () => { run++; dlg.remove(); });
   dlg.addEventListener('click', (ev) => {
-    if (ev.target === dlg || ev.target.closest('.dialog-x')) return dlg.close();
+    if (ev.target.closest('.dialog-x')) return dlg.close();
     const open = ev.target.closest('[data-trial-deck]');
     if (open) showTrial(game, card, Number(open.dataset.trialDeck)).catch((err) => toast(err.message));
   });
@@ -491,9 +491,9 @@ async function showBuildDeck(game, card) {
   const inUse0 = localStorage.getItem('labBuildInUse') !== '0', fill0 = localStorage.getItem('labBuildFill') !== '0';
   const t0 = Number(localStorage.getItem('labBuildThorough')) || 4;
   const dlg = document.createElement('dialog');
-  dlg.className = 'build-dialog lab-dialog';
+  dlg.className = 'build-dialog lab-dialog high-risk';
   dlg.innerHTML = `${LAB_TAG}<h2>Build a deck around ${esc(card.name)}</h2>
-    <ol class="wiz-steps"><li data-step="1" class="on">Rounds</li><li data-step="2">Choose</li><li data-step="3">Review</li></ol>
+    <ol class="wiz-steps"><li data-step="1" class="on">Analyze</li><li data-step="2">Choose</li><li data-step="3">Review</li></ol>
     <div class="wiz-1">
     <div class="build-setup">
       <p class="muted">Starts from ${esc(card.name)} and what it needs, and fills a deck from your collection: its best suggestions, the resource cards its costs use, more copies, other cards you own that fit.${battles ? ` Then selection rounds improve it: each round tries your collection's next best card in place of each deck card in test battles, and keeps the best swap only if it wins clearly more on new games.` : ''} The deck appears in your decks as a draft when it is done.</p>
@@ -554,7 +554,7 @@ async function showBuildDeck(game, card) {
           <span class="pair-cards">${pic(pr.c)}</span>
           <b>${esc(pr.c.name)}</b><span class="muted">${rest.length ? `With ${rest.map(esc).join(' and ')}, i` : 'I'}n its place</span></button>
       </div>
-      <div class="dialog-actions wiz-nav">${k > 1 ? '<button type="button" data-prev>‹ Previous pair</button>' : '<button type="button" data-go="1">‹ Back to the rounds</button>'}</div>`;
+      <div class="dialog-actions wiz-nav">${k > 1 ? '<button type="button" data-prev>‹ Previous pair</button>' : '<button type="button" data-go="1">‹ Back to the analysis</button>'}</div>`;
   }
   function showDeck() {
     const { cards, swapped } = deckWith(pairs.length), total = [...cards.values()].reduce((t, x) => t + x.qty, 0);
@@ -570,7 +570,7 @@ async function showBuildDeck(game, card) {
     dlg.remove();
   });
   dlg.addEventListener('click', (ev) => {
-    if (ev.target === dlg || ev.target.closest('.dialog-x')) return dlg.close();
+    if (ev.target.closest('.dialog-x')) return dlg.close();
     if (ev.target.closest('#bStop')) { stop = true; ev.target.disabled = true; ev.target.textContent = 'Stopping after this test…'; return; }
     const go = ev.target.closest('[data-go]');
     if (go) return show(Number(go.dataset.go));

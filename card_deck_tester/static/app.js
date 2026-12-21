@@ -145,13 +145,17 @@ async function showHistory(deckId, onRestore) {
 }
 
 // A click outside an open dialog (on its backdrop) closes it. The backdrop counts as the dialog
-// itself, so only a click whose point lies outside the dialog's box closes it.
+// itself, so only a click whose point lies outside the dialog's box closes it. A high-risk dialog
+// (class "high-risk": closing it loses a run or the picks made in it) stays open; its × pulses instead.
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.row-menu, .deck-row-more')) document.querySelectorAll('.row-menu').forEach((m) => m.remove());
   const d = e.target;
   if (!(d instanceof HTMLDialogElement) || !d.open) return;
   const r = d.getBoundingClientRect();
-  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close();
+  if (!(e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
+  if (!d.classList.contains('high-risk')) return d.close();
+  const x = d.querySelector('.dialog-x');
+  if (x) { x.classList.remove('nudge'); void x.offsetWidth; x.classList.add('nudge'); }
 });
 
 // `opts.buildAround` adds a button that starts a new deck holding the shown card and opens it.
