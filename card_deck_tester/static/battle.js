@@ -578,7 +578,7 @@ async function renderBattle(deckId) {
     let body;
     if (opts.some((o) => o.pick)) body = `<button class="small primary" data-pickopen>Show the cards (${opts.filter((o) => o.pick).length})</button>${opts.filter((o) => !o.pick).map(button).join('')}`;
     else if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
-    else body = `<p class="muted">Click a card to see it up close and what it can do; glowing ones can do something now${hovers() ? ' (the top half of one in your hand does it straight away; on a card worth reading first, the top is Check, which opens it to read and play, the strip under it is Quick Play)' : ''}.</p>`;
+    else body = '';
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
     box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
   }
