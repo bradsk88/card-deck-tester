@@ -386,6 +386,11 @@ button.link:hover { text-decoration: underline; }
 .card-chin { clear: both; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px -1em 0; padding: 10px 1em;
   border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; }
 .chin-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+/* A chin button's short label is explained on hover, at once (the native title waits ~1 s); drawn inside the dialog */
+.chin-actions [data-chin-tip] { position: relative; }
+.chin-actions [data-chin-tip]:hover::after { content: attr(data-chin-tip); position: absolute; right: 0; bottom: calc(100% + 8px); width: max-content;
+  max-width: 240px; white-space: normal; text-align: left; background: #2a2e37; color: var(--text); border: 1px solid var(--suggest); border-radius: 6px;
+  padding: 6px 10px; font-size: 13px; font-weight: normal; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,0.5); pointer-events: none; z-index: 5; }
 
 /* A card dialog's own moves (e.g. a battle card's: Attach, Retreat, its attacks): one per line, centered; off ones say why */
 .card-moves { display: inline-flex; flex-direction: column; gap: 6px; min-width: 300px; }

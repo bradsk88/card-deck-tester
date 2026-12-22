@@ -28,7 +28,7 @@ function chins(game, card, ctx) {
   return CARD_CHINS.map((m) => {
     const acts = m.actions.filter((a) => !a.when || a.when(gameOf(game), card, ctx));
     return acts.length ? `<div class="card-chin chin-${esc(m.key)}"><span class="chin-brand">${m.brand}</span>
-      <span class="chin-actions">${acts.map((a) => `<button type="button" data-chin-action="${esc(m.key)}:${esc(a.id)}" title="${esc(a.title || '')}">${esc(a.label)}</button>`).join('')}</span></div>` : '';
+      <span class="chin-actions">${acts.map((a) => `<button type="button" data-chin-action="${esc(m.key)}:${esc(a.id)}"${a.title ? ` data-chin-tip="${esc(a.title)}"` : ''}>${esc(a.label)}</button>`).join('')}</span></div>` : '';
   }).join('');
 }
 function runChin(ref, game, card, ctx) {

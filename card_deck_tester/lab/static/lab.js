@@ -10,13 +10,13 @@ CARD_CHINS.push({
   actions: [
     { id: 'replace', label: 'Replace', when: (g, c, ctx) => g.battles && ctx?.deckId,
       run: (game, card, ctx) => showTrial(game, card, ctx.deckId, { replace: true }),
-      title: 'Take one copy out of this deck and trial cards from your collection in its place, one at a time' },
+      title: 'Take one copy out and test cards from your collection in its place' },
     { id: 'trial', label: 'Trial', when: (g) => g.battles, run: (game, card) => showTrial(game, card),
-      title: 'Swap it into one of your decks in place of each card in turn, and see which swap wins the most test battles' },
+      title: 'Test it in one of your decks, in place of each card in turn' },
     { id: 'best', label: 'Best deck', when: (g) => g.battles, run: (game, card) => showBestDeck(game, card),
-      title: 'Trial it in each of your decks and rank the decks by how much their best swap gains' },
+      title: 'Test it in each of your decks and rank them' },
     { id: 'build', label: 'Build around', when: () => true, run: (game, card) => showBuildDeck(game, card),
-      title: 'Grow a whole deck around it from your collection, saved as a draft' },
+      title: 'Build a new deck around it from your collection' },
   ],
 });
 
