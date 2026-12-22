@@ -8,14 +8,14 @@ CARD_CHINS.push({
   key: 'lab',
   brand: `${LAB_ICON}Deck Lab`,
   actions: [
-    { id: 'replace', label: 'Find a replacement', when: (g, c, ctx) => g.battles && ctx?.deckId,
+    { id: 'replace', label: 'Replace', when: (g, c, ctx) => g.battles && ctx?.deckId,
       run: (game, card, ctx) => showTrial(game, card, ctx.deckId, { replace: true }),
       title: 'Take one copy out of this deck and trial cards from your collection in its place, one at a time' },
-    { id: 'trial', label: 'Trial in a deck', when: (g) => g.battles, run: (game, card) => showTrial(game, card),
+    { id: 'trial', label: 'Trial', when: (g) => g.battles, run: (game, card) => showTrial(game, card),
       title: 'Swap it into one of your decks in place of each card in turn, and see which swap wins the most test battles' },
-    { id: 'best', label: 'Find the best deck for this', when: (g) => g.battles, run: (game, card) => showBestDeck(game, card),
+    { id: 'best', label: 'Best deck', when: (g) => g.battles, run: (game, card) => showBestDeck(game, card),
       title: 'Trial it in each of your decks and rank the decks by how much their best swap gains' },
-    { id: 'build', label: 'Build a deck around this', when: () => true, run: (game, card) => showBuildDeck(game, card),
+    { id: 'build', label: 'Build around', when: () => true, run: (game, card) => showBuildDeck(game, card),
       title: 'Grow a whole deck around it from your collection, saved as a draft' },
   ],
 });
