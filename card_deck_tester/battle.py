@@ -5,7 +5,13 @@ The core owns the table: each player's zones (named by the plugin), the pieces i
 copy), and the steps. A plugin's `Game.play_battle(table)` plays the rules and choices, moving pieces
 with the methods below; every change lands in the current step. Steps are what the page animates."""
 
+import asyncio
+import logging
+import multiprocessing
+import os
 import random
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -304,6 +310,12 @@ class Table:
                 "pending": self.pending, "limit_label": self.limit_label, "looks": self.looks}
 
 
+def _finish(table):
+    if table.winner is None and not table.reason:
+        table.end(None, "The game stopped without a winner.")
+    return table
+
+
 async def play(game, decks, names, seed=None):
     """One game between decks [[Card], [Card]]. -> the finished Table."""
     table = Table(game.battle_zones, decks, names, seed)
@@ -312,9 +324,81 @@ async def play(game, decks, names, seed=None):
     except TurnLimit:
         table.turn = MAX_TURNS
         table.end(None, f"Still going after {MAX_TURNS} turns: a draw.")
-    if table.winner is None and not table.reason:
-        table.end(None, "The game stopped without a winner.")
-    return table
+    return _finish(table)
+
+
+def _run(run_battle, zones, decks, names, seed, data):
+    """`play` in a worker process: the plugin's plain `run_battle(table, data)`."""
+    table = Table(zones, decks, names, seed)
+    try:
+        run_battle(table, data)
+    except TurnLimit:
+        table.turn = MAX_TURNS
+        table.end(None, f"Still going after {MAX_TURNS} turns: a draw.")
+    return _finish(table)
+
+
+def _summary(t, by_turn, watch):
+    """What play_many keeps of one game: (winner, turns, [each watched card played by player 0?], [player 0's
+    score on each of its first `by_turn` turns])."""
+    return t.winner, t.turn, [w in t.played_ids[0] for w in watch], [t.scores.get(n, 0) for n in t.own_turns(0)[:by_turn]]
+
+
+def _pairing(decks, names, rotation, i):
+    if not rotation:
+        return decks, names
+    opp, opp_name = rotation[i % len(rotation)]
+    return [decks[0], opp], [names[0], opp_name]
+
+
+def _play_some(run_battle, zones, decks, names, rotation, seed, games, data, by_turn, watch):
+    """A worker's share of play_many: games number `games` -> [(game number, its _summary)]."""
+    return [(i, _summary(_run(run_battle, zones, *_pairing(decks, names, rotation, i), seed + i, data), by_turn, watch))
+            for i in games]
+
+
+# Test battles on several cores: a game that splits play_battle into `battle_data` (what a battle reads, fetched here)
+# and `run_battle` (a plain module-level function) has play_many's games played by worker processes, each game with
+# its own seed as before, so the result is the same as one after another
+_pool = None
+
+
+def battle_workers():
+    """How many worker processes play test battles: BATTLE_WORKERS (env) if set, else the cores this server may use.
+    1 = none (one game after another, in the server)."""
+    try:
+        n = int(os.environ.get("BATTLE_WORKERS", "0"))
+    except ValueError:
+        n = 0
+    return n if n > 0 else len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
+
+
+def _workers():
+    global _pool
+    if _pool is None:
+        _pool = ProcessPoolExecutor(battle_workers(), mp_context=multiprocessing.get_context("spawn"))
+    return _pool
+
+
+async def _play_parallel(game, decks, names, n, seed, rotation, by_turn, watch):
+    """play_many's games on the worker processes -> [_summary] in game order, or None when the game can't
+    (no `run_battle`, one worker, one game) or the workers broke."""
+    global _pool
+    k = min(battle_workers(), n)
+    if getattr(game, "run_battle", None) is None or k < 2:
+        return None
+    cards = {c.id: c for d in [decks[0], *(([o for o, _ in rotation]) if rotation else [decks[1]])] if d for c in d}
+    data = await game.battle_data(list(cards.values()))
+    loop = asyncio.get_running_loop()
+    try:
+        parts = await asyncio.gather(*(loop.run_in_executor(
+            _workers(), _play_some, game.run_battle, game.battle_zones, decks, names, rotation, seed,
+            range(j, n, k), data, by_turn, watch) for j in range(k)))
+    except BrokenProcessPool:     # a worker died: these games run in the server instead, and a new pool next time
+        logging.getLogger(__name__).warning("Test battle workers stopped; playing these games one after another")
+        _pool = None
+        return None
+    return [g for _, g in sorted(x for part in parts for x in part)]
 
 
 async def live(game, decks, names, seed, choices, humans=(0,)):
@@ -384,28 +468,30 @@ async def play_many(game, decks, names, n, seed=0, by_turn=0, rotation=None, wat
     With `by_turn`, also "by_turn": player 0's average score (`Table.score`) on each of its first `by_turn` turns,
     over the games that lasted to that turn. With `rotation` ([(cards, name)]), player 1 is each of those in turn,
     starting over as needed (decks[1] and names[1] unused), and "per_opponent" gives player 0's [wins, games]
-    against each. With `watch` ([card id]), "played_in": {card id: the games in which player 0 played it}."""
-    played_in = dict.fromkeys(watch or (), 0)
+    against each. With `watch` ([card id]), "played_in": {card id: the games in which player 0 played it}.
+    The games run on worker processes when the game can (see battle_workers), else one after another."""
+    watched = list(dict.fromkeys(watch or ()))
+    games = await _play_parallel(game, decks, names, n, seed, rotation, by_turn, watched)
+    if games is None:
+        games = [_summary(await play(game, *_pairing(decks, names, rotation, i), seed + i), by_turn, watched)
+                 for i in range(n)]
+    played_in = dict.fromkeys(watched, 0)
     wins, draws, turns = [0, 0], 0, 0
     scored, reached = [0] * by_turn, [0] * by_turn
     per = [[0, 0] for _ in rotation or []]
-    for i in range(n):
+    for i, (winner, turn, played, scores) in enumerate(games):
         if rotation:
-            opp, opp_name = rotation[i % len(rotation)]
-            t = await play(game, [decks[0], opp], [names[0], opp_name], seed + i)
             per[i % len(rotation)][1] += 1
-            per[i % len(rotation)][0] += t.winner == 0
-        else:
-            t = await play(game, decks, names, seed + i)
-        turns += t.turn
-        for w in played_in:
-            played_in[w] += w in t.played_ids[0]
-        if t.winner is None:
+            per[i % len(rotation)][0] += winner == 0
+        turns += turn
+        for w, p in zip(watched, played):
+            played_in[w] += p
+        if winner is None:
             draws += 1
         else:
-            wins[t.winner] += 1
-        for k, turn in enumerate(t.own_turns(0)[:by_turn]):
-            scored[k] += t.scores.get(turn, 0)
+            wins[winner] += 1
+        for k, score in enumerate(scores):
+            scored[k] += score
             reached[k] += 1
     out = {"n": n, "wins": wins, "draws": draws, "avg_turns": round(turns / n, 1) if n else 0}
     if rotation:

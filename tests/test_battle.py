@@ -336,3 +336,20 @@ def test_tags_show_while_in_the_main_zone_and_come_off_when_it_leaves():
     assert a.tags == [] and t.steps[-1]["ops"][-1] == {"op": "tags", "uid": a.uid, "tags": []}
     t.tag(b, ["Sleepy"]); t.stack(c, b)
     assert b.tags == [] and c.tags == []
+
+
+def test_play_many_on_workers_matches_one_after_another(monkeypatch):
+    """Test battles on several cores (dev, 2026-12-21: Deck Lab on parallel processors): each game keeps its seed,
+    so the result is the same; BATTLE_WORKERS=1 plays them in the server."""
+    mixed = [SAPLING] * 4 + [OAK] * 3 + [RAIN] * 5
+    rotation = [([RAIN] * 6 + [OAK] * 6, "Wet"), ([SAPLING] * 12, "Dry"), (mixed[::-1], "Mixed")]
+    from parallel_orchard import ParallelOrchard
+    args = (ParallelOrchard(), [mixed, None], ["Me", None], 30, 5)
+    kw = dict(by_turn=6, rotation=rotation, watch=["o-3", "o-2", "o-9"])
+    monkeypatch.setenv("BATTLE_WORKERS", "1")
+    one = run(battle.play_many(*args, **kw))
+    assert battle._pool is None
+    monkeypatch.setenv("BATTLE_WORKERS", "3")
+    many = run(battle.play_many(*args, **kw))
+    assert battle._pool is not None and many == one
+    assert one["played_in"]["o-3"] > 0 and one["played_in"]["o-9"] == 0 and len(one["per_opponent"]) == 3 and one["by_turn"]

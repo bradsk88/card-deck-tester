@@ -98,6 +98,15 @@ class Game:
         card that is never played."""
         raise NotImplementedError
 
+    # Optional, so test battles run on several cores (battle.play_many): `run_battle(table, data)` plays one battle as
+    # play_battle does, as a plain module-level function (a worker process imports it), from `data`, what
+    # `battle_data(cards)` gathered for those cards up front. None = battles run one after another in the server.
+    run_battle = None
+
+    async def battle_data(self, cards):
+        """-> what `run_battle` reads for battles between these cards (e.g. their texts); it is sent to worker processes."""
+        return None
+
     def solo_opponent(self):
         """-> (name, [Card]) for the side a deck plays against in a solo game (Analyze): cards that just sit there
         to be scored against. None = the game has no solo games (Analyze uses `simulate_turns`). `play_battle`
