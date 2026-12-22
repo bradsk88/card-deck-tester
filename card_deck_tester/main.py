@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import random
+from urllib.parse import quote
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel
 
 from . import battle, build, collection, db, game as games, versions
 from .checks import card_leads_to, check_deck, collection_gaps
-from .export import export_text
+from .export import export_text, parse_text
 from .hand import draw_opening_hand
 from .model import TurnNotes
 
@@ -558,13 +559,43 @@ def latest_analysis(deck_id):
 
 
 @app.get("/api/decks/{deck_id}/export", response_class=PlainTextResponse)
-async def export_deck(deck_id: int, checks: bool = True):
+async def export_deck(deck_id: int, checks: bool = True, download: bool = False):
     d, entries = deck_row(deck_id)
     g = game_or_404(d["game"])
     cards = await g.get_cards([cid for cid, _ in entries])
     rows = [(cards[cid], q) for cid, q in entries if cid in cards]
     result = await check_deck(g, entries) if checks else None
-    return export_text(d["name"], g.label, [(s.key, s.label) for s in g.sections], rows, result)
+    text = export_text(d["name"], g.label, [(s.key, s.label) for s in g.sections], rows, result)
+    if not download:
+        return text
+    # A file named after the deck, that Import deck reads back
+    return PlainTextResponse(text, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(d['name'] or 'deck')}.txt"})
+
+
+class DeckText(BaseModel):
+    text: str
+    game: str | None = None
+
+
+@app.post("/api/decks/import")
+async def import_deck(body: DeckText):
+    """A new deck (a draft, as one made here) from an exported list (export_text's form; Export file saves one). Its game
+    is the header's label, else `game`, else the only game installed. Card ids the game doesn't know are skipped and named."""
+    name, label, entries = parse_text(body.text)
+    if not entries:
+        raise HTTPException(400, "No cards found: each card needs a line like '2 Card name (card-id)'")
+    installed = games.games()
+    g = next((x for x in installed.values() if label and label.casefold() in (x.label.casefold(), x.key.casefold())), None)
+    g = g or (game_or_404(body.game) if body.game else next(iter(installed.values())) if len(installed) == 1 else None)
+    if not g:
+        raise HTTPException(400, f"Can't tell which game this deck is for{f' ({label!r} is not installed)' if label else ''}")
+    known = await g.get_cards([cid for cid, _, _ in entries])
+    with db.connect() as conn:
+        cur = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, '', 'draft')", (g.key, name or "Imported deck"))
+        conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
+                         [(cur.lastrowid, cid, q) for cid, q, _ in entries if cid in known])
+    return {"id": cur.lastrowid, "name": name or "Imported deck", "game": g.key, "cards": sum(q for cid, q, _ in entries if cid in known),
+            "skipped": [f"{q} {n} ({cid})" for cid, q, n in entries if cid not in known]}
 
 
 class RevalidatedStatic(StaticFiles):

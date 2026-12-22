@@ -520,7 +520,8 @@ async function renderDecks() {
     ${GAMES.length ? '' : '<p class="unresolved">No game plugins are installed. See the README for how to add one.</p>'}
     <div class="row"><input id="newName" placeholder="New deck name">
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
-      <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button></div>
+      <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button>
+      <button id="importDeck" ${GAMES.length ? '' : 'disabled'} title="Make decks from files saved with Export file">Import deck</button></div>
     <div class="deck-list">${decks.map((d) => `
       <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
         .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${analysisCell(d.analysis, gameOf(d.game))}</div>
@@ -531,6 +532,7 @@ async function renderDecks() {
     const { id } = await api('/api/decks', { method: 'POST', body: { name, game: view.querySelector('#newGame').value } });
     location.hash = `#/deck/${id}`;
   };
+  view.querySelector('#importDeck').onclick = () => openImportDialog();
   view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => { if (!e.target.closest('.deck-row-more, .row-menu') && !document.querySelector('.row-menu')) location.hash = `#/deck/${p.dataset.id}`; }; });
   squareRowMenus();
   // Each row's error and warning counts from its checks, filled in as they come back
@@ -556,6 +558,7 @@ async function renderDecks() {
       const draft = row.classList.contains('draft'), g = gameOf(row.dataset.game);
       menu.innerHTML = `<button data-do="analyze" title="${esc(aboutByTurn(g))}">Analyze ${esc(byTurn(g).toLowerCase())}</button>
         ${g.battles ? '<button data-do="battle" title="Play a test battle with this deck">Battle</button>' : ''}<button data-do="sync">Sync</button>
+        <button data-do="export" title="Save this deck as a file that Import deck reads back">Export file</button>
         <button data-do="status" title="Only active decks count as using your copies of a card">${draft ? 'Mark active' : 'Mark as draft'}</button>`;
       row.appendChild(menu);
       menu.onclick = async (e) => {
@@ -564,6 +567,7 @@ async function renderDecks() {
         menu.remove();
         if (what === 'sync') return openSyncDialog(id, renderDecks);
         if (what === 'battle') { location.hash = `#/battle/${id}`; return; }
+        if (what === 'export') { location.href = `/api/decks/${id}/export?download=1`; return; }
         if (what === 'status') {
           try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: { status: draft ? 'active' : 'draft' } }); }
           catch (err) { toast(err.message); }
@@ -1058,6 +1062,43 @@ function lastSyncText(r) {
   return `Last ${what} ${when}: ${cards}${decks}`;
 }
 
+// Import deck: new decks from files saved with Export file (or the same list pasted); one deck opens when it's made.
+function openImportDialog() {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'import-dialog';
+  dlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
+    <h2>Import deck</h2>
+    <input type="file" id="impFiles" multiple accept=".txt,text/plain">
+    <textarea id="impText" rows="8" placeholder="…or paste a deck list: lines like '2 Card name (card-id)'"></textarea>
+    <div class="dialog-actions"><button type="button" class="primary" id="impGo">Import</button></div>
+    <div class="imp-out"></div>`;
+  const out = dlg.querySelector('.imp-out'), go = dlg.querySelector('#impGo');
+  go.onclick = async () => {
+    const files = [...dlg.querySelector('#impFiles').files], pasted = dlg.querySelector('#impText').value.trim();
+    const texts = [...await Promise.all(files.map(async (f) => [f.name, await f.text()])), ...(pasted ? [['Pasted list', pasted]] : [])];
+    if (!texts.length) { out.innerHTML = '<p class="bad">Choose a file or paste a list.</p>'; return; }
+    go.disabled = true;
+    const made = [], rows = [];
+    for (const [from, text] of texts) {
+      try {
+        const r = await api('/api/decks/import', { method: 'POST', body: { text } });
+        made.push(r);
+        rows.push(`<li><a href="#/deck/${r.id}">${esc(r.name)}</a> · ${r.cards} card${r.cards === 1 ? '' : 's'}${r.skipped.length
+          ? ` · <span class="bad">not found, left out: ${r.skipped.map(esc).join(', ')}</span>` : ''}</li>`);
+      } catch (err) { rows.push(`<li><b>${esc(from)}</b>: <span class="bad">${esc(err.message)}</span></li>`); }
+    }
+    go.disabled = false;
+    if (made.length === 1 && rows.length === 1 && !made[0].skipped.length) { dlg.close(); location.hash = `#/deck/${made[0].id}`; return; }
+    out.innerHTML = `<ul>${rows.join('')}</ul>`;
+    out.querySelectorAll('a').forEach((a) => { a.onclick = () => dlg.close(); });
+    if (location.hash === '#/decks' || !location.hash) renderDecks();
+  };
+  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg);
+  dlg.showModal();
+}
+
 // One deck's Sync dialog: sync cards and decks from card-hub, push this deck to card-hub, or export its list.
 // Progress and results show in the dialog; `onChange` runs after a sync or push finishes, if the page hasn't changed.
 async function openSyncDialog(deckId, onChange) {
@@ -1071,6 +1112,8 @@ async function openSyncDialog(deckId, onChange) {
       <span class="muted">Write this deck to card-hub. Cards you don't own go on your card-hub want list.</span></div>
     <div class="sync-action"><a href="/api/decks/${deckId}/export" target="_blank"><button>Export list</button></a>
       <span class="muted">Open the deck as a text list, to copy or save.</span></div>
+    <div class="sync-action"><a href="/api/decks/${deckId}/export?download=1"><button>Export file</button></a>
+      <span class="muted">Save the deck as a file. Import deck on the Decks page reads it back.</span></div>
     <p class="sd-status sync-status"></p>`;
   const page = location.hash, syncBtn = dlg.querySelector('.sd-sync'), pushBtn = dlg.querySelector('.sd-push');
   const status = (text, cls = '') => { const el = dlg.querySelector('.sd-status'); el.textContent = text; el.className = `sd-status sync-status ${cls}`; };
