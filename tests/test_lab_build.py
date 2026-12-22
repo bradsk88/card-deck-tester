@@ -133,3 +133,17 @@ def test_selection_rounds_try_support_cards_the_deck_lacks(tmp_path, monkeypatch
                          [(deck, "c1", 1), (deck, "c2", 1), (deck, "k1", 2)])
     cands = asyncio.run(api.lab_candidates(deck))
     assert [c["name"] for c in cands if c["reason"] == "A card with no cost not in the deck"] == ["Grow Potion"]
+
+
+def test_battle_gaps_lists_what_battles_dont_play_per_card(monkeypatch):
+    # Deck Lab warns beside a verdict when the game says test battles leave part of a card out
+    from card_deck_tester.lab import api
+
+    class Gappy(Garden):
+        async def battle_gaps(self, card):
+            return [{"text": "Its bloom isn't grown in test battles"}] if card.id == "c2" else []
+
+    monkeypatch.setattr(game, "_games", {"garden-build": Gappy()})
+    assert asyncio.run(api.battle_gaps("garden-build", "c1,c2,c2,nope")) == {"c2": [{"text": "Its bloom isn't grown in test battles"}]}
+    monkeypatch.setattr(game, "_games", {"garden-build": Garden()})
+    assert asyncio.run(api.battle_gaps("garden-build", "c1,c2")) == {}

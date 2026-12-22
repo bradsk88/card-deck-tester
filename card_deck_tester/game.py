@@ -109,6 +109,12 @@ class Game:
         """-> CardRules for one card. Override to describe requirements, wants, costs, resources."""
         return CardRules()
 
+    async def battle_gaps(self, card):
+        """-> [{"text", "report"?, "report_label"?}]: what of `card` test battles don't play yet, each in the game's words
+        with a link to report it (Deck Lab shows them beside a verdict on the card: a gap can only undersell it).
+        Empty = all of it is played, or the game doesn't say."""
+        return []
+
     async def rules_for(self, card):
         if card.id not in self._rules:
             self._rules[card.id] = await self.card_rules(card)

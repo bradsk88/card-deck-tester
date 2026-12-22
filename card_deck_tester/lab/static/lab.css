@@ -140,3 +140,8 @@
 .wiz-3 .build-tiles { max-height: none; overflow: visible; }
 .wiz-foot { position: sticky; bottom: -18px; display: flex; justify-content: space-between; gap: 10px; margin: 12px -22px -18px;
   padding: 12px 22px; background: var(--panel); border-top: 1px solid var(--line); }
+
+/* A card test battles don't fully play (Game.battle_gaps): the Lab's verdict on it can undersell it */
+.lab-gap { font-weight: normal; }
+.lab-gap a { white-space: nowrap; }
+.build-gap { font-size: 12px; color: var(--warning); margin-top: 2px; }

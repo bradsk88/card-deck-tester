@@ -58,6 +58,22 @@ function trialChart(base, past, cur, W = 440) {
   </svg>`;
 }
 
+// What test battles don't play yet of each card (the game's words, each with a Report link): a verdict on such a
+// card can undersell it. -> {card id: [{text, report, report_label}]}, {} when the game says nothing or it fails
+const gapCache = new Map();
+async function battleGaps(game, cards) {
+  const want = [...new Set(cards.map((c) => c.id))].filter((id) => !gapCache.has(`${game}|${id}`));
+  if (want.length) {
+    const got = await api(`/api/games/${encodeURIComponent(game)}/battle-gaps?ids=${want.map(encodeURIComponent).join(',')}`).catch(() => null);
+    if (got) want.forEach((id) => gapCache.set(`${game}|${id}`, got[id] || []));
+  }
+  return Object.fromEntries(cards.map((c) => [c.id, gapCache.get(`${game}|${c.id}`) || []]).filter(([, g]) => g.length));
+}
+const gapLinks = (gs) => gs.map((g) => `${esc(g.text)}${g.report ? ` <a href="${esc(g.report)}" target="_blank" rel="noopener">${esc(g.report_label || 'Report it')}</a>` : ''}`).join(' · ');
+// One warning line per card with gaps
+const gapsHtml = (cards, gaps) => [...new Map(cards.map((c) => [c.id, c])).values()].filter((c) => gaps[c.id])
+  .map((c) => `<p class="trial-warn lab-gap">⚠ ${esc(c.name)} may be worth more than test battles show: ${gapLinks(gaps[c.id])}</p>`).join('');
+
 // `replace`: the other way round: one copy of the card comes out of the deck and other cards go in its place in turn
 // (from the collection: what the deck's checks suggest, another copy of a deck card, support cards it lacks)
 const REPLACE_CANDIDATES = 16;
@@ -348,7 +364,9 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
       // With several opponents: how the best swap did against each, next to the deck as it is
       const each = base.opponents && base.opponents.length > 1
         ? `<p class="muted tr-each">Against each: ${base.opponents.map((o, j) => `${esc(o.name)} ${best.r2.per_opponent[j][0]}/${best.r2.per_opponent[j][1]} <span class="${best.r2.per_opponent[j][0] > base2.per_opponent[j][0] ? 'trial-up' : best.r2.per_opponent[j][0] < base2.per_opponent[j][0] ? 'trial-down' : ''}">(as it is ${base2.per_opponent[j][0]})</span>`).join(' · ')}</p>` : '';
-      out.querySelector('.tr-result').innerHTML = `${warn}${verdict}${each}${rechecked}${avg}${least}
+      const judged = replace ? [...best.ins, card] : ins, gapWarn = gapsHtml(judged, await battleGaps(game, judged));
+      if (!live()) return;
+      out.querySelector('.tr-result').innerHTML = `${warn}${gapWarn}${verdict}${each}${rechecked}${avg}${least}
         <details class="trial-all"><summary>Every swap, best first</summary><ol class="trial-list">${results.map(row).join('')}</ol></details>
         <div class="dialog-actions"><button type="button" id="trAgain">Change and run again</button></div>`;
       out.querySelector('#trAgain').onclick = () => { run++; out.innerHTML = ''; $('.trial-setup').hidden = false; };
@@ -486,6 +504,7 @@ async function showBestDeck(game, card) {
     if (top.never) {
       out.querySelector('.best-stamp-slot').innerHTML = '<div class="tr-stamp bad">Never played</div>';
       out.querySelector('.best-result').innerHTML = `<p class="trial-warn">⚠ ${esc(card.name)} was never played in any deck's best swap, so no deck gains from it.</p>`;
+      out.querySelector('.best-result').insertAdjacentHTML('beforeend', gapsHtml([card], await battleGaps(game, [card])));
       return;
     }
     out.querySelector('.best-stamp-slot').innerHTML = `<div class="tr-stamp ${top.call}">${top.call === 'good' ? `Best: ${esc(top.d.name)}` : LAB_STAMP[top.call]}</div>`;
@@ -495,6 +514,7 @@ async function showBestDeck(game, card) {
       : top.call === 'bad'
         ? `<p class="trial-verdict bad">✖ No deck is better with ${esc(card.name)}: even the best, ${esc(top.d.name)} in place of ${outText}, won ${top.best2.wins[0]} of ${TRIAL_RECHECK_GAMES} against ${top.base2.wins[0]} as it is.</p>`
         : `<p class="trial-verdict even">Inconclusive: the most gain, ${esc(top.d.name)} in place of ${outText} (${top.best2.wins[0]} of ${TRIAL_RECHECK_GAMES} against ${top.base2.wins[0]} as it is), is within ${LAB_BAND}, which can be luck.</p>`;
+    out.querySelector('.best-result').insertAdjacentHTML('afterbegin', gapsHtml([card], await battleGaps(game, [card])));
   };
   dlg.showModal();
 }
@@ -587,8 +607,16 @@ async function showBuildDeck(game, card) {
     for (const i of swapped) for (const x of pairs[i].ins) mine.set(x.id, `Your pick, in place of ${pairs[i].outs.map((o) => `one ${o.name}`).join(' and ')}`);
     $d('.wiz-3').innerHTML = `<p class="muted"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards${swapped.length ? ` · ${swapped.length} of your picks in it` : ''}</p>
       ${total < built.size ? `<p class="trial-warn">⚠ ${built.size - total} short: your collection has nothing more that fits${localStorage.getItem('labBuildInUse') !== '0' ? '' : ' and is free'}. Create makes it as it is${localStorage.getItem('labBuildFill') !== '0' ? '' : '; "Top up a short deck" in step 1 fills it with resource cards'}.</p>` : ''}
-      <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div></div>`).join('')}</div>
+      <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile" data-gap-card="${esc(x.id)}">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div></div>`).join('')}</div>
       <div class="wiz-foot"><button type="button" data-go="2">‹ Back</button><button type="button" class="primary" id="bCreate">Create</button></div>`;
+    // A card whose effects test battles don't all play: the rounds may have undersold it
+    const shown = [...cards.values()].map(({ card: x }) => x);
+    battleGaps(game, shown).then((gaps) => {
+      for (const el of $d('.wiz-3').querySelectorAll('[data-gap-card]')) {
+        const gs = gaps[el.dataset.gapCard];
+        if (gs && !el.querySelector('.build-gap')) el.insertAdjacentHTML('beforeend', `<div class="build-gap" title="${esc(gs.map((g) => g.text).join('\n'))}">⚠ Not all played in test battles</div>`);
+      }
+    });
   }
   dlg.addEventListener('close', () => {
     stop = true;
