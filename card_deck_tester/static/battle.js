@@ -110,6 +110,12 @@ async function renderBattle(deckId) {
   let b = null, states = [], at = 0, timer = null, speed = 1, els = {}, zoneEls = {}, mid = null;
   // A game you play: {decks, seed, choices}; `busy`: waiting or animating
   let live = null, busy = false;
+  // Closing or reloading the tab mid-game asks first (the browser's own 'Leave site?'): a game you play lives only here
+  window.onbeforeunload = (e) => {
+    if (!view.isConnected || !live || !b || !states.length || states[states.length - 1].winner !== undefined) return;
+    e.preventDefault();
+    e.returnValue = '';
+  };
   // Watch from player 0, player 1, or 'current' (whoever's turn it is, swapping sides each turn)
   let watch = localStorage.getItem('battleSeat') || '0';
   let seat = watch === 'current' ? 0 : Number(watch);   // the side shown full size, at the bottom, hand face up
@@ -474,12 +480,12 @@ async function renderBattle(deckId) {
     let spot = live && step.ops.find((o) => o.op === 'reveal' && o.label);
     if (flips.length && !spot) need = coins(flips);
     for (const op of step.ops) {
-      if (op.op === 'hit') later(need, () => {     // after the card is shown, if it is
+      if (op.op === 'hit') { if (!live) later(need, () => {     // Simulate only: a battle you play shows the attack on its spotlight
         const a = els[op.uid], t = els[op.on];
         const dx = (parseFloat(t.style.left) - parseFloat(a.style.left)) * 0.3, dy = (parseFloat(t.style.top) - parseFloat(a.style.top)) * 0.3;
         a.animate([{ transform: 'none' }, { transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: dur() * 1.2 });
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
-      });
+      }); }
       else if (op.op === 'reveal' && op === spot) {
         need = reveal(op.uid, need, op.label, op.n, flips, step.ops.find((o) => o.op === 'hit')?.on);
         spot = null;
