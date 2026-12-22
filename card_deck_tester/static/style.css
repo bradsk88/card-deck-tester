@@ -18,6 +18,7 @@ button, input, select, textarea {
 button { cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+button.primary.danger { background: var(--error); color: #fff; border-color: var(--error); }
 button.small { padding: 2px 8px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .muted { color: var(--muted); }

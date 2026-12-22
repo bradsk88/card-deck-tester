@@ -214,7 +214,7 @@ async function showCard(game, id, opts = {}) {
           : `<button type="button" data-pick="${n}">${esc(a.pick.label)}</button>${reportLink(a)}`)
         : a.link ? reportLink(a)
         : a.bad ? `<button type="button" class="off bad" disabled>${esc(a.label)}</button>`
-        : `<button type="button" class="${a.primary ? 'primary' : ''}${a.off ? ' off' : ''}"
+        : `<button type="button" class="${a.primary ? 'primary' : ''}${a.danger ? ' danger' : ''}${a.off ? ' off' : ''}"
           data-move="${esc(a.id)}"${a.off ? ' disabled' : ''}>${esc(a.label)}${a.off || a.note ? `<small>${esc(a.off || a.note)}</small>` : ''}${a.off && a.note && a.report ? `<small>${esc(a.note)}</small>` : ''}</button>${reportLink(a)}`)).join('')}</div>` : ''}${opts.buildAround
         ? '<button type="button" class="primary" id="buildAround" title="Make a new deck with this card in it and open it; the deck\'s checks then suggest what it needs">Start a deck using this card</button>' : ''}${opts.onAdd
         ? `<span class="add-pair"><button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
