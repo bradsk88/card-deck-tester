@@ -601,13 +601,18 @@ async function renderBattle(deckId) {
       document.body.appendChild(pickDlg);
       pickDlg.addEventListener('click', (e) => {
         if (e.target === pickDlg || e.target.closest('.dialog-x')) return pickDlg.close();
+        const info = e.target.closest('[data-info]');     // Details: the card up close (‹ › through them all); its × comes back here
+        if (info) { const list = [...pickDlg.querySelectorAll('[data-info]')].map((x) => ({ game: gameKey(), id: b.pieces[x.dataset.info].card, uid: x.dataset.info }));
+          return showCard(gameKey(), b.pieces[info.dataset.info].card, { chins: false, list, at: list.findIndex((x) => x.uid === info.dataset.info) }); }
         const t = e.target.closest('[data-choice]');
         if (t && !t.disabled) { pickDlg.close(); liveStep(t.dataset.choice); }
       });
     }
     const none = !pending.options.some((o) => o.pick && !o.off);   // nothing to take (a search found nothing): OK is the move
     const card = (o) => { const c = b.cards[b.pieces[o.uids[0]].card];
-      return `<button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="${esc(c.name)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}${o.off ? `<small>${esc(o.off)}</small>` : ''}</button>`; };
+      // the card's top 4/5 takes it, its bottom 1/5 shows it up close
+      return `<div class="bt-pickcell"><div class="bt-pickface"><button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="Take ${esc(c.name)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}</button>`
+        + `<button type="button" class="bt-pickinfo" data-info="${esc(String(o.uids[0]))}" title="See ${esc(c.name)} up close">Details</button></div>${o.off ? `<small>${esc(o.off)}</small>` : ''}</div>`; };
     pickDlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button><h3>${esc(pending.prompt)}</h3>
       <div class="bt-pickgrid">${pending.options.filter((o) => o.pick).map(card).join('')}</div>
       <div class="bt-pickrest">${pending.options.filter((o) => !o.pick).map((o) => `<button type="button" class="small${none ? ' primary' : ''}" data-choice="${esc(o.id)}">${esc(o.label)}</button>`).join('')}</div>`;
