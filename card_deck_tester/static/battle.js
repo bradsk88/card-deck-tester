@@ -412,29 +412,38 @@ async function renderBattle(deckId) {
   }
   // A card the other side plays (or what it uses, written across it), large in the middle of the table for 2 seconds.
   // `n`: what that use did (an attack's damage), in a circle on the label once its `flips` (coins) have landed on it;
-  // `to`: the card it hit: as the spotlight shrinks away the circle flies to that card's damage counter
+  // `to`: the card it hit: as the spotlight shrinks away the circle flies to that card's damage counter. `others`: the
+  // damage the same use did to other cards ([{uid, n}]: to itself, to a Benched card), a smaller circle each beside that
+  // card's picture, under the first one; they fly to their cards too, and each card they land on flashes
   const AWAY = 350;
-  function reveal(uid, after, label, n, flips = [], to = null) {
+  function reveal(uid, after, label, n, flips = [], to = null, others = []) {
     const box = board.querySelector('.bt-show'), card = b.cards[b.pieces[uid].card];
     if (card.image) new Image().src = card.image;     // loading while what comes before it plays
     const IN = 400, landed = flips.length ? IN + coinsLand(flips.length) : 300;
     later(after, () => {
       box.innerHTML = (card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}">` : `<span>${esc(card.name)}</span>`)
-        + (label ? `<b class="bt-show-label">${esc(label)}${n !== undefined ? `<i class="bt-show-n" hidden>${n}</i>` : ''}</b>` : '');
+        + (label ? `<b class="bt-show-label">${esc(label)}${n !== undefined ? `<i class="bt-show-n" hidden>${n}</i>` : ''}</b>` : '')
+        + (others.length ? `<div class="bt-show-others">${others.map((o) => { const c = b.cards[b.pieces[o.uid].card];
+          return `<span class="bt-show-o${o.uid === uid ? ' self' : b.pieces[o.uid].owner === b.pieces[uid].owner ? ' own' : ''}" data-uid="${o.uid}" hidden>${c.image
+            ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<em>${esc(c.name)}</em>`}<i class="bt-show-n">${o.n}</i></span>`; }).join('')}</div>` : '');
       box.hidden = false;
       box.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }], { duration: 200, easing: 'ease-out' });
     });
     if (flips.length) later(after + IN, () => coins(flips, box));
-    if (n !== undefined) later(after + landed, () => {
-      const c = box.querySelector('.bt-show-n');
-      if (!c) return;
-      c.hidden = false;
-      c.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
-    });
-    const end = Math.max(after + 2000, after + landed + (flips.length ? coinTimes(flips.length).hold : 1200)), away = Math.round(AWAY / speed);
+    const pop = (c) => { c.hidden = false; c.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' }); };
+    if (n !== undefined) later(after + landed, () => { const c = box.querySelector('.bt-show-n'); if (c) pop(c); });
+    others.forEach((o, i) => later(after + landed + 250 * (i + 1), () => { const c = box.querySelector(`.bt-show-o[data-uid="${o.uid}"]`); if (c) pop(c); }));
+    const end = Math.max(after + 2000, after + landed + 250 * others.length + (flips.length ? coinTimes(flips.length).hold : 1200)), away = Math.round(AWAY / speed);
     later(end, () => {
-      const c = box.querySelector('.bt-show-n'), badge = to && els[to]?.querySelector('.bt-marks');
+      const c = box.querySelector('.bt-show-label > .bt-show-n'), badge = to && els[to]?.querySelector('.bt-marks');
       if (c && !c.hidden && badge && !els[to].hidden) fly(c, badge, away);
+      for (const o of others) {
+        const oc = box.querySelector(`.bt-show-o[data-uid="${o.uid}"] .bt-show-n`), el = els[o.uid], ob = el?.querySelector('.bt-marks');
+        if (!oc || oc.parentNode.hidden || !ob || el.hidden) continue;
+        fly(oc, ob, away);
+        later(away, () => el.animate([{ filter: 'none', transform: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)', transform: 'translateX(-6px)' },
+          { transform: 'translateX(6px)', offset: 0.6 }, { filter: 'none', transform: 'none' }], { duration: Math.round(500 / speed) }));
+      }
       const out = box.animate([{ opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }, { opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }], { duration: away, easing: 'ease-in' });
       out.onfinish = () => { box.hidden = true; };
       shows.push(out);
@@ -485,6 +494,10 @@ async function renderBattle(deckId) {
     const flips = step.ops.filter((o) => o.op === 'flip');
     // an attack (a card shown with what it uses, either side's): its coins flip on its spotlight; others' on the table
     let spot = live && step.ops.find((o) => o.op === 'reveal' && o.label);
+    // the damage counters the step put on cards besides the one it hit (the last count each card got), to show on the spotlight
+    const hitOn = step.ops.find((o) => o.op === 'hit')?.on, last = {};
+    for (const o of step.ops) if (o.op === 'marks' && o.uid !== hitOn) last[o.uid] = o.n;
+    const others = Object.entries(last).map(([uid, n]) => ({ uid: Number(uid), n: n - Number(before[uid]?.marks || 0) })).filter((o) => o.n > 0);
     if (flips.length && !spot) need = coins(flips);
     for (const op of step.ops) {
       if (op.op === 'hit') { if (!live) later(need, () => {     // Simulate only: a battle you play shows the attack on its spotlight
@@ -494,10 +507,10 @@ async function renderBattle(deckId) {
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
       }); }
       else if (op.op === 'reveal' && op === spot) {
-        need = reveal(op.uid, need, op.label, op.n, flips, step.ops.find((o) => o.op === 'hit')?.on);
+        need = reveal(op.uid, need, op.label, op.n, flips, hitOn, others);
         spot = null;
       } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
-        need = op.label ? reveal(op.uid, need, op.label, op.n, [], step.ops.find((o) => o.op === 'hit')?.on) : glide(op.uid, need, before);
+        need = op.label ? reveal(op.uid, need, op.label, op.n, [], hitOn, others) : glide(op.uid, need, before);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
           els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });

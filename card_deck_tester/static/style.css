@@ -353,7 +353,17 @@ button.link:hover { text-decoration: underline; }
   font-style: normal; font-weight: 800; transform: rotate(6deg); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); }
 .bt-show-n[hidden] { display: none; }
 .bt-show-n.bt-fly { position: absolute; z-index: 10000; pointer-events: none; min-width: 0; transform-origin: center; }
-.bt-show span { display: flex; align-items: center; justify-content: center; width: 300px; height: 420px; background: #3a3f4b; border: 2px solid var(--accent);
+/* the damage the same attack did to other cards (itself, a Benched card): that card's picture with its circle, down the right edge */
+.bt-show-others { position: absolute; left: calc(100% + 14px); top: 44px; display: flex; flex-direction: column; gap: 14px; }
+.bt-show-o { position: relative; display: block; }
+.bt-show-o[hidden] { display: none; }
+.bt-show-o img, .bt-show-o em { display: block; height: 96px; width: 69px; border-radius: 6px; border: 3px solid #fff; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); }
+.bt-show-o em { box-sizing: border-box; background: #3a3f4b; font-size: 11px; font-style: normal; padding: 4px; overflow: hidden; }
+.bt-show-o.own img, .bt-show-o.own em, .bt-show-o.self img, .bt-show-o.self em { border-color: #ff8a65; }
+.bt-show-o .bt-show-n { top: auto; bottom: -12px; right: -22px; min-width: 42px; height: 42px; border-radius: 21px; font-size: 19px; border-width: 2px; }
+.bt-show-o.self::before { content: '↺'; position: absolute; left: -10px; top: -12px; width: 28px; height: 28px; border-radius: 14px; background: #ff8a65;
+  color: #111; font-size: 20px; font-weight: 800; display: flex; align-items: center; justify-content: center; z-index: 1; }
+.bt-show > span { display: flex; align-items: center; justify-content: center; width: 300px; height: 420px; background: #3a3f4b; border: 2px solid var(--accent);
   border-radius: 14px; font-size: 22px; font-weight: 700; text-align: center; padding: 12px; }
 .bt-side-panel { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; }
 .bt-side-panel input[type=range], .bt-side-panel #btSeat, .bt-side-panel #btTallSide { width: 100%; }
