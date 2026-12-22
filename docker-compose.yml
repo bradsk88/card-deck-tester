@@ -12,3 +12,5 @@ services:
       # e.g. http://<host-ip>:8080, or http://card-hub:8080 if both containers share a Docker network.
       - CARDHUB_URL=
       - CARDHUB_TOKEN=
+      # Worker processes for Deck Lab test battles: empty = one per core; 1 = none; each takes ~40 MB.
+      - BATTLE_WORKERS=
