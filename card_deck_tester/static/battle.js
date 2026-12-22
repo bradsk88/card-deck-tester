@@ -331,7 +331,14 @@ async function renderBattle(deckId) {
       el.classList.toggle('bt-front', front);
       lim.hidden = !(front && s.lim[uid]);
       lim.textContent = `${s.lim[uid] || ''}${b.limit_label ? ` ${b.limit_label}` : ''}`;
-      el.querySelector('.bt-tags').innerHTML = (front ? s.tags[uid] || [] : []).map((x) => `<span>${esc(x)}</span>`).join('');
+      // a coin per tag (its longest word on one line), its colour from the game's look for it: an aura's colour, blue for a shield, slate for a turn
+      const coin = (x) => { const l = b.looks?.[x]; return !l ? '#6b3fa0' : l === 'shield' ? '#2f7fc8' : ['left', 'right', 'upside-down'].includes(l) ? '#4a5a78' : l; };
+      const tagsEl = el.querySelector('.bt-tags'), tagsNow = (front ? s.tags[uid] || [] : []).join('\n');
+      if (tagsEl.dataset.now !== tagsNow) {                // redrawn only when they change, so a coin pops in once
+        tagsEl.dataset.now = tagsNow;
+        const tags = front ? s.tags[uid] || [] : [], size = tags.length > 2 ? 30 : 36;     // % of the card's width
+        tagsEl.innerHTML = tags.map((x) => `<span style="--coin:${esc(coin(x))}; width:${size}cqw; font-size:${Math.min(7.5, (size - 5) / (0.6 * Math.max(...x.split(' ').map((w) => w.length))))}cqw" title="${esc(x)}">${esc(x)}</span>`).join('');
+      }
       // how its tags make it look (the game's `looks`): a shield bubble, turned, or an aura of a colour (the first one)
       const looks = (front ? s.tags[uid] || [] : []).map((x) => b.looks?.[x]).filter(Boolean);
       el.classList.toggle('look-shield', looks.includes('shield'));
