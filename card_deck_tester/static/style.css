@@ -348,6 +348,7 @@ button.link:hover { text-decoration: underline; }
   display: flex; align-items: center; justify-content: center; background: #d32f2f; border: 3px solid #fff; color: #fff; font-size: 26px;
   font-style: normal; font-weight: 800; transform: rotate(6deg); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); }
 .bt-show-n[hidden] { display: none; }
+.bt-show-n.bt-fly { position: absolute; z-index: 10000; pointer-events: none; min-width: 0; transform-origin: center; }
 .bt-show span { display: flex; align-items: center; justify-content: center; width: 300px; height: 420px; background: #3a3f4b; border: 2px solid var(--accent);
   border-radius: 14px; font-size: 22px; font-weight: 700; text-align: center; padding: 12px; }
 .bt-side-panel { width: 340px; flex: none; display: flex; flex-direction: column; gap: 6px; }

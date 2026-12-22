@@ -398,8 +398,10 @@ async function renderBattle(deckId) {
     return landed + hold;
   }
   // A card the other side plays (or what it uses, written across it), large in the middle of the table for 2 seconds.
-  // `n`: what that use did (an attack's damage), in a circle on the label once its `flips` (coins) have landed on it
-  function reveal(uid, after, label, n, flips = []) {
+  // `n`: what that use did (an attack's damage), in a circle on the label once its `flips` (coins) have landed on it;
+  // `to`: the card it hit: as the spotlight shrinks away the circle flies to that card's damage counter
+  const AWAY = 350;
+  function reveal(uid, after, label, n, flips = [], to = null) {
     const box = board.querySelector('.bt-show'), card = b.cards[b.pieces[uid].card];
     if (card.image) new Image().src = card.image;     // loading while what comes before it plays
     const IN = 400, landed = flips.length ? IN + coinsLand(flips.length) : 300;
@@ -416,9 +418,32 @@ async function renderBattle(deckId) {
       c.hidden = false;
       c.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' });
     });
-    const end = Math.max(after + 2000, after + landed + (flips.length ? coinTimes(flips.length).hold : 1200));
-    later(end, () => { box.hidden = true; });
-    return end;
+    const end = Math.max(after + 2000, after + landed + (flips.length ? coinTimes(flips.length).hold : 1200)), away = Math.round(AWAY / speed);
+    later(end, () => {
+      const c = box.querySelector('.bt-show-n'), badge = to && els[to]?.querySelector('.bt-marks');
+      if (c && !c.hidden && badge && !els[to].hidden) fly(c, badge, away);
+      const out = box.animate([{ opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }, { opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }], { duration: away, easing: 'ease-in' });
+      out.onfinish = () => { box.hidden = true; };
+      shows.push(out);
+    });
+    return end + away;
+  }
+  // A copy of the circle `c` flies from where it is to where `badge` sits (its spot if it shows nothing yet), shrinking to
+  // its size, then goes: the badge counts up from there
+  function fly(c, badge, ms) {
+    const br = board.getBoundingClientRect(), from = c.getBoundingClientRect();
+    const was = badge.hidden;
+    badge.hidden = false;     // measured where it will show (no paint in between)
+    const r = badge.getBoundingClientRect();
+    badge.hidden = was;
+    const copy = c.cloneNode(true);
+    copy.classList.add('bt-fly');
+    Object.assign(copy.style, { left: `${from.left - br.left}px`, top: `${from.top - br.top}px`, width: `${from.width}px`, height: `${from.height}px`, right: 'auto' });
+    board.appendChild(copy);
+    const dx = r.left + r.width / 2 - (from.left + from.width / 2), dy = r.top + r.height / 2 - (from.top + from.height / 2), k = Math.max(0.3, r.height / from.height);
+    const anim = copy.animate([{ transform: 'rotate(6deg)' }, { transform: `translate(${dx}px, ${dy}px) scale(${k})` }], { duration: ms, easing: 'ease-in-out', fill: 'forwards' });
+    anim.onfinish = anim.oncancel = () => copy.remove();
+    shows.push(anim);
   }
   // A card the other side moves (benches, plays, discards from its hand): the card itself glides from where it was to the
   // middle of the table at full size, holds a second, then glides on to where it lands, so it doesn't read as an
@@ -456,10 +481,10 @@ async function renderBattle(deckId) {
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
       });
       else if (op.op === 'reveal' && op === spot) {
-        need = reveal(op.uid, need, op.label, op.n, flips);
+        need = reveal(op.uid, need, op.label, op.n, flips, step.ops.find((o) => o.op === 'hit')?.on);
         spot = null;
       } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
-        need = op.label ? reveal(op.uid, need, op.label, op.n) : glide(op.uid, need, before);
+        need = op.label ? reveal(op.uid, need, op.label, op.n, [], step.ops.find((o) => o.op === 'hit')?.on) : glide(op.uid, need, before);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
           els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });
