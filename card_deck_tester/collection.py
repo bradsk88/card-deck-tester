@@ -178,32 +178,8 @@ async def sync_cards(url, token, claims, progress):
     added = updated = 0
     for i, (g, c) in enumerate(remote):
         progress(phase="Matching cards", done=i, total=len(remote))
-        sid = str(c["id"])
-        name, set_name, number = c.get("player_or_character"), c.get("set_name") or c.get("team_or_set"), c.get("card_number")
-        image = c.get("image")   # card-hub's photo of the card: a path on card-hub (since v1.0.8), or None
-        if image and image.startswith("/"):
-            image = url + image
-        prev = existing.pop(sid, None)
-        key = g.key if g else ""
-        same_card = prev and (prev["game"], prev["name"], prev["set_name"], prev["card_number"]) == (key, name, set_name, number)
-        if not g:
-            card_id = None
-        elif same_card and prev["card_id"]:
-            card_id = prev["card_id"]
-        else:
-            card_id = await g.resolve(name, set_name, number)
-        with db.connect() as conn:
-            conn.execute(
-                """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
-                     status, image, synced_at)
-                   VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-                   ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
-                     card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
-                     card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
-                     image = excluded.image, synced_at = excluded.synced_at""",
-                (key, sid, c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1,
-                 c.get("status", "owned"), image),
-            )
+        prev = existing.pop(str(c["id"]), None)
+        await store_cardhub_row(url, g, c, prev)
         if prev:
             updated += 1
         else:
@@ -215,6 +191,68 @@ async def sync_cards(url, token, claims, progress):
     games.clear_photos()
     return {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
             "unresolved": unresolved_count()}
+
+
+async def store_cardhub_row(url, g, c, prev):
+    """Write one card-hub card row (as GET /api/v1/cards gives it) into the collection. g: the plugin that claims its
+    game, or None (kept unmatched); prev: this row as stored before, or None."""
+    name, set_name, number = c.get("player_or_character"), c.get("set_name") or c.get("team_or_set"), c.get("card_number")
+    image = c.get("image")   # card-hub's photo of the card: a path on card-hub (since v1.0.8), or None
+    if image and image.startswith("/"):
+        image = url + image
+    key = g.key if g else ""
+    same_card = prev and (prev["game"], prev["name"], prev["set_name"], prev["card_number"]) == (key, name, set_name, number)
+    exact = g and g.cardhub_id_field and c.get(g.cardhub_id_field)   # the exact card card-hub recorded (since v1.0.8-rc5)
+    if not g:
+        card_id = None
+    elif exact:
+        card_id = exact
+    elif same_card and prev["card_id"]:
+        card_id = prev["card_id"]
+    else:
+        card_id = await g.resolve(name, set_name, number)
+    with db.connect() as conn:
+        conn.execute(
+            """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
+                 status, image, synced_at)
+               VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+               ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
+                 card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
+                 card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
+                 image = excluded.image, synced_at = excluded.synced_at""",
+            (key, str(c["id"]), c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1,
+             c.get("status", "owned"), image),
+        )
+
+
+async def adjust_cardhub(game, card_id, delta):
+    """Add (delta 1) or remove (-1) one owned copy of a card in card-hub, then store the row it changed here.
+    -> card-hub's action ('added', 'added_new', 'removed', 'archived', ...)."""
+    url, token = cardhub_config()
+    if not url or not token:
+        raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
+    if not game.cardhub_game:
+        raise ValueError(f"{game.label} cards aren't kept in card-hub")
+    name, set_name, number = await game.external_row(card_id)
+    body = {"delta": delta, "name": name, "set_name": set_name, "card_number": number, "sport_or_game": game.cardhub_game}
+    if game.cardhub_id_field:
+        body[game.cardhub_id_field] = card_id
+    async with httpx.AsyncClient(timeout=15) as http:
+        res = await http.post(f"{url}/api/v1/cards/adjust", json=body, headers={"Authorization": f"Bearer {token}"})
+    if res.status_code == 404:
+        raise ValueError("This card-hub can't change cards yet (needs v1.0.8-rc5)")
+    if res.status_code in (400, 401, 403, 409):
+        raise PermissionError(res.json().get("error") or f"card-hub said {res.status_code}")
+    res.raise_for_status()
+    done = res.json()
+    c = done["card"]
+    with db.connect() as conn:
+        prev = conn.execute("SELECT * FROM collection WHERE source = 'cardhub' AND source_id = ?", (str(c["id"]),)).fetchone()
+        if c.get("status") not in KEEP_STATUSES:   # the last copy went: card-hub archives the row
+            conn.execute("DELETE FROM collection WHERE source = 'cardhub' AND source_id = ?", (str(c["id"]),))
+    if c.get("status") in KEEP_STATUSES:
+        await store_cardhub_row(url, game, c, dict(prev) if prev else None)
+    return done["action"]
 
 
 async def add_manual(game, card_id, quantity=1):

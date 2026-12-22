@@ -109,7 +109,26 @@ async def card(game_key: str, card_id: str):
     d = card_json(c, collection.owned_counts(g.key), full=True)
     d["collection_gaps"] = (await collection_gaps(g, [c]))[c.id]
     d["leads_to"] = await card_leads_to(g, c)
+    d["can_adjust"] = bool(g.cardhub_game and all(collection.cardhub_config()))   # the popup's - / + writes to card-hub
     return d
+
+
+class Adjust(BaseModel):
+    card_id: str
+    delta: Literal[1, -1]
+
+
+@app.post("/api/games/{game_key}/collection/adjust")
+async def adjust_collection(game_key: str, a: Adjust):
+    """One copy more or less of a card, in card-hub and then here. -> card-hub's action and the new owned count."""
+    g = game_or_404(game_key)
+    try:
+        action = await collection.adjust_cardhub(g, a.card_id, a.delta)
+    except (ValueError, PermissionError) as e:
+        raise HTTPException(400, str(e))
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"card-hub didn't answer: {e}")
+    return {"action": action, "owned": collection.owned_counts(g.key).get(a.card_id, 0)}
 
 
 # --- Settings / collection -------------------------------------------------------------

@@ -202,7 +202,7 @@ async function showCard(game, id, opts = {}) {
       ${c.image_large || c.image ? `<div class="card-img" style="background-image:url('${esc(c.image || c.image_large)}')">
         <img src="${esc(c.image_large || c.image)}" alt="${esc(c.name)}" onload="this.classList.add('loaded')"></div>`
         : `<div class="card-img card-noimg">${esc(c.name)}</div>`}
-      <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.owned}</p>
+      <h2>${esc(c.name)}</h2><p class="muted">${esc(c.subtitle)} · owned ${c.can_adjust ? ownAdjust(c) : c.owned}</p>
       <div class="card-issues">${issueBars(c)}</div>
       ${(c.collection_gaps || []).map((m) => `<div class="card-issue error rule-cant-use">✖ ${esc(m)}</div>`).join('')}
       ${(c.leads_to || []).map((g) => `<p class="card-leads"><b>${esc(g.label)}:</b> ${g.cards.map((x) => x.owned
@@ -264,6 +264,17 @@ async function showCard(game, id, opts = {}) {
         status.innerHTML = `<span class="card-added">✓ Added</span> · ${inDeckText(shown)}`;
         dlg.querySelector('.card-issues').innerHTML = issueBars(c);   // e.g. now every owned copy is in
       }
+      return;
+    }
+    const own = ev.target.closest('[data-own]');
+    if (own) {
+      const shown = c, box = own.parentElement;
+      box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+      try {
+        const r = await api(`/api/games/${encodeURIComponent(list[at].game)}/collection/adjust`, { method: 'POST', body: { card_id: shown.id, delta: Number(own.dataset.own) } });
+        shown.owned = r.owned;
+      } catch (err) { toast(err.message); }
+      if (c === shown) box.outerHTML = ownAdjust(shown);
       return;
     }
     const chinAction = ev.target.closest('[data-chin-action]');
@@ -353,6 +364,11 @@ function attachTip(root, html) {
 
 // Every card popup opened from a list steps through that list: `nodes` are its cards in page order, `el`
 // the one clicked, and `read(node)` gives {game, id}.
+// The popup's owned count with − / +: one copy less or more, written to card-hub
+function ownAdjust(c) {
+  return `<span class="own-adjust"><button type="button" data-own="-1" title="One copy less, in card-hub" ${c.owned ? '' : 'disabled'}>−</button><b>${c.owned}</b><button type="button" data-own="1" title="One copy more, in card-hub">+</button></span>`;
+}
+
 function showCardFrom(nodes, el, read, opts = {}) {
   nodes = [...nodes];
   const list = nodes.map(read), { game, id } = read(el);
@@ -1306,3 +1322,17 @@ async function route() {
 
 window.addEventListener('hashchange', route);
 api('/api/games').then((g) => { GAMES = g; }).catch(() => {}).finally(route);
+
+// On open, card-hub's cards sync in the background; a toast only when cards came or went
+(async () => {
+  const s = await api('/api/settings').catch(() => null);
+  if (!s?.cardhub_url || !s.cardhub_token_set) return;
+  let st = await api('/api/collection/sync?what=cards', { method: 'POST' });
+  while (st.running) {
+    await new Promise((r) => setTimeout(r, 2000));
+    st = await api('/api/collection/sync');
+  }
+  const r = st.last;
+  if (r && !r.ok) toast(r.error);
+  else if (r && (r.added || r.removed)) toast(`card-hub: ${[r.added && `${r.added} new`, r.removed && `${r.removed} gone`].filter(Boolean).join(', ')}`);
+})().catch(() => {});

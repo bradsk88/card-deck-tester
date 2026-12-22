@@ -41,6 +41,7 @@ class Game:
     key = ""                  # short id stored with decks and collection rows
     label = ""                # display name
     cardhub_game = None       # card-hub `sport_or_game` value this plugin claims, if any
+    cardhub_id_field = None   # card-hub's card field holding this game's card id (exact match, no name lookup), if any
     sections = []             # [Section], in display order
     limits = []               # [Limit], deck construction rules
     tallies = []              # [Tally], counts shown above a deck's checks
