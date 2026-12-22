@@ -154,6 +154,23 @@ class Section:
 
 
 @dataclass
+class CardSort:
+    """A way to order the collection: by a number in each card's `attrs`, cards without one last."""
+    attr: str
+    label: str
+    high_first: bool = True
+
+
+@dataclass
+class CardGroup:
+    """A way to group the collection: by a card's `attrs` value (a list puts the card in each of its groups)."""
+    attr: str
+    label: str
+    order: list = field(default_factory=list)    # values shown first, in this order; the rest after, by heading
+    names: dict = field(default_factory=dict)    # value -> heading (default: the value)
+
+
+@dataclass
 class OpeningHand:
     """How a game starts. Draw `size` cards; if `needs` is set and no card in the hand matches it,
     shuffle back and redraw. `needs_label` names those cards in messages. `set_aside`:

@@ -77,3 +77,18 @@ def test_module_routes_sit_under_api_once():
     paths = set(main.app.openapi()["paths"])
     assert "/api/decks/{deck_id}/trial" in paths and "/api/decks/{deck_id}/trial-line" in paths
     assert not any(p.startswith("/api/api/") for p in paths)
+
+
+def test_games_list_carries_the_collections_sort_and_group_choices(monkeypatch):
+    from card_deck_tester import main
+    from card_deck_tester.model import CardGroup, CardSort
+
+    class Grove(Gardens):
+        key = "grove"
+        sorts = [CardSort("height", "Height")]
+        groups = [CardGroup("season", "Season", order=["spring", "summer"], names={"spring": "Spring"})]
+    monkeypatch.setattr(game, "_games", {"gardens": Gardens(), "grove": Grove()})
+    gardens, grove = main.list_games()
+    assert gardens["sorts"] == [] and gardens["groups"] == []
+    assert grove["sorts"] == [{"attr": "height", "label": "Height", "high_first": True}]
+    assert grove["groups"] == [{"attr": "season", "label": "Season", "order": ["spring", "summer"], "names": {"spring": "Spring"}}]

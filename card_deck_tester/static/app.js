@@ -989,27 +989,55 @@ async function renderBrowse(rows, unresolved, tabs) {
     || a.card.name.localeCompare(b.card.name) || a.card.id.localeCompare(b.card.id));
   const games = [...new Set(cards.map((e) => e.game))];
   const sections = games.flatMap((g) => gameOf(g).sections.map((x) => ({ value: `${g}|${x.key}`, label: games.length > 1 ? `${gameOf(g).label}: ${x.label}` : x.label })));
+  // The games' own Sort and Group choices (by a value in each card's attrs), one per label
+  const byLabel = (k) => [...new Map(games.flatMap((g) => gameOf(g)[k] || []).map((x) => [x.label, x])).values()];
+  const sorts = byLabel('sorts'), groups = byLabel('groups');
+  const pick = (list, k) => (list.some((x) => x.label === localStorage.getItem(k)) ? localStorage.getItem(k) : '');
+  const opts = (list, k, none) => `<option value="">${none}</option>${list.map((x) => `<option${x.label === pick(list, k) ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}`;
   view.innerHTML = `
     <div class="row">${tabs}
       <input id="bq" placeholder="Filter by name" size="24">
       <select id="bsec"><option value="">All cards</option>${sections.map((x) => `<option value="${esc(x.value)}">${esc(x.label)}</option>`).join('')}</select>
+      ${sorts.length ? `<label>Sort <select id="bsort">${opts(sorts, 'browseSort', 'Name')}</select></label>` : ''}
+      ${groups.length ? `<label>Group <select id="bgroup">${opts(groups, 'browseGroup', 'None')}</select></label>` : ''}
       <span class="muted" id="bcount"></span>
       ${unresolved.length ? `<a class="unresolved" href="#/collection/rows">${unresolved.length} unmatched rows not shown</a>` : ''}
     </div>
     <p class="muted">Click a card to see it and start a deck around it.</p>
-    <div class="results browse" id="bgrid"></div>`;
+    <div id="bgrid"></div>`;
   const grid = view.querySelector('#bgrid'), q = view.querySelector('#bq'), sec = view.querySelector('#bsec');
+  const sortSel = view.querySelector('#bsort'), groupSel = view.querySelector('#bgroup');
+  const tiles = (es) => `<div class="results browse">${es.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)).join('')}</div>`;
   const draw = () => {
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = cards.filter((e) => (!sec.value || sec.value === `${e.game}|${e.card.section}`)
+    let shown = cards.filter((e) => (!sec.value || sec.value === `${e.game}|${e.card.section}`)
       && words.every((w) => e.card.name.toLowerCase().includes(w)));
     view.querySelector('#bcount').textContent = `${shown.length} of ${cards.length} cards`;
-    grid.innerHTML = shown.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)
-).join('')
-      || `<p class="muted">${cards.length ? 'No cards match.' : `No matched cards in your collection yet. <a href="#/sync">Sync from card-hub</a>, or match rows on the Rows tab.`}</p>`;
+    const sort = sorts.find((x) => x.label === (sortSel && sortSel.value)), group = groups.find((x) => x.label === (groupSel && groupSel.value));
+    if (sort) {   // cards without the number last, in the usual order
+      const v = (e) => (typeof e.card.attrs[sort.attr] === 'number' ? e.card.attrs[sort.attr] : null);
+      shown = shown.map((e, i) => [e, i]).sort(([a, i], [b, j]) => (v(a) === null) - (v(b) === null)
+        || (v(a) !== null && (sort.high_first ? v(b) - v(a) : v(a) - v(b))) || i - j).map(([e]) => e);
+    }
+    if (!shown.length) {
+      grid.innerHTML = `<p class="muted">${cards.length ? 'No cards match.' : `No matched cards in your collection yet. <a href="#/sync">Sync from card-hub</a>, or match rows on the Rows tab.`}</p>`;
+    } else if (!group) grid.innerHTML = tiles(shown);
+    else {   // a heading per value, the game's order first, then by heading; cards without one last, under Other
+      const heads = new Map();
+      for (const e of shown) {
+        const raw = e.card.attrs[group.attr], vals = raw === undefined || raw === null || raw === '' ? [] : [].concat(raw);
+        for (const val of vals.length ? vals : [null]) heads.set(val, [...(heads.get(val) || []), e]);
+      }
+      const name = (val) => (val === null ? 'Other' : group.names[val] || String(val));
+      const rank = (val) => (val === null ? Infinity : group.order.includes(val) ? group.order.indexOf(val) : group.order.length);
+      grid.innerHTML = [...heads.keys()].sort((a, b) => rank(a) - rank(b) || name(a).localeCompare(name(b)))
+        .map((val) => `<h3 class="browse-group">${esc(name(val))} <span class="muted">${heads.get(val).length}</span></h3>${tiles(heads.get(val))}`).join('');
+    }
   };
   q.oninput = draw;
   sec.onchange = draw;
+  if (sortSel) sortSel.onchange = () => { localStorage.setItem('browseSort', sortSel.value); draw(); };
+  if (groupSel) groupSel.onchange = () => { localStorage.setItem('browseGroup', groupSel.value); draw(); };
   grid.onclick = (e) => { const t = e.target.closest('.card[data-id]'); if (t) showCardFrom(grid.querySelectorAll('.card[data-id]'), t, (x) => ({ game: x.dataset.game, id: x.dataset.id }), { buildAround: true }); };
   draw();
 }

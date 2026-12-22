@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import json
 import os
 import random
@@ -45,7 +46,8 @@ def card_json(card, owned_qty=None, full=False):
 def list_games():
     return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
              "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones),
-             "measure": g.measure, "solo": plays_solo(g)}
+             "measure": g.measure, "solo": plays_solo(g),
+             "sorts": [dataclasses.asdict(s) for s in g.sorts], "groups": [dataclasses.asdict(x) for x in g.groups]}
             for g in games.games().values()]
 
 

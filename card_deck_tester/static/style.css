@@ -195,6 +195,8 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .view-tabs a { color: var(--muted); text-decoration: none; margin-right: 10px; }
 .view-tabs a.active { color: var(--text); font-weight: 600; }
 .results.browse .card { cursor: pointer; }
+.browse-group { margin: 18px 0 0; font-size: 1.05em; }
+.browse-group .muted { font-weight: normal; }
 .card-dialog { width: min(720px, 92vw); max-width: none; }
 .card-steps { justify-content: center; margin-bottom: 8px; }
 .card-steps button { min-width: 44px; font-size: 18px; }

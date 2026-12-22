@@ -50,6 +50,8 @@ class Game:
     variant_word = "version"   # one of several cards sharing a name (another set's version of it)
     unpaid_label = "can't pay"   # tag on a recommendation with a cost the deck's resources can't pay
     support_label = "A card with no cost"   # Deck Lab's reason for a card with no cost providing no resource
+    sorts = []    # [CardSort] the collection's Sort choices, after name
+    groups = []   # [CardGroup] the collection's Group choices
     measure = "points"   # what an attack achieves (Table.score), charted per turn by Analyze, e.g. "apples picked"
 
     def __init__(self):
