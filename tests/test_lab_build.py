@@ -135,6 +135,23 @@ def test_selection_rounds_try_support_cards_the_deck_lacks(tmp_path, monkeypatch
     assert [c["name"] for c in cands if c["reason"] == "A card with no cost not in the deck"] == ["Grow Potion"]
 
 
+def test_random_candidates_skip_excluded_and_capped_cards(tmp_path, monkeypatch):
+    # Replace's "Try more": owned cards at random, never one already tried, at its copy limit or with no free copy
+    from card_deck_tester import db
+    from card_deck_tester.lab import api
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    monkeypatch.setattr(game, "_games", {"garden-build": Garden()})
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(OWNED))
+    with db.connect() as conn:
+        deck = conn.execute("INSERT INTO decks (game, name, status) VALUES ('garden-build', 'Lab', 'lab')").lastrowid
+        conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
+                         [(deck, "c1", 3), (deck, "k1", 2)])
+    cands = asyncio.run(api.lab_candidates(deck, limit=99, random=True, exclude="c2"))
+    assert sorted(c["id"] for c in cands) == ["c3", "c4", "c5", "k2", "p1"]
+    assert len(asyncio.run(api.lab_candidates(deck, limit=2, random=True))) == 2
+
+
 def test_battle_gaps_lists_what_battles_dont_play_per_card(monkeypatch):
     # Deck Lab warns beside a verdict when the game says test battles leave part of a card out
     from card_deck_tester.lab import api

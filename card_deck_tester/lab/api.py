@@ -1,5 +1,7 @@
 """Deck Lab's API: trial a card in a deck (with its line), and find the best deck for a card."""
 
+import random as rng
+
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
@@ -177,19 +179,24 @@ async def battle_gaps(game_key: str, ids: str = ""):
 
 
 @router.get("/api/decks/{deck_id}/lab-candidates")
-async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int = 12):
+async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int = 12, random: bool = False,
+                         exclude: str = ""):
     """Cards a selection round may swap into the deck, best first: the deck checks' suggestions from the collection
     (a card, or with what it needs first, its line) that the deck's resources can pay for, with a free copy of each
     card of the line (or, with `include_in_use`, any owned copy), and, for a resource card, that provide only what the deck's do; then another copy of each deck card that isn't a resource card, while owned
     copies and the copy limit allow; a quarter of the places go to owned support cards the deck lacks (`is_support`).
     -> [{id, name, image, reason, line: [{id, name}], prerequisites first, the card
-    last}]"""
+    last}]
+    With `random`: `limit` owned cards drawn at random instead, not in `exclude` (comma-separated ids), with a free
+    copy and still under the copy limit, no ranking, filter or support share (Replace's "Try more")."""
     g, rows = await core.deck_rows(deck_id)
     others = core.other_decks_cards(deck_id, g.key)
     result = await check_deck(g, [(c.id, q) for c, q in rows], others)
     owned = core.collection.owned_counts(g.key)
     used = {cid: sum(u[1] for u in uses) for cid, uses in others.items()}
     free = lambda cid: owned.get(cid, 0) - (0 if include_in_use else used.get(cid, 0))
+    if random:
+        return await random_candidates(g, rows, owned, free, {x for x in exclude.split(",") if x}, max(1, limit))
     rules = {c.id: await g.rules_for(c) for c, _ in rows}
     kinds = set().union(*(r.provides.resources for r in rules.values() if r.provides))
     cands = await g.get_cards([s["card_id"] for s in result["suggestions"]])
@@ -218,6 +225,17 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
                 "line": [{"id": c.id, "name": c.name}]} for c in support][:max(1, limit // 4)]
     limit = max(1, limit)
     return out[:limit - len(support)] + support if support else out[:limit]
+
+
+async def random_candidates(g, rows, owned, free, exclude, limit):
+    """`limit` owned cards at random, not in `exclude`, each with a free copy and room under its copy limit."""
+    in_deck, by_name = {c.id: q for c, q in rows}, {}
+    for c, q in rows:   # the copy limit counts a name's printings together
+        by_name[c.name] = by_name.get(c.name, 0) + q
+    pool = await g.get_cards([cid for cid in owned if cid not in exclude and free(cid) > in_deck.get(cid, 0)])
+    pool = [c for c in pool.values() if (cap := copy_cap(g.limits, c)) is None or by_name.get(c.name, 0) < cap]
+    return [{"id": c.id, "name": c.name, "image": c.image, "reason": "Picked at random",
+             "line": [{"id": c.id, "name": c.name}]} for c in rng.sample(pool, min(limit, len(pool)))]
 
 
 @router.post("/api/decks/{deck_id}/lab-finish")

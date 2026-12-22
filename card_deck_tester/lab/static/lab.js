@@ -106,7 +106,7 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
         <label class="tr-line-opt" hidden><input type="checkbox" id="trLine" checked> Bring its line: <span></span></label>
         <label>Games per swap <input type="range" id="trN" min="2" max="100" value="${n0}"> <b id="trNOut">${n0}</b>
           <span class="muted">(more games: surer, but slower)</span></label>
-        ${replace ? `<label>Cards to try <input type="range" id="trK" min="4" max="48" value="${k0}"> <b id="trKOut">${k0}</b>
+        ${replace ? `<label>Cards to try <input type="range" id="trK" min="4" max="128" value="${k0}"> <b id="trKOut">${k0}</b>
           <span class="muted">(more cards: wider search, but slower)</span></label>` : ''}
       </div>
       <p class="muted tr-line-help" hidden></p>
@@ -139,7 +139,9 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
   };
   $('#trDeck').addEventListener('change', showLine);
   if (!replace) showLine();
-  $('#trRun').onclick = async () => {
+  const tried = new Set();   // Replace: the cards this dialog already tried in the card's place
+  // pickRandom: Replace's "Try more cards", the slider's number of owned cards at random, none tried before
+  const runTrial = async (pickRandom = false) => {
     const mineRun = ++run, deck = Number($('#trDeck').value), all = $('#trOpp').value === 'all', n = Number($('#trN').value);
     const opponent = all ? 'all' : Number($('#trOpp').value);
     const ins = replace ? [] : line.length > 1 && $('#trLine').checked ? line : [card];
@@ -185,10 +187,12 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
           + (n < opps.length ? ` · only the first ${n} get a game; more games per swap reach them all` : '');
       }
       chart([], null);
-      const swaps = replace ? (await api(`/api/decks/${deck}/lab-candidates?include_in_use=true&limit=${$('#trK').value}`))
+      const swaps = replace ? (await api(`/api/decks/${deck}/lab-candidates?include_in_use=true&limit=${$('#trK').value}`
+        + (pickRandom ? `&random=true&exclude=${encodeURIComponent([card.id, ...tried].join(','))}` : '')))
         .filter((c) => c.line.length === 1 && c.id !== card.id) : base.swaps.filter((sw) => !ins.some((c) => c.id === sw.id));
       if (!live()) return;
-      if (!swaps.length) { out.querySelector('.tr-status').textContent = replace ? 'Your collection has no cards to try in its place.' : 'The deck has no other cards to swap out.'; return; }
+      if (replace) swaps.forEach((c) => tried.add(c.id));
+      if (!swaps.length) { out.querySelector('.tr-status').textContent = replace ? (pickRandom ? 'Every card in your collection has been tried in its place.' : 'Your collection has no cards to try in its place.') : 'The deck has no other cards to swap out.'; return; }
       const k = ins.length, combos = k > 1 ? choose(Math.min(TRIAL_LEAST, swaps.length), k) : 0;
       const games = (swaps.length + combos) * n + (TRIAL_RECHECK + 1) * TRIAL_RECHECK_GAMES;
       const mins = Math.max(1, Math.round(games * msPerGame / 60000));
@@ -373,14 +377,17 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
       if (!live()) return;
       out.querySelector('.tr-result').innerHTML = `${warn}${gapWarn}${verdict}${each}${rechecked}${avg}${least}
         <details class="trial-all"><summary>Every swap, best first</summary><ol class="trial-list">${results.map(row).join('')}</ol></details>
-        <div class="dialog-actions"><button type="button" id="trAgain">Change and run again</button></div>`;
+        <div class="dialog-actions"><button type="button" id="trAgain">Change and run again</button>${replace
+          ? ` <button type="button" id="trMore" title="${$('#trK').value} more cards from your collection, picked at random, none tried yet">Try more cards</button>` : ''}</div>`;
       out.querySelector('#trAgain').onclick = () => { run++; out.innerHTML = ''; $('.trial-setup').hidden = false; };
+      if (replace) out.querySelector('#trMore').onclick = () => runTrial(true);
     } catch (err) {
       if (!live()) return;
       out.insertAdjacentHTML('beforeend', `<p class="muted">${esc(err.message)}</p>`);
       $('.trial-setup').hidden = false;
     }
   };
+  $('#trRun').onclick = () => runTrial();
   dlg.showModal();
 }
 
