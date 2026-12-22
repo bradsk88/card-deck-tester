@@ -627,7 +627,10 @@ async function renderBattle(deckId) {
       }
       // a card no option names, when the game says why (e.g. setup takes only some kinds of card)
       if (!moves.length && b.pending?.unlisted && optionsNow().length) out.push({ label: b.pending.unlisted, off: true, bad: true });
-      const firstOn = out.find((a) => !a.pick && !a.off);
+      // a card face up in a pile (e.g. played, now in the discard): the game's link to say it didn't do what it says
+      const info = b.cards[b.pieces[u].card], pz = states[at].z[b.pieces[u].owner];
+      if (info.report && b.zones.some((z) => z.kind === 'pile' && (pz[z.key] || []).map(String).includes(u))) out.push({ link: true, report: info.report, report_label: info.report_label });
+      const firstOn = out.find((a) => !a.pick && !a.off && !a.link);
       if (firstOn) firstOn.primary = true;
       return out;
     };

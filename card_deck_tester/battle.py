@@ -86,6 +86,9 @@ class Table:
         self.limit_label = ""       # plugin: the word shown with it (e.g. "max")
         self.looks = {}             # plugin: tag -> how the card wearing it looks: "shield" (a glowing bubble), "left"/
                                     # "right" (turned a quarter), "upside-down", or a CSS colour (an aura of it)
+        self.card_report = None     # plugin: Card -> {"report": url, "report_label": words} or None: a link on the card
+                                    # up close once it's in a pile face up (e.g. a played card in the discard), to say it
+                                    # didn't do what it says
         self._limits = {}           # uid: the last limit sent for it
         self.pieces = {}
         self.players = [{z.key: [] for z in zones} for _ in decks]
@@ -291,7 +294,9 @@ class Table:
         cards = {}
         for piece in self.pieces.values():
             c = piece.card
-            cards.setdefault(c.id, {"id": c.id, "name": c.name, "image": c.image, "image_large": c.image_large})
+            if c.id not in cards:
+                cards[c.id] = {"id": c.id, "name": c.name, "image": c.image, "image_large": c.image_large,
+                               **((self.card_report and self.card_report(c)) or {})}
         return {"seed": self.seed, "names": self.names, "winner": self.winner, "reason": self.reason, "turns": self.turn,
                 "zones": [vars(z) for z in self.zones], "cards": cards,
                 "pieces": {x.uid: {"card": x.card.id, "owner": x.owner} for x in self.pieces.values()},
