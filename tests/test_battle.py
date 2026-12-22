@@ -293,14 +293,15 @@ def test_a_live_game_plays_to_the_end_with_enough_choices():
     assert t.pending is None and t.winner == 0 and t.reason == "You's tree is grown."
 
 
-def test_a_live_choice_that_isnt_an_option_or_is_off_is_refused():
-    import pytest
-    with pytest.raises(battle.BadChoice):
-        run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["dance"]))
-    with pytest.raises(battle.BadChoice):       # hand full after 3 keeps: keeping is off
-        run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["keep"] * 4))
-    with pytest.raises(battle.BadChoice):       # more choices than the game takes
-        run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["play"] * 5))
+def test_a_live_choice_that_doesnt_fit_is_undone_with_the_ones_after_it():
+    """A game begun before an update that asks a new question: the choice that no longer fits and every one after it
+    are undone, and that question is asked again, rather than the game stopping for good (pic11)."""
+    t = run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["dance", "play"]))
+    assert t.dropped == 2 and t.choices == [] and t.pending["p"] == 0
+    t = run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["keep"] * 4))   # hand full after 3: keeping is off
+    assert t.dropped == 1 and t.choices == ["keep"] * 3 and t.pending
+    d = run(battle.live(ChoosingOrchard(), [deck(), deck()], ["You", "AI"], 4, ["play"] * 5)).to_dict()   # more than the game takes
+    assert d["dropped"] == 1 and d["choices"] == ["play"] * 4 and d["winner"] == 0
 
 
 def test_live_battle_api(tmp_path, monkeypatch):
@@ -318,9 +319,8 @@ def test_live_battle_api(tmp_path, monkeypatch):
     assert first["pending"]["p"] == 0 and isinstance(first["seed"], int)
     nxt = run(main.play_live_battle(main.BattleRequest(decks=ids, seed=first["seed"], choices=["play"])))
     assert nxt["steps"][:len(first["steps"])] == first["steps"] and nxt["choices"] == ["play"]
-    with pytest.raises(HTTPException) as e:
-        run(main.play_live_battle(main.BattleRequest(decks=ids, seed=first["seed"], choices=["dance"])))
-    assert e.value.status_code == 400
+    stale = run(main.play_live_battle(main.BattleRequest(decks=ids, seed=first["seed"], choices=["dance"])))
+    assert stale["dropped"] == 1 and stale["choices"] == [] and stale["pending"]      # undone and asked again, not a 400
 
 
 def test_tags_show_while_in_the_main_zone_and_come_off_when_it_leaves():

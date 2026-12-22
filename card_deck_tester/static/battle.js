@@ -626,7 +626,7 @@ async function renderBattle(deckId) {
     else if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
     else body = '';
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
-    box.innerHTML = `<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
+    box.innerHTML = `${live.note ? `<p class="unresolved">${esc(live.note)}</p>` : ''}<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
   }
   // Cards to pick from that aren't on view (e.g. from the deck): their pictures in a dialog, each one a click to take;
   // closing it (× or a click outside) leaves the choice in the panel, with a button to open it again
@@ -694,6 +694,7 @@ async function renderBattle(deckId) {
     busy = true;
     const undoing = choice === null;
     if (undoing) live.choices.pop(); else if (choice !== undefined) live.choices.push(choice);
+    live.note = '';
     showMove();
     let nb;
     try {
@@ -706,7 +707,11 @@ async function renderBattle(deckId) {
       return;
     }
     const first = !live.started;
-    const from = first || undoing ? null : at;
+    if (nb.dropped) {           // some of your moves didn't fit this version's game (begun before an update): undone
+      live.choices = nb.choices.slice();
+      live.note = `This game began on an older version: your last ${nb.dropped === 1 ? 'move was' : `${nb.dropped} moves were`} undone.`;
+    }
+    const from = first || undoing || nb.dropped ? null : at;
     live.seed = nb.seed;
     live.started = true;
     b = nb;

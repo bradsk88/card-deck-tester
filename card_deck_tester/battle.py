@@ -87,6 +87,7 @@ class Table:
         self.humans = set()         # seats a person plays (see `choose`)
         self.choices = []           # their choices so far, in order: option ids
         self.used = 0               # how many of `choices` the game has taken
+        self.dropped = 0            # how many of them didn't fit (a game saved on older rules) and were undone
         self.pending = None         # the choice the game stopped at: {"p", "prompt", "options", "unlisted"}
         self.limit = None           # plugin: piece -> the most marks it can take (e.g. hits), shown beside them
         self.limit_label = ""       # plugin: the word shown with it (e.g. "max")
@@ -201,7 +202,11 @@ class Table:
             raise Pending()
         pick = self.choices[self.used]
         if not any(o["id"] == pick and not o.get("off") for o in options):
-            raise BadChoice(f"choice {self.used + 1} ({pick}) isn't one of the options at '{prompt}'")
+            # e.g. a game begun before an update that asks a new question: undo from here and ask this one again
+            self.dropped = len(self.choices) - self.used
+            del self.choices[self.used:]
+            self.pending = {"p": player, "prompt": prompt, "options": options, **({"unlisted": unlisted} if unlisted else {})}
+            raise Pending()
         self.used += 1
         return pick
 
@@ -307,7 +312,7 @@ class Table:
                 "zones": [vars(z) for z in self.zones], "cards": cards,
                 "pieces": {x.uid: {"card": x.card.id, "owner": x.owner} for x in self.pieces.values()},
                 "start": self.start, "steps": self.steps, "humans": sorted(self.humans), "choices": self.choices,
-                "pending": self.pending, "limit_label": self.limit_label, "looks": self.looks}
+                "dropped": self.dropped, "pending": self.pending, "limit_label": self.limit_label, "looks": self.looks}
 
 
 def _finish(table):
@@ -404,7 +409,7 @@ async def _play_parallel(game, decks, names, n, seed, rotation, by_turn, watch):
 async def live(game, decks, names, seed, choices, humans=(0,)):
     """A game in which a person plays the seats `humans`: replayed from `seed` with their `choices` so far (option
     ids, see `Table.choose`) up to the next one needed. -> the Table, with `pending` set unless the game is over.
-    Raises BadChoice when a choice doesn't fit."""
+    A choice that doesn't fit (a game saved on older rules) is undone with every one after it (`dropped`)."""
     table = Table(game.battle_zones, decks, names, seed)
     table.humans, table.choices = set(humans), list(choices)
     try:
@@ -414,8 +419,9 @@ async def live(game, decks, names, seed, choices, humans=(0,)):
     except TurnLimit:
         table.turn = MAX_TURNS
         table.end(None, f"Still going after {MAX_TURNS} turns: a draw.")
-    if table.used < len(table.choices):
-        raise BadChoice(f"the game ended before choice {table.used + 1}")
+    if table.used < len(table.choices):             # the game ended before them
+        table.dropped = len(table.choices) - table.used
+        del table.choices[table.used:]
     if table.winner is None and not table.reason:
         table.end(None, "The game stopped without a winner.")
     return table
