@@ -364,7 +364,8 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
       // With several opponents: how the best swap did against each, next to the deck as it is
       const each = base.opponents && base.opponents.length > 1
         ? `<p class="muted tr-each">Against each: ${base.opponents.map((o, j) => `${esc(o.name)} ${best.r2.per_opponent[j][0]}/${best.r2.per_opponent[j][1]} <span class="${best.r2.per_opponent[j][0] > base2.per_opponent[j][0] ? 'trial-up' : best.r2.per_opponent[j][0] < base2.per_opponent[j][0] ? 'trial-down' : ''}">(as it is ${base2.per_opponent[j][0]})</span>`).join(' · ')}</p>` : '';
-      const judged = replace ? [...best.ins, card] : ins, gapWarn = gapsHtml(judged, await battleGaps(game, judged));
+      // A card already called never played gets no second warning (dev, 2026-12-21)
+      const judged = (replace ? [...best.ins, card] : ins).filter((c) => !never.some((v) => v.id === c.id)), gapWarn = gapsHtml(judged, await battleGaps(game, judged));
       if (!live()) return;
       out.querySelector('.tr-result').innerHTML = `${warn}${gapWarn}${verdict}${each}${rechecked}${avg}${least}
         <details class="trial-all"><summary>Every swap, best first</summary><ol class="trial-list">${results.map(row).join('')}</ol></details>
@@ -504,7 +505,6 @@ async function showBestDeck(game, card) {
     if (top.never) {
       out.querySelector('.best-stamp-slot').innerHTML = '<div class="tr-stamp bad">Never played</div>';
       out.querySelector('.best-result').innerHTML = `<p class="trial-warn">⚠ ${esc(card.name)} was never played in any deck's best swap, so no deck gains from it.</p>`;
-      out.querySelector('.best-result').insertAdjacentHTML('beforeend', gapsHtml([card], await battleGaps(game, [card])));
       return;
     }
     out.querySelector('.best-stamp-slot').innerHTML = `<div class="tr-stamp ${top.call}">${top.call === 'good' ? `Best: ${esc(top.d.name)}` : LAB_STAMP[top.call]}</div>`;
