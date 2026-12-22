@@ -21,19 +21,20 @@ let GAMES = [];
 const gameOf = (key) => GAMES.find((g) => g.key === key) || { key, label: key, sections: [], unpaid_label: "can't pay", variant_word: 'version', measure: 'points' };
 const upFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 // Modules (see main.MODULES) add a "chin" of their actions to the bottom of every card dialog:
-// {key, brand, actions: [{id, label, title, when(game) -> show it?, run(game, card)}]}
+// {key, brand, actions: [{id, label, title, when(game, card, ctx) -> show it?, run(game, card, ctx)}]}; `ctx`: where the
+// dialog was opened from, when that matters (a deck being edited: {deckId}), else undefined
 const CARD_CHINS = [];
-function chins(game, card) {
+function chins(game, card, ctx) {
   return CARD_CHINS.map((m) => {
-    const acts = m.actions.filter((a) => !a.when || a.when(gameOf(game), card));
+    const acts = m.actions.filter((a) => !a.when || a.when(gameOf(game), card, ctx));
     return acts.length ? `<div class="card-chin chin-${esc(m.key)}"><span class="chin-brand">${m.brand}</span>
       <span class="chin-actions">${acts.map((a) => `<button type="button" data-chin-action="${esc(m.key)}:${esc(a.id)}" title="${esc(a.title || '')}">${esc(a.label)}</button>`).join('')}</span></div>` : '';
   }).join('');
 }
-function runChin(ref, game, card) {
+function runChin(ref, game, card, ctx) {
   const [key, id] = ref.split(':');
   const act = CARD_CHINS.find((m) => m.key === key)?.actions.find((a) => a.id === id);
-  if (act) Promise.resolve().then(() => act.run(game, card)).catch((err) => toast(err.message));
+  if (act) Promise.resolve().then(() => act.run(game, card, ctx)).catch((err) => toast(err.message));
 }
 // Analyze's chart has one name everywhere, from the game's measure ("Damage by turn"), and one line saying what it is
 const byTurn = (g) => `${upFirst(g.measure || 'points')} by turn`;
@@ -219,7 +220,7 @@ async function showCard(game, id, opts = {}) {
         ? `<span class="add-pair"><button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
            <button type="button" id="cardAddClose" title="Add a copy to the deck and close">Add and close</button></span>
            <div class="muted card-add-status">${inDeckText(c.id)}</div>` : ''}</div>
-      ${opts.chins === false ? '' : chins(list[at].game, c)}
+      ${opts.chins === false ? '' : chins(list[at].game, c, opts.chinCtx)}
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
     if (list.length > 1) preload(i);
   }
@@ -266,7 +267,7 @@ async function showCard(game, id, opts = {}) {
       return;
     }
     const chinAction = ev.target.closest('[data-chin-action]');
-    if (chinAction) return runChin(chinAction.dataset.chinAction, list[at].game, c);
+    if (chinAction) return runChin(chinAction.dataset.chinAction, list[at].game, c, opts.chinCtx);
     const build = ev.target.closest('#buildAround');
     if (!build) return;
     build.disabled = true;
@@ -926,7 +927,8 @@ async function renderDeck(id, openCard) {
   };
   view.querySelector('#deckFilter').oninput = filterCards;
   function showDeckCard(t) {
-    showCardFrom(view.querySelectorAll('#deckCards [data-card]:not([hidden])'), t, (x) => ({ game: deck.game, id: x.dataset.card }), { issuesFor: (cid) => cardIssues[cid] });
+    showCardFrom(view.querySelectorAll('#deckCards [data-card]:not([hidden])'), t, (x) => ({ game: deck.game, id: x.dataset.card }),
+      { issuesFor: (cid) => cardIssues[cid], chinCtx: editing ? { deckId: id } : undefined });     // Edit mode: Lab's Find a replacement
   }
   clearSearch();
   await refresh();

@@ -8,6 +8,9 @@ CARD_CHINS.push({
   key: 'lab',
   brand: `${LAB_ICON}Deck Lab`,
   actions: [
+    { id: 'replace', label: 'Find a replacement', when: (g, c, ctx) => g.battles && ctx?.deckId,
+      run: (game, card, ctx) => showTrial(game, card, ctx.deckId, { replace: true }),
+      title: 'Take one copy out of this deck and trial cards from your collection in its place, one at a time' },
     { id: 'trial', label: 'Trial in a deck', when: (g) => g.battles, run: (game, card) => showTrial(game, card),
       title: 'Swap it into one of your decks in place of each card in turn, and see which swap wins the most test battles' },
     { id: 'best', label: 'Find the best deck for this', when: (g) => g.battles, run: (game, card) => showBestDeck(game, card),
@@ -55,7 +58,10 @@ function trialChart(base, past, cur, W = 440) {
   </svg>`;
 }
 
-async function showTrial(game, card, deckId) {
+// `replace`: the other way round: one copy of the card comes out of the deck and other cards go in its place in turn
+// (from the collection: what the deck's checks suggest, another copy of a deck card, support cards it lacks)
+const REPLACE_CANDIDATES = 16;
+async function showTrial(game, card, deckId, { replace = false } = {}) {
   const decks = (await api('/api/decks')).filter((d) => d.game === game && d.card_count);
   if (!decks.length) throw new Error('Make a deck first: a trial swaps this card into one of your decks.');
   const here = Number(location.hash.match(/^#\/deck\/(\d+)/)?.[1]);
@@ -73,11 +79,12 @@ async function showTrial(game, card, deckId) {
   const stack = (cs) => (cs.length === 1 ? img(cs[0]) : `<div class="tr-stack" style="--n:${cs.length}">${cs.map((c, i) => `<div class="tr-stack-card" style="--i:${cs.length - 1 - i}">${img(c)}</div>`).join('')}</div>`);
   const dlg = document.createElement('dialog');
   dlg.className = 'trial-dialog lab-dialog high-risk';
-  dlg.innerHTML = `${LAB_TAG}<h2>Trial ${esc(card.name)}</h2>
+  dlg.innerHTML = `${LAB_TAG}<h2>${replace ? `Find a replacement for ${esc(card.name)}` : `Trial ${esc(card.name)}`}</h2>
     <div class="trial-setup">
-      <p class="muted">Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.</p>
+      <p class="muted">${replace ? `One copy of ${esc(card.name)} comes out, and each card from your collection worth a try goes in, in turn; the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.`
+        : `Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.`}</p>
       <div class="trial-form">
-        <label>Deck <select id="trDeck">${options(mine)}</select></label>
+        <label>Deck <select id="trDeck"${replace ? ' disabled' : ''}>${options(mine)}</select></label>
         <label>Opponent <select id="trOpp"><option value="all"${opp === 'all' ? ' selected' : ''} title="This deck as it is (a mirror match) and your other active decks (not drafts), one per game in turn, starting over as needed">All: itself and your active decks</option>${options(opp)}</select></label>
         <label class="tr-line-opt" hidden><input type="checkbox" id="trLine" checked> Bring its line: <span></span></label>
         <label>Games per swap <input type="range" id="trN" min="2" max="100" value="${n0}"> <b id="trNOut">${n0}</b>
@@ -111,11 +118,11 @@ async function showTrial(game, card, deckId) {
     $('.tr-line-help').textContent = `With its line, ${line.length} cards go in, so ${line.length} come out: first each deck card is taken out alone, to find the ${TRIAL_LEAST} the deck misses least; then the line goes in for each ${line.length === 2 ? 'pair' : `set of ${line.length}`} of those.`;
   };
   $('#trDeck').addEventListener('change', showLine);
-  showLine();
+  if (!replace) showLine();
   $('#trRun').onclick = async () => {
     const mineRun = ++run, deck = Number($('#trDeck').value), all = $('#trOpp').value === 'all', n = Number($('#trN').value);
     const opponent = all ? 'all' : Number($('#trOpp').value);
-    const ins = line.length > 1 && $('#trLine').checked ? line : [card];
+    const ins = replace ? [] : line.length > 1 && $('#trLine').checked ? line : [card];
     let oppIds = null;   // with All: the decks the deck as it is played, so every swap plays the same ones
     const live = () => mineRun === run;
     localStorage.setItem('trialGames', n);
@@ -125,10 +132,12 @@ async function showTrial(game, card, deckId) {
     // Cards by name, a name twice (two printings) as "2× name"
     const counted = (cs) => Object.entries(cs.reduce((m, c) => ({ ...m, [c.name]: (m[c.name] || 0) + 1 }), {}));
     const names = (cs) => counted(cs).map(([nm, q]) => (q > 1 ? `${q}× ${nm}` : nm)).join(' + ');
+    // What tells a swap apart: what comes out (a trial) or what goes in (a replacement)
+    const face = (sw) => (replace ? sw.ins : sw.outs), which = (sw) => (replace ? `In ${names(sw.ins)}` : `Out ${names(sw.outs)}`);
     out.innerHTML = `<div class="tr-head muted">${esc(nameOf(deck))} against ${all ? 'itself and your active decks' : esc(nameOf(opponent))} · ${n} games per swap</div>
       <div class="tr-arena">
         <div class="tr-faceoff">
-          <div class="tr-slot"><div class="tr-slot-head">In</div><div class="tr-card tr-in">${stack(ins)}<div class="tr-label"><b>${esc(names(ins))}</b></div></div></div>
+          <div class="tr-slot"><div class="tr-slot-head">In</div><div class="tr-card tr-in">${replace ? '<div class="noimg tr-asis">…</div><div class="tr-label">&nbsp;</div>' : `${stack(ins)}<div class="tr-label"><b>${esc(names(ins))}</b></div>`}</div></div>
           <div class="tr-vs busy">VS<div class="tr-badge"></div></div>
           <div class="tr-slot"><div class="tr-slot-head">Out</div><div class="tr-card tr-out"><div class="noimg tr-asis">${esc(nameOf(deck))}<br>as it is</div><div class="tr-label">&nbsp;</div></div></div>
         </div>
@@ -156,8 +165,10 @@ async function showTrial(game, card, deckId) {
           + (n < opps.length ? ` · only the first ${n} get a game; more games per swap reach them all` : '');
       }
       chart([], null);
-      const swaps = base.swaps.filter((sw) => !ins.some((c) => c.id === sw.id));
-      if (!swaps.length) { out.querySelector('.tr-status').textContent = 'The deck has no other cards to swap out.'; return; }
+      const swaps = replace ? (await api(`/api/decks/${deck}/lab-candidates?include_in_use=true&limit=${REPLACE_CANDIDATES}`))
+        .filter((c) => c.line.length === 1 && c.id !== card.id) : base.swaps.filter((sw) => !ins.some((c) => c.id === sw.id));
+      if (!live()) return;
+      if (!swaps.length) { out.querySelector('.tr-status').textContent = replace ? 'Your collection has no cards to try in its place.' : 'The deck has no other cards to swap out.'; return; }
       const k = ins.length, combos = k > 1 ? choose(Math.min(TRIAL_LEAST, swaps.length), k) : 0;
       const games = (swaps.length + combos) * n + (TRIAL_RECHECK + 1) * TRIAL_RECHECK_GAMES;
       const mins = Math.max(1, Math.round(games * msPerGame / 60000));
@@ -177,7 +188,7 @@ async function showTrial(game, card, deckId) {
         let better = 0, worse = 0;
         past = []; chart(past, null);
         // Every swap of the pass waits as a stencil, so the row fills in like a progress bar
-        tiles.innerHTML = list.map((sw) => `<div class="tr-tile stencil">${stack(sw.outs)}</div>`).join('');
+        tiles.innerHTML = list.map((sw) => `<div class="tr-tile stencil">${stack(face(sw))}</div>`).join('');
         const tally = (i) => `${phase}${i} of ${list.length} · ${worded(better, worse)}`;
         for (const [i, sw] of list.entries()) {
           if (!live()) return null;
@@ -201,7 +212,7 @@ async function showTrial(game, card, deckId) {
           // The tally and the tile change with the reveal, not before it
           const reveal = () => {
             status.textContent = tally(i + 1);
-            tiles.children[i].outerHTML = (`<div class="tr-tile ${cls}" title=""${sw.ins.length ? '' : 'Without '}${esc(names(sw.outs))}: ${record(r)} (${signed(d)} against the deck as it is)">${stack(sw.outs)}<b>${signed(d)}</b></div>`);
+            tiles.children[i].outerHTML = (`<div class="tr-tile ${cls}" title="${replace ? `${esc(names(sw.ins))} instead` : `${sw.ins.length ? '' : 'Without '}${esc(names(sw.outs))}`}: ${record(r)} (${signed(d)} against the deck as it is)">${stack(face(sw))}<b>${signed(d)}</b></div>`);
           };
           if (skip) { reveal(); past.push({ values: r.by_turn, cls }); continue; }
           await sleep(Math.max(0, TRIAL_PAIR_MS - (performance.now() - t1)));
@@ -221,7 +232,12 @@ async function showTrial(game, card, deckId) {
       };
       const byScore = (a, b) => score(b.r) - score(a.r) || a.r.avg_turns - b.r.avg_turns;
       let results, summary, least = '';
-      if (k === 1) {
+      if (replace) {
+        const p1 = await pass(swaps.map((c) => ({ outs: [card], ins: [c] })), 'Card ', (b, w) => `${b} better · ${w} worse`);
+        if (!p1) return;
+        results = p1.done;
+        summary = `${swaps.length} cards in place of ${card.name} · ${p1.better} better · ${p1.worse} worse than the deck as it is (${record(base)})`;
+      } else if (k === 1) {
         const p1 = await pass(swaps.map((sw) => ({ outs: [sw], ins })), 'Swap ', (b, w) => `${b} better · ${w} worse`);
         if (!p1) return;
         results = p1.done;
@@ -249,16 +265,17 @@ async function showTrial(game, card, deckId) {
       const rechecks = top.length + 1;
       const asIs = { outs: [{ name: 'As it is' }], ins: [] };
       const queue = [asIs, ...top];
-      tiles.innerHTML = queue.map((x) => `<div class="tr-tile stencil">${x === asIs ? '<div class="noimg">As it is</div>' : stack(x.outs)}</div>`).join('');
+      tiles.innerHTML = queue.map((x) => `<div class="tr-tile stencil">${x === asIs ? '<div class="noimg">As it is</div>' : stack(face(x))}</div>`).join('');
       out.querySelector('.tr-tally').insertAdjacentHTML('afterend', '<div class="tr-progress"><i></i></div>');
       const bar = out.querySelector('.tr-progress i');
       // Each recheck's bar runs over its estimated time (from how fast the first games went), stopping short of full
       const recheck = (i) => {
         const x = queue[i - 1];
-        status.textContent = `${k > 1 ? '3 of 3 · ' : ''}Rechecking the ${top.length === 1 ? 'swap' : `${top.length} best swaps`} and the deck as it is on ${TRIAL_RECHECK_GAMES} new games each · ${i} of ${rechecks}: ${x === asIs ? 'the deck as it is' : `out ${names(x.outs)}`}…`;
+        status.textContent = `${k > 1 ? '3 of 3 · ' : ''}Rechecking the ${top.length === 1 ? 'swap' : `${top.length} best swaps`} and the deck as it is on ${TRIAL_RECHECK_GAMES} new games each · ${i} of ${rechecks}: ${x === asIs ? 'the deck as it is' : which(x).replace(/^./, (m) => m.toLowerCase())}…`;
         outCard.className = 'tr-card tr-out tr-enter';
         outCard.innerHTML = x === asIs ? `<div class="noimg tr-asis">${esc(nameOf(deck))}<br>as it is</div><div class="tr-label">&nbsp;</div>`
           : `${stack(x.outs)}<div class="tr-label"><b>${esc(names(x.outs))}</b></div>`;
+        if (replace && x !== asIs) inCard.innerHTML = `${stack(x.ins)}<div class="tr-label"><b>${esc(names(x.ins))}</b></div>`;
         bar.style.transition = 'none'; bar.style.width = '0';
         void bar.offsetWidth;
         bar.style.transition = `width ${Math.round(msPerGame * TRIAL_RECHECK_GAMES)}ms linear`; bar.style.width = '92%';
@@ -266,10 +283,10 @@ async function showTrial(game, card, deckId) {
       const filled = (i, r) => {
         const d = i ? score(r) - score(base2) : 0, cls = !i ? 'even' : d > 0 ? 'good' : d < 0 ? 'bad' : 'even';
         const x = queue[i];
-        tiles.children[i].outerHTML = `<div class="tr-tile ${cls}" title="${x === asIs ? 'The deck as it is' : `Out ${esc(names(x.outs))}`}: ${record(r)} of ${TRIAL_RECHECK_GAMES} new games">${x === asIs ? '<div class="noimg">As it is</div>' : stack(x.outs)}<b>${r.wins[0]}</b></div>`;
+        tiles.children[i].outerHTML = `<div class="tr-tile ${cls}" title="${x === asIs ? 'The deck as it is' : esc(which(x))}: ${record(r)} new games">${x === asIs ? '<div class="noimg">As it is</div>' : stack(face(x))}<b>${r.wins[0]}</b></div>`;
       };
       inCard.className = 'tr-card tr-in';
-      inCard.innerHTML = `${stack(ins)}<div class="tr-label"><b>${esc(names(ins))}</b></div>`;
+      if (!replace) inCard.innerHTML = `${stack(ins)}<div class="tr-label"><b>${esc(names(ins))}</b></div>`;
       vs.classList.add('busy');
       badge.className = 'tr-badge'; badge.textContent = '';
       out.querySelector('.tr-cur-label').textContent = 'This swap';
@@ -288,37 +305,45 @@ async function showTrial(game, card, deckId) {
       // The stage ends on the best swap
       vs.classList.remove('busy');
       outCard.className = `tr-card tr-out ${call === 'good' ? 'lose' : call === 'bad' ? 'win' : 'tie'}`;
-      outCard.innerHTML = `${stack(best.outs)}<div class="tr-label">Best swap: <b>${esc(names(best.outs))}</b></div>`;
+      outCard.innerHTML = `${stack(best.outs)}<div class="tr-label">${replace ? '' : 'Best swap: '}<b>${esc(names(best.outs))}</b></div>`;
+      if (replace) inCard.innerHTML = `${stack(best.ins)}<div class="tr-label">Best: <b>${esc(names(best.ins))}</b></div>`;
       inCard.className = `tr-card tr-in ${call === 'good' ? 'win' : call === 'bad' ? 'lose' : 'tie'}`;
       badge.className = `tr-badge ${call}`;
       badge.textContent = `${signed(diff)} win${Math.abs(diff) === 1 ? '' : 's'}`;
       badge.title = `Out of ${N} new games each`;
-      out.querySelector('.tr-cur-label').textContent = `Best: in ${names(ins)}, out ${names(best.outs)}`;
+      out.querySelector('.tr-cur-label').textContent = `Best: in ${names(best.ins)}, out ${names(best.outs)}`;
       chart(past, { values: best.r2.by_turn, cls: 'best' });
       out.querySelector('.tr-chart-slot').insertAdjacentHTML('beforeend',
-        `<div class="tr-stamp ${call}">${{ good: 'Good swap', bad: 'Bad swap', even: 'Inconclusive' }[call]}</div>`);
+        `<div class="tr-stamp ${call}">${{ good: replace ? 'Better' : 'Good swap', bad: replace ? 'No better' : 'Bad swap', even: 'Inconclusive' }[call]}</div>`);
       status.textContent = summary;
       const what = esc(names(ins)), place = outText(best.outs);
-      const verdict = call === 'good'
+      const bestIn = esc(names(best.ins)), self = esc(card.name);
+      const verdict = replace ? (call === 'good'
+        ? `<p class="trial-verdict good">✔ Better: with ${bestIn} in place of one ${self}, the deck ${record(best.r2)} new games; as it is ${record(base2)}.</p>`
+        : call === 'bad'
+          ? `<p class="trial-verdict bad">✖ Keep ${self}: even the best card in its place, ${bestIn}, ${record(best.r2)} new games; the deck as it is ${record(base2)}.</p>`
+          : `<p class="trial-verdict even">Inconclusive: with ${bestIn} in place of one ${self}, the deck ${record(best.r2)} new games and as it is ${record(base2)}: a gap of ${band} or fewer in ${N} games can be luck.</p>`)
+        : call === 'good'
         ? `<p class="trial-verdict good">✔ Good addition: in place of ${place}, ${what} ${record(best.r2)} new games; the deck as it is ${record(base2)}.</p>`
         : call === 'bad'
           ? `<p class="trial-verdict bad">✖ Bad addition: even the best swap, in place of ${place}, ${record(best.r2)} new games; the deck as it is ${record(base2)}.</p>`
           : `<p class="trial-verdict even">Inconclusive: the best swap, in place of ${place}, ${record(best.r2)} new games and the deck as it is ${record(base2)}: a gap of ${band} or fewer in ${N} games can be luck.</p>`;
       const rechecked = top.length > 1
-        ? `<p class="muted">Rechecked on ${N} new games each: ${top.map((x) => `out ${esc(names(x.outs))} ${x.r2.wins[0]}`).join(' · ')} · as it is ${base2.wins[0]}.</p>` : '';
+        ? `<p class="muted">Rechecked on ${N} new games each: ${top.map((x) => `${esc(which(x).replace(/^./, (m) => m.toLowerCase()))} ${x.r2.wins[0]}`).join(' · ')} · as it is ${base2.wins[0]}.</p>` : '';
       // The pass as a whole: what a swap does to the deck on average, whichever cards it replaces
       const mean = results.reduce((t, x) => t + score(x.r), 0) / results.length;
       const avg = `<p class="muted">Averaged over all ${results.length} swaps, the deck won ${mean.toFixed(1)} of ${n} (${signed(Math.round((mean - score(base)) * 10) / 10)} against the deck as it is).</p>`;
       // A card that never gets played can only take a slot: its "wins" are the rest of the deck's
       const gamesAll = results.length * n;
-      const never = ins.filter((c) => !results.some((x) => (x.r.played_in || {})[c.id]));
-      const rare = ins.filter((c) => !never.includes(c) && ((best.r2.played_in || {})[c.id] || 0) < N / 10);
+      const watched = replace ? best.ins : ins;     // a replacement: the best card in
+      const never = watched.filter((c) => !(replace ? [best] : results).some((x) => (x.r.played_in || {})[c.id] || (x.r2?.played_in || {})[c.id]));
+      const rare = watched.filter((c) => !never.includes(c) && ((best.r2.played_in || {})[c.id] || 0) < N / 10);
       const warn = (never.length
         ? `<p class="trial-warn">⚠ ${esc(names(never))} ${never.length === 1 ? 'was' : 'were'} never played in any of the ${gamesAll} games: never came into play or used, so any gain is the rest of the deck's luck.</p>` : '')
         + (rare.length
           ? `<p class="trial-warn">⚠ Played in only ${rare.map((c) => `${(best.r2.played_in || {})[c.id] || 0} (${esc(c.name)})`).join(', ')} of the ${N} new games of the best swap.</p>` : '');
-      const played = (x) => ins.map((c) => (x.r.played_in || {})[c.id] || 0).join('/');
-      const row = (x) => `<li><span>Out ${esc(names(x.outs))}</span><span>${x.r.wins[0]}/${x.r.n}${x.r.draws ? ` +${x.r.draws} drawn` : ''}</span><span class="muted" title="Games in which ${esc(names(ins))} ${ins.length === 1 ? 'was' : 'were each'} played">played ${played(x)}</span>
+      const played = (x) => (replace ? x.ins : ins).map((c) => (x.r.played_in || {})[c.id] || 0).join('/');
+      const row = (x) => `<li><span>${esc(which(x))}</span><span>${x.r.wins[0]}/${x.r.n}${x.r.draws ? ` +${x.r.draws} drawn` : ''}</span><span class="muted" title="Games in which ${esc(names(replace ? x.ins : ins))} ${(replace ? x.ins : ins).length === 1 ? 'was' : 'were each'} played">played ${played(x)}</span>
         <span class="${score(x.r) > score(base) ? 'trial-up' : score(x.r) < score(base) ? 'trial-down' : 'muted'}">${signed(score(x.r) - score(base))}</span></li>`;
       // With several opponents: how the best swap did against each, next to the deck as it is
       const each = base.opponents && base.opponents.length > 1
