@@ -76,7 +76,7 @@ const gapsHtml = (cards, gaps) => [...new Map(cards.map((c) => [c.id, c])).value
 
 // `replace`: the other way round: one copy of the card comes out of the deck and other cards go in its place in turn
 // (from the collection: what the deck's checks suggest, another copy of a deck card, support cards it lacks)
-const REPLACE_CANDIDATES = 16;
+const REPLACE_CANDIDATES = 16;     // Replace's 'Cards to try' to start with
 async function showTrial(game, card, deckId, { replace = false } = {}) {
   const decks = (await api('/api/decks')).filter((d) => d.game === game && d.card_count);
   if (!decks.length) throw new Error('Make a deck first: a trial swaps this card into one of your decks.');
@@ -93,6 +93,7 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
   const img = (c, cls = '') => c.image ? `<img class="${cls}" src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg ${cls}">${esc(c.name)}</div>`;
   // Cards as a stack, the last on top and the others peeking out above it (a line: the picked card on top)
   const stack = (cs) => (cs.length === 1 ? img(cs[0]) : `<div class="tr-stack" style="--n:${cs.length}">${cs.map((c, i) => `<div class="tr-stack-card" style="--i:${cs.length - 1 - i}">${img(c)}</div>`).join('')}</div>`);
+  const k0 = Number(localStorage.getItem('labReplaceCards')) || REPLACE_CANDIDATES;
   const dlg = document.createElement('dialog');
   dlg.className = 'trial-dialog lab-dialog high-risk';
   dlg.innerHTML = `${LAB_TAG}<h2>${replace ? `Find a replacement for ${esc(card.name)}` : `Trial ${esc(card.name)}`}</h2>
@@ -105,6 +106,8 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
         <label class="tr-line-opt" hidden><input type="checkbox" id="trLine" checked> Bring its line: <span></span></label>
         <label>Games per swap <input type="range" id="trN" min="2" max="100" value="${n0}"> <b id="trNOut">${n0}</b>
           <span class="muted">(more games: surer, but slower)</span></label>
+        ${replace ? `<label>Cards to try <input type="range" id="trK" min="4" max="48" value="${k0}"> <b id="trKOut">${k0}</b>
+          <span class="muted">(more cards: wider search, but slower)</span></label>` : ''}
       </div>
       <p class="muted tr-line-help" hidden></p>
       <div class="dialog-actions"><button type="button" class="primary" id="trRun">Run trial</button></div>
@@ -117,6 +120,7 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
   dlg.addEventListener('close', () => { run++; dlg.remove(); });
   $('.dialog-x').onclick = () => dlg.close();
   $('#trN').oninput = () => { $('#trNOut').textContent = $('#trN').value; };
+  if (replace) $('#trK').oninput = () => { $('#trKOut').textContent = $('#trK').value; localStorage.setItem('labReplaceCards', $('#trK').value); };
   const score = (r) => r.wins[0] + r.draws / 2;
   const record = (r) => `won ${r.wins[0]} of ${r.n}${r.draws ? ` (${r.draws} drawn)` : ''}`;
   const signed = (d) => (d > 0 ? `+${d}` : d === 0 ? '±0' : `−${-d}`);
@@ -181,7 +185,7 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
           + (n < opps.length ? ` · only the first ${n} get a game; more games per swap reach them all` : '');
       }
       chart([], null);
-      const swaps = replace ? (await api(`/api/decks/${deck}/lab-candidates?include_in_use=true&limit=${REPLACE_CANDIDATES}`))
+      const swaps = replace ? (await api(`/api/decks/${deck}/lab-candidates?include_in_use=true&limit=${$('#trK').value}`))
         .filter((c) => c.line.length === 1 && c.id !== card.id) : base.swaps.filter((sw) => !ins.some((c) => c.id === sw.id));
       if (!live()) return;
       if (!swaps.length) { out.querySelector('.tr-status').textContent = replace ? 'Your collection has no cards to try in its place.' : 'The deck has no other cards to swap out.'; return; }
