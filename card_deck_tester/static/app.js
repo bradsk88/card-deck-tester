@@ -614,7 +614,7 @@ async function renderDeck(id, openCard) {
           <select id="deckStatus" title="Only active decks count as using your copies of a card; a draft counts only while you're looking at it">
             <option value="active">Active</option><option value="draft">Draft</option></select>
           <span class="spacer"></span>
-          <button id="syncMenu" title="Sync from or push to card-hub, or export the list">Sync</button>
+          <button id="syncMenu" title="Sync from card-hub, publish this deck to it, or export the list">Sync</button>
           <button id="drawHand" title="Shuffle and draw a random opening hand">Draw hand</button>
           <button id="battle" title="Play a test battle with this deck" hidden>Battle</button>
           <button class="primary" id="edit">Edit deck</button>
@@ -760,10 +760,10 @@ async function renderDeck(id, openCard) {
     view.querySelector('#deckStatus').value = deck.status === 'draft' ? 'draft' : 'active';
     const total = deck.cards.reduce((n, c) => n + c.quantity, 0);
     view.querySelector('#battle').hidden = !gameOf(deck.game).battles;
-    view.querySelector('#deckMeta').textContent = `${total} cards · ${gameOf(deck.game).label}${deck.source === 'cardhub' ? ' · from card-hub' : ''}`;
+    view.querySelector('#deckMeta').textContent = `${total} cards · ${gameOf(deck.game).label}${deck.publish ? ' · published to card-hub' : ''}`;
     const note = view.querySelector('#importNote');
     const lines = [];
-    if (deck.source === 'cardhub') lines.push('Imported from card-hub: the next sync replaces this deck with the card-hub version, so edits made here are lost.');
+    if (deck.publish_note) lines.push(deck.publish_note);
     if (deck.import_note) lines.push(deck.import_note);
     note.hidden = !lines.length;
     note.innerHTML = lines.map(esc).join('<br>');
@@ -1144,8 +1144,9 @@ function openImportDialog() {
   dlg.showModal();
 }
 
-// One deck's Sync dialog: sync cards and decks from card-hub, push this deck to card-hub, or export its list.
-// Progress and results show in the dialog; `onChange` runs after a sync or push finishes, if the page hasn't changed.
+// One deck's Sync dialog: sync cards and decks from card-hub, publish this deck to card-hub (a read-only copy kept up
+// to date), put its missing cards on the Want List, or export its list. Progress and results show in the dialog;
+// `onChange` runs after a sync or publish finishes, if the page hasn't changed.
 async function openSyncDialog(deckId, onChange) {
   const dlg = document.createElement('dialog');
   dlg.className = 'sync-dialog';
@@ -1153,14 +1154,17 @@ async function openSyncDialog(deckId, onChange) {
     <h2>Sync</h2>
     <div class="sync-action"><button class="sd-sync">Sync from card-hub</button>
       <span class="muted">Get your cards and decks from card-hub, then reload this deck.</span></div>
-    <div class="sync-action"><button class="sd-push">Push to card-hub</button>
-      <span class="muted">Write this deck to card-hub. Cards you don't own go on your card-hub want list.</span></div>
+    <div class="sync-action"><label class="sd-publish-label"><input type="checkbox" class="sd-publish"> Publish</label>
+      <span class="muted">Keep a read-only copy in card-hub, updated after each edit.</span></div>
+    <div class="sync-action"><button class="sd-want">Want List</button>
+      <span class="muted">Add the cards you don't own to your card-hub Want List.</span></div>
     <div class="sync-action"><a href="/api/decks/${deckId}/export" target="_blank"><button>Export list</button></a>
       <span class="muted">Open the deck as a text list, to copy or save.</span></div>
     <div class="sync-action"><a href="/api/decks/${deckId}/export?download=1"><button>Export file</button></a>
       <span class="muted">Save the deck as a file. Import deck on the Decks page reads it back.</span></div>
     <p class="sd-status sync-status"></p>`;
-  const page = location.hash, syncBtn = dlg.querySelector('.sd-sync'), pushBtn = dlg.querySelector('.sd-push');
+  const page = location.hash, syncBtn = dlg.querySelector('.sd-sync'), publish = dlg.querySelector('.sd-publish'),
+    wantBtn = dlg.querySelector('.sd-want');
   const status = (text, cls = '') => { const el = dlg.querySelector('.sd-status'); el.textContent = text; el.className = `sd-status sync-status ${cls}`; };
   const changed = () => { if (location.hash === page) onChange?.(); };
   let started = false;
@@ -1177,25 +1181,33 @@ async function openSyncDialog(deckId, onChange) {
     if (started) { started = false; changed(); }
   };
   syncBtn.onclick = async () => { started = true; poll(await api('/api/collection/sync', { method: 'POST' })); };
-  const push = async (force) => {
-    pushBtn.disabled = true; pushBtn.textContent = 'Pushing…';
+  const owned = (r) => `${r.owned_cards} card${r.owned_cards === 1 ? '' : 's'} from your collection` + (r.wanted_cards ? `, ${r.wanted_cards} you don't own` : '');
+  publish.onchange = async () => {
+    const on = publish.checked;
+    publish.disabled = true;
     try {
-      const r = await api(`/api/decks/${deckId}/push`, { method: 'POST', body: { force } });
-      status(`Pushed to card-hub: ${r.owned_cards} cards from your collection` +
-        (r.wanted_cards ? `, ${r.wanted_cards} you don't own on your want list${r.wanted_added ? ` (${r.wanted_added} new)` : ''}.` : '.'), 'ok');
+      const r = await api(`/api/decks/${deckId}/publish`, { method: 'PUT', body: { on } });
+      status(on ? `Published to card-hub: ${owned(r)}.` : 'No longer published. card-hub keeps the last copy.', 'ok');
       changed();
     } catch (err) {
-      if (err.status === 409 && !force) {
-        if (confirm(`${err.message}\n\nPush anyway and replace the card-hub version? (Sync first to see its changes.)`)) return push(true);
-        status('Not pushed: the deck changed in card-hub. Sync from card-hub to get its version (yours stays in History).', 'bad');
-      } else status(`Not pushed: ${err.message}`, 'bad');
-    } finally { pushBtn.disabled = false; pushBtn.textContent = 'Push to card-hub'; }
+      publish.checked = !on;
+      status(`Not published: ${err.message}`, 'bad');
+    } finally { publish.disabled = false; }
   };
-  pushBtn.onclick = () => push(false);
+  wantBtn.onclick = async () => {
+    wantBtn.disabled = true; wantBtn.textContent = 'Adding…';
+    try {
+      const r = await api(`/api/decks/${deckId}/want-missing`, { method: 'POST' });
+      status(r.moved ? `${r.moved} card${r.moved === 1 ? '' : 's'} added to your Want List.` : 'Nothing to add: the Want List already has them, or you own them all.', 'ok');
+      changed();
+    } catch (err) { status(`Not added: ${err.message}`, 'bad'); }
+    finally { wantBtn.disabled = false; wantBtn.textContent = 'Want List'; }
+  };
   dlg.querySelector('.dialog-x').onclick = () => dlg.close();
   dlg.addEventListener('close', () => dlg.remove());
   document.body.appendChild(dlg);
   dlg.showModal();
+  api(`/api/decks/${deckId}`).then((d) => { publish.checked = !!d.publish; });
   poll(await api('/api/collection/sync'));
 }
 

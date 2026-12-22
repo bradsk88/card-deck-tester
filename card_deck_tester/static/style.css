@@ -137,6 +137,7 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .sync-dialog h2 { margin: 0 0 12px; }
 .sync-action { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; margin-top: 10px; }
 .sync-action button { width: 100%; }
+.sync-action .sd-publish-label { display: flex; gap: 6px; justify-content: center; align-items: center; cursor: pointer; }
 .sync-dialog .sd-status { margin-top: 14px; font-size: 12px; }
 .deck-page #syncStatus:empty { display: none; }
 .deck-page:not(.editing) #rename { display: none; }   /* renaming lives behind Edit deck */

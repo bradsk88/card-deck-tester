@@ -1,5 +1,5 @@
 """Deck history (copies before changes, grouped edits, restore) and pushing a deck to card-hub
-(owned rows vs wanted cards, conflicts). Uses a made-up game and a fake card-hub."""
+(publishing: owned rows vs wanted cards, a read-only copy, the Want List). Uses a made-up game and a fake card-hub."""
 
 import asyncio
 import json
@@ -64,10 +64,12 @@ def fake_cardhub(monkeypatch, status=200):
 
     def handle(req):
         sent.append((req.method, req.url.path, json.loads(req.content or b"null")))
+        if req.url.path.endswith("/want-missing"):
+            return httpx.Response(200, json={"moved": 2})
         if req.method == "POST":
             return httpx.Response(201, json={"id": 77})
         if status != 200:
-            return httpx.Response(status, json={"error": "changed"})
+            return httpx.Response(status, json={"error": "nope"})
         return httpx.Response(200, json={"id": 77, "updated_at": "2026-12-19 10:00:00", "wanted_added": 1})
 
     real = httpx.AsyncClient
@@ -76,13 +78,14 @@ def fake_cardhub(monkeypatch, status=200):
     return sent
 
 
-def test_push_sends_owned_rows_and_wants_the_rest(deck, monkeypatch):
+def test_publish_sends_owned_rows_and_wants_the_rest(deck, monkeypatch):
     sent = fake_cardhub(monkeypatch)
     r = asyncio.run(collection.push_deck(Gardens(), deck))
     assert r == {"cardhub_deck_id": "77", "owned_cards": 3, "wanted_cards": 2, "wanted_added": 1}
-    assert sent[0][:2] == ("POST", "/api/v1/decks")           # a deck made here is created in card-hub first
+    assert sent[0][:2] == ("POST", "/api/v1/decks") and sent[0][2]["published_from"] == "the deck tester"
     method, path, body = sent[1]
-    assert (method, path) == ("PUT", "/api/v1/decks/77") and "expected_updated_at" not in body
+    assert (method, path) == ("PUT", "/api/v1/decks/77") and body["published_from"] == "the deck tester"
+    assert "expected_updated_at" not in body                  # card-hub can't edit it, so nothing to guard against
     assert body["cards"] == [{"card_id": 11, "quantity": 3}]   # the bigger owned row covers all 3
     assert body["wanted"] == [{"name": "Thornback", "set_name": "First Bloom", "card_number": "12",
                                "sport_or_game": "Gardens", "quantity": 2}]
@@ -90,31 +93,23 @@ def test_push_sends_owned_rows_and_wants_the_rest(deck, monkeypatch):
         d = c.execute("SELECT source, source_id, source_updated_at FROM decks WHERE id = ?", (deck,)).fetchone()
     assert tuple(d) == ("cardhub", "77", "2026-12-19 10:00:00")
 
-    asyncio.run(collection.push_deck(Gardens(), deck))        # the second push guards against card-hub edits
-    assert sent[2][2]["expected_updated_at"] == "2026-12-19 10:00:00"
+    asyncio.run(collection.push_deck(Gardens(), deck))        # published again: the same card-hub deck
+    assert [x[:2] for x in sent[2:]] == [("PUT", "/api/v1/decks/77")]
 
 
-def test_push_conflict(deck, monkeypatch):
+def test_want_missing_publishes_then_moves_the_wanted_cards(deck, monkeypatch):
+    sent = fake_cardhub(monkeypatch)
+    r = asyncio.run(collection.want_missing(Gardens(), deck))
+    assert r["moved"] == 2 and sent[-1][:2] == ("POST", "/api/v1/decks/77/want-missing")
+
+
+def test_republish_follows_edits_and_keeps_a_failure(deck, monkeypatch):
+    sent = fake_cardhub(monkeypatch, status=502)
+    asyncio.run(collection.republish(Gardens(), deck))        # not published: nothing sent
+    assert sent == []
     with db.connect() as c:
-        c.execute("UPDATE decks SET source = 'cardhub', source_id = '5', source_updated_at = 'old' WHERE id = ?", (deck,))
-    fake_cardhub(monkeypatch, status=409)
-    with pytest.raises(collection.PushConflict):
-        asyncio.run(collection.push_deck(Gardens(), deck))
-
-
-def test_sync_leaves_local_edits_when_cardhub_deck_is_unchanged(deck):
-    remote = [{"id": 5, "name": "Moss", "sport_or_game": "Gardens", "updated_at": "t1", "cards": [{"card_id": 10, "quantity": 1}]}]
-    claims = {"gardens": Gardens()}
-    collection.import_cardhub_decks(remote, claims, {})
+        c.execute("UPDATE decks SET publish = 1, source = 'cardhub', source_id = '77' WHERE id = ?", (deck,))
+    asyncio.run(collection.republish(Gardens(), deck))
     with db.connect() as c:
-        new_id = c.execute("SELECT id FROM decks WHERE source_id = '5'").fetchone()[0]
-    set_qty(new_id, "g-1", 4)
-    assert collection.import_cardhub_decks(remote, claims, {})["decks_unchanged"] == 1
-    with db.connect() as c:
-        assert versions.entries(c, new_id) == [("g-1", 4)]
-
-    remote[0]["updated_at"] = "t2"                            # changed in card-hub: replaced, old copy kept
-    assert collection.import_cardhub_decks(remote, claims, {})["decks_updated"] == 1
-    with db.connect() as c:
-        assert versions.entries(c, new_id) == [("g-1", 1)]
-    assert versions.history(new_id)[0]["reason"] == "sync" and versions.history(new_id)[0]["cards"] == [["g-1", 4]]
+        note = c.execute("SELECT publish_note FROM decks WHERE id = ?", (deck,)).fetchone()[0]
+    assert note.startswith("Not published to card-hub: card-hub said: nope")

@@ -1,5 +1,5 @@
-"""card-hub deck import: decks map through synced collection rows, re-syncs replace imported
-decks, and decks gone from card-hub stay as local decks. Uses a made-up game."""
+"""card-hub deck import: decks map through synced collection rows, a deck already here is never
+replaced (it is edited here), and decks gone from card-hub stay as local decks. Uses a made-up game."""
 
 import asyncio
 
@@ -44,16 +44,21 @@ def test_import_update_and_detach(conn):
     assert (d["name"], d["game"], d["source"], d["cards"]) == ("Moss deck", "gardens", "cardhub", {"g-1": 3})
     assert d["import_note"] == "Not imported (unmatched or not in your collection): 1× Mystery Seed, 2× Sold Card"
 
-    remote[0].update(name="Moss deck v2", cards=[{"card_id": 10, "quantity": 2}])
+    remote[0].update(name="Moss deck v2", cards=[{"card_id": 10, "quantity": 2}])   # decks are edited here: never replaced
     r = collection.import_cardhub_decks(remote, claims, names)
-    assert r["decks_updated"] == 1
+    assert (r["decks_added"], r["decks_unchanged"]) == (0, 1)
     [d] = decks(conn)
-    assert (d["name"], d["cards"], d["import_note"]) == ("Moss deck v2", {"g-1": 2}, None)
+    assert (d["name"], d["cards"]) == ("Moss deck", {"g-1": 3})
+
+    # a read-only copy published from a tester (another install's) isn't imported
+    r = collection.import_cardhub_decks(remote + [{"id": 3, "name": "Theirs", "sport_or_game": "Gardens", "published_from": "the deck tester",
+                                                   "cards": []}], claims, names)
+    assert r["decks_added"] == 0 and len(decks(conn)) == 1
 
     r = collection.import_cardhub_decks([], claims, names)
     assert r["decks_detached"] == 1
     [d] = decks(conn)
-    assert (d["source"], d["cards"]) == (None, {"g-1": 2})
+    assert (d["source"], d["cards"]) == (None, {"g-1": 3})
 
 
 def test_deck_game_from_loose_name_or_cards(conn):

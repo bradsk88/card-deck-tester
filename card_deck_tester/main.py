@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -261,21 +261,6 @@ async def get_collection():
     return rows
 
 
-class ManualCard(BaseModel):
-    game: str
-    card_id: str
-    quantity: int = 1
-
-
-@app.post("/api/collection")
-async def add_to_collection(m: ManualCard):
-    try:
-        await collection.add_manual(game_or_404(m.game), m.card_id, m.quantity)
-    except LookupError as e:
-        raise HTTPException(404, str(e))
-    return {"ok": True}
-
-
 class Mapping(BaseModel):
     card_id: str
 
@@ -347,13 +332,20 @@ async def get_deck(deck_id: int):
 
 
 @app.put("/api/decks/{deck_id}")
-def update_deck(deck_id: int, d: DeckIn):
-    deck_row(deck_id)
+def update_deck(deck_id: int, d: DeckIn, bg: BackgroundTasks):
+    row, _ = deck_row(deck_id)
     with db.connect() as conn:
         versions.snapshot(conn, deck_id, "edit")
         conn.execute("UPDATE decks SET name = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
                      (d.name, d.notes, deck_id))
+    republish_later(bg, row, deck_id)
     return {"ok": True}
+
+
+def republish_later(bg, row, deck_id):
+    """A published deck's card-hub copy follows each edit, after the response goes out."""
+    if row.get("publish") and (g := games.games().get(row["game"])):
+        bg.add_task(collection.republish, g, deck_id)
 
 
 class DeckStatus(BaseModel):
@@ -383,7 +375,7 @@ def delete_deck(deck_id: int):
 
 
 @app.put("/api/decks/{deck_id}/cards")
-async def set_deck_card(deck_id: int, dc: DeckCard):
+async def set_deck_card(deck_id: int, dc: DeckCard, bg: BackgroundTasks):
     d, _ = deck_row(deck_id)
     if dc.quantity > 0 and not await game_or_404(d["game"]).get_card(dc.card_id):
         raise HTTPException(404, "unknown card")
@@ -397,6 +389,7 @@ async def set_deck_card(deck_id: int, dc: DeckCard):
                    ON CONFLICT(deck_id, card_id) DO UPDATE SET quantity = excluded.quantity""",
                 (deck_id, dc.card_id, dc.quantity))
         conn.execute("UPDATE decks SET updated_at = datetime('now') WHERE id = ?", (deck_id,))
+    republish_later(bg, d, deck_id)
     return {"ok": True}
 
 
@@ -421,32 +414,50 @@ async def deck_versions(deck_id: int):
 
 
 @app.post("/api/decks/{deck_id}/versions/{version_id}/restore")
-def restore_version(deck_id: int, version_id: int):
-    deck_row(deck_id)
+def restore_version(deck_id: int, version_id: int, bg: BackgroundTasks):
+    row, _ = deck_row(deck_id)
     try:
         versions.restore(deck_id, version_id)
     except LookupError as e:
         raise HTTPException(404, str(e))
+    republish_later(bg, row, deck_id)
     return {"ok": True}
 
 
-class Push(BaseModel):
-    force: bool = False
+class Publish(BaseModel):
+    on: bool
 
 
-@app.post("/api/decks/{deck_id}/push")
-async def push_deck(deck_id: int, p: Push):
-    d, _ = deck_row(deck_id)
+async def cardhub_call(fn, *args):
+    """Run a card-hub write, turning its errors into HTTP ones."""
     try:
-        return await collection.push_deck(game_or_404(d["game"]), deck_id, p.force)
-    except collection.PushConflict as e:
-        raise HTTPException(409, str(e))
+        return await fn(*args)
     except PermissionError as e:
         raise HTTPException(403, str(e))
     except (LookupError, ValueError) as e:
         raise HTTPException(400, str(e))
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Couldn't reach card-hub: {e}")
+
+
+@app.put("/api/decks/{deck_id}/publish")
+async def publish_deck(deck_id: int, p: Publish):
+    """On: publish a read-only copy to card-hub now, and again after each edit. Off: stop (card-hub keeps the last copy)."""
+    d, _ = deck_row(deck_id)
+    if not p.on:
+        with db.connect() as conn:
+            conn.execute("UPDATE decks SET publish = 0, publish_note = NULL WHERE id = ?", (deck_id,))
+        return {"publish": False}
+    out = await cardhub_call(collection.push_deck, game_or_404(d["game"]), deck_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE decks SET publish = 1 WHERE id = ?", (deck_id,))
+    return {"publish": True, **out}
+
+
+@app.post("/api/decks/{deck_id}/want-missing")
+async def want_missing(deck_id: int):
+    d, _ = deck_row(deck_id)
+    return await cardhub_call(collection.want_missing, game_or_404(d["game"]), deck_id)
 
 
 @app.get("/api/decks/{deck_id}/validate")
