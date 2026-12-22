@@ -104,7 +104,7 @@ async function showHistory(deckId, onRestore) {
   const render = () => {
     const any = hist.some((v) => v.analysis);
     dlg.innerHTML = `<h2>History</h2>
-      ${hist.length ? `<p class="muted">A copy is saved before each change. The changes listed are what happened after that copy.${any ? ` Tick Compare on versions to see their ${esc(upFirst(hist.find((v) => v.analysis).analysis.measure).toLowerCase())} by turn on one chart.` : ''}</p>
+      ${hist.length ? `<p class="muted">A copy is saved before each change.${any ? ' Tick Compare to chart versions.' : ''}</p>
       <div class="history-compare" hidden></div>
       <ul class="history">${hist.map((v) => `<li><div>${v.analysis ? `<label class="history-pick" title="Show this version's Analyze run on the chart above"><input type="checkbox" data-compare="${v.id}"> Compare</label>` : ''}<b>${esc(when(v.created_at))}</b> · ${esc(v.label)} · ${v.card_count} cards${v.name ? ` · “${esc(v.name)}”` : ''}${v.analysis ? ` · <span class="history-brief" title="Average ${esc(v.analysis.measure)} per turn over ${runsOf(v.analysis)}">${brief(v.analysis)}</span>` : ''}</div>
         <div class="history-changes">Then: ${changes(v)}</div>
@@ -977,7 +977,7 @@ async function renderCollection() {
     <div class="row">${tabs}
       <span class="muted">${rows.length} rows · ${rows.reduce((n, r) => n + r.quantity, 0)} cards${unresolved.length ? ` · <span class="unresolved">${unresolved.length} unmatched</span>` : ''}</span>
     </div>
-    ${unresolved.length ? `<p class="muted">Unmatched rows couldn't be matched automatically from their name/set/number. Pick the right card for each.</p>` : ''}
+    ${unresolved.length ? `<p class="muted">Pick the right card for each unmatched row.</p>` : ''}
     <table><thead><tr><th>Game</th><th>Qty</th><th>Name</th><th>Set</th><th>#</th><th>Matched card</th><th>Source</th></tr></thead><tbody>
     ${rows.map((r) => `<tr>
       <td>${gameBadge(r)}</td><td>${r.quantity}</td><td>${esc(r.name)}</td><td>${esc(r.set_name)}</td><td>${esc(r.card_number)}</td>
@@ -1018,7 +1018,7 @@ async function renderBrowse(rows, unresolved, tabs) {
       ${sorts.length ? `<label>Sort <select id="bsort">${opts(sorts, 'browseSort', 'Name')}</select></label>` : ''}
       ${groups.length ? `<label>Group <select id="bgroup">${opts(groups, 'browseGroup', 'None')}</select></label>` : ''}
       <span class="muted" id="bcount"></span>
-      ${unresolved.length ? `<a class="unresolved" href="#/collection/rows">${unresolved.length} unmatched rows not shown</a>` : ''}
+      ${unresolved.length ? `<a class="unresolved" href="#/collection/rows">${unresolved.length} unmatched row${unresolved.length === 1 ? '' : 's'} not shown</a>` : ''}
     </div>
     <p class="muted">Click a card to see it and start a deck around it.</p>
     <div id="bgrid"></div>`;
@@ -1063,9 +1063,7 @@ async function renderBrowse(rows, unresolved, tabs) {
 const SYNC_LABELS = { cards: 'Sync cards', decks: 'Sync decks' };
 async function renderSync() {
   view.innerHTML = `<div class="panel sync-page">
-    <p class="muted">Brings in your card-hub collection (Sync cards) or your card-hub decks (Sync decks). Syncing decks replaces each
-      imported deck with its card-hub version, matching its cards through the last cards sync.
-      The card-hub URL and token are in <a href="#/settings">Settings</a>.</p>
+    <p class="muted">Brings in your card-hub cards or decks; decks already here are kept. URL and token: <a href="#/settings">Settings</a>.</p>
     <div class="row sync-bar">${Object.entries(SYNC_LABELS).map(([what, label]) =>
       `<button class="primary" data-what="${what}">${label}</button>`).join('')}</div>
     <p id="syncStatus"></p></div>`;
@@ -1245,8 +1243,9 @@ function reportLink(m) {
 
 async function pickMapping(rowId, name, game) {
   const dlg = document.createElement('dialog');
-  dlg.innerHTML = `<div class="row"><input id="mq" value="${esc(name)}" size="30"><button id="mgo">Search</button></div>
-    <div class="results" id="mres"></div><form method="dialog"><button>Cancel</button></form>`;
+  dlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button><h3>Match to a card</h3>
+    <div class="row"><input id="mq" value="${esc(name)}" size="30"><button id="mgo">Search</button></div>
+    <div class="results" id="mres"></div>`;
   document.body.appendChild(dlg);
   dlg.addEventListener('close', () => dlg.remove());
   const run = async () => {
@@ -1254,6 +1253,7 @@ async function pickMapping(rowId, name, game) {
     dlg.querySelector('#mres').innerHTML = rows.map((c) => cardTile(c, 'pick')).join('') || '<p class="muted">No matches.</p>';
   };
   dlg.querySelector('#mgo').onclick = run;
+  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
   dlg.querySelector('#mres').onclick = async (e) => {
     const b = e.target.closest('[data-action="pick"]');
     if (!b) return;
@@ -1281,13 +1281,13 @@ async function renderSettings(focusGame) {
     : '<p class="unresolved">No game plugins are installed. See the README for how to add one.</p>'}
     ${unclaimed.length ? `<div id="unclaimed" class="${focusGame === '' ? 'focus' : ''}"><h3>card-hub games with no plugin</h3>
       <p>${unclaimed.map((u) => `${esc(u.name)} <span class="muted">(${u.cards} cards)</span>`).join(' · ')}</p>
-      <p class="muted">These cards are listed in your collection but can't be used in decks until a plugin for their game is installed.</p></div>` : ''}
+      <p class="muted">Not usable in decks until a plugin for their game is installed.</p></div>` : ''}
   </div>
   <div class="panel" style="max-width:560px">
     <h2>card-hub connection</h2>
-    <p class="muted">In card-hub, open Settings → Personal API Token and create a token. The URL is how this container reaches card-hub (e.g. <code>http://card-hub:8080</code> on a shared Docker network).</p>
+    <p class="muted">Token: card-hub → Settings → Personal API Token. URL: how this container reaches card-hub, e.g. <code>http://card-hub:8080</code>.</p>
     <p><label>card-hub URL<br><input id="url" size="40" value="${esc(s.cardhub_url)}"></label></p>
-    <p><label>API token<br><input id="token" size="40" type="password" placeholder="${s.cardhub_token_set ? 'Saved (hidden). Paste a new one to replace it.' : 'Not set'}"></label></p>
+    <p><label>API token<br><input id="token" size="40" type="password" placeholder="${s.cardhub_token_set ? 'Saved (hidden)' : 'Not set'}"></label></p>
     <div class="row"><button class="primary" id="save">Save</button><button id="test">Test connection</button></div>
     <p id="conn" class="sync-status">${s.cardhub_url && s.cardhub_token_set ? 'Checking connection…' : 'Not connected: set the URL and token.'}</p>
   </div>

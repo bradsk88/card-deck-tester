@@ -98,8 +98,8 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
   dlg.className = 'trial-dialog lab-dialog high-risk';
   dlg.innerHTML = `${LAB_TAG}<h2>${replace ? `Find a replacement for ${esc(card.name)}` : `Trial ${esc(card.name)}`}</h2>
     <div class="trial-setup">
-      <p class="muted">${replace ? `One copy of ${esc(card.name)} comes out, and each card from your collection worth a try goes in, in turn; the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.`
-        : `Each card in the deck, in turn, has one copy swapped out for ${esc(card.name)}, and the deck plays test battles against the opponent. The deck as it is plays the same battles first, to compare.`}</p>
+      <p class="muted">${replace ? `Tries each card worth a try in place of one ${esc(card.name)} and compares test battles with the deck as it is.`
+        : `Swaps ${esc(card.name)} in for each deck card in turn and compares test battles with the deck as it is.`}</p>
       <div class="trial-form">
         <label>Deck <select id="trDeck"${replace ? ' disabled' : ''}>${options(mine)}</select></label>
         <label>Opponent <select id="trOpp"><option value="all"${opp === 'all' ? ' selected' : ''} title="This deck as it is (a mirror match) and your other active decks (not drafts), one per game in turn, starting over as needed">All: itself and your active decks</option>${options(opp)}</select></label>
@@ -408,7 +408,7 @@ async function showBestDeck(game, card) {
   dlg.className = 'best-dialog lab-dialog high-risk';
   dlg.innerHTML = `${LAB_TAG}<h2>Best deck for ${esc(card.name)}</h2>
     <div class="best-setup">
-      <p class="muted">Each of your ${decks.length} decks tries ${esc(card.name)} in place of each of its cards (bringing what it needs first, if anything), with test battles against itself as it is and your other active decks. Each deck's best swap and the deck as it is then replay ${TRIAL_RECHECK_GAMES} new games, and the decks rank by what that swap gains.</p>
+      <p class="muted">Each deck tries ${esc(card.name)} in place of each of its cards; decks rank by what their best swap gains.</p>
       <label>Games per swap <input type="range" id="bdN" min="2" max="50" value="${n0}"> <b id="bdNOut">${n0}</b>
         <span class="muted">(more games: surer, but slower)</span></label>
       <div class="dialog-actions"><button type="button" class="primary" id="bdRun">Find the best deck</button></div>
@@ -552,7 +552,7 @@ async function showBuildDeck(game, card) {
     <ol class="wiz-steps"><li data-step="1" class="on">Analyze</li><li data-step="2">Choose</li><li data-step="3">Review</li></ol>
     <div class="wiz-1">
     <div class="build-setup">
-      <p class="muted">Starts from ${esc(card.name)} and what it needs, and fills a deck from your collection: its best suggestions, the resource cards its costs use, more copies, other cards you own that fit.${battles ? ` Then selection rounds improve it: each round tries your collection's next best card in place of each deck card in test battles, and keeps the best swap only if it wins clearly more on new games.` : ''} The deck appears in your decks as a draft when it is done.</p>
+      <p class="muted">Builds a deck around ${esc(card.name)} from your collection${battles ? ', then improves it in test-battle rounds' : ''}; it appears as a draft.</p>
       ${battles ? `<label>Thoroughness <input type="range" id="bThorough" min="1" max="10" value="${t0}"> <b id="bThoroughOut"></b></label>` : ''}
       <label><input type="checkbox" id="bInUse" ${inUse0 ? 'checked' : ''}> Use cards already in your other decks</label>
       <label><input type="checkbox" id="bFill" ${fill0 ? 'checked' : ''}> Top up a short deck with resource cards that have no copy limit, even ones you don't own</label>
