@@ -57,18 +57,15 @@ function btStates(b) {
   return states;
 }
 
-// `deckId`: a deck to play as You (from a deck page or row); the opponent stays the last one used, unless that is
-// this deck, then the last You.
+// `deckId`: a deck to play as You (from a deck page or row). The opponent starts on Random: each new game draws one of
+// the game's other decks.
 async function renderBattle(deckId) {
   const games = GAMES.filter((g) => g.battles);
   if (!games.length) { view.innerHTML = '<p class="muted">No game here has test battles yet.</p>'; return; }
   const decks = (await api('/api/decks')).filter((d) => games.some((g) => g.key === d.game));
   if (decks.length < 1) { view.innerHTML = '<p class="muted">Make a deck first: a battle plays two decks against each other.</p>'; return; }
   let saved = JSON.parse(localStorage.getItem('battleDecks') || '[]');
-  if (deckId && decks.some((d) => d.id === deckId)) {
-    const opp = [saved[1], saved[0], ...decks.map((d) => d.id)].find((x) => x !== deckId && decks.some((d) => d.id === x));
-    saved = [deckId, opp ?? deckId];
-  }
+  if (deckId && decks.some((d) => d.id === deckId)) saved = [deckId];
   const pick = (i) => (decks.find((d) => d.id === saved[i]) || decks[Math.min(i, decks.length - 1)]).id;
   const options = (sel) => decks.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
 
@@ -76,7 +73,7 @@ async function renderBattle(deckId) {
     <div class="bt-page">
       <div class="row bt-setup">
         <label>You <select id="btA">${options(pick(0))}</select></label>
-        <label>Opponent <select id="btB">${options(pick(1))}</select></label>
+        <label>Opponent <select id="btB"><option value="random" selected>Random</option>${options(null)}</select></label>
         <label>Seed <input id="btSeed" type="number" placeholder="random" style="width:110px"></label>
         <button class="primary" id="btLive" title="You play your deck against the AI">Play</button>
         <button class="primary" id="btPlay" title="Watch the AI play both decks">Simulate</button>
@@ -104,7 +101,14 @@ async function renderBattle(deckId) {
     </div>`;
   const $ = (id) => view.querySelector('#' + id);
   const board = $('btBoard'), logEl = $('btLog'), scrub = $('btScrub');
-  const chosen = () => [Number($('btA').value), Number($('btB').value)];
+  // Random: one of the other decks for your deck's game (yours only when it is the only one), drawn once per game
+  const chosen = () => {
+    const a = Number($('btA').value), game = decks.find((d) => d.id === a)?.game;
+    if ($('btB').value !== 'random') return [a, Number($('btB').value)];
+    const same = decks.filter((d) => d.game === game), others = same.filter((d) => d.id !== a);
+    const from = others.length ? others : same;
+    return [a, from[Math.floor(Math.random() * from.length)].id];
+  };
   const gameKey = () => decks.find((d) => d.id === chosen()[0])?.game;
 
   let b = null, states = [], at = 0, timer = null, speed = 1, els = {}, zoneEls = {}, mid = null;
