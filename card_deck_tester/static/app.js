@@ -928,7 +928,7 @@ async function renderDeck(id, openCard) {
   view.querySelector('#deckFilter').oninput = filterCards;
   function showDeckCard(t) {
     showCardFrom(view.querySelectorAll('#deckCards [data-card]:not([hidden])'), t, (x) => ({ game: deck.game, id: x.dataset.card }),
-      { issuesFor: (cid) => cardIssues[cid], chinCtx: editing ? { deckId: id } : undefined });     // Edit mode: Lab's Find a replacement
+      { issuesFor: (cid) => cardIssues[cid], chinCtx: { deckId: id } });     // a card of this deck: Lab's Find a replacement
   }
   clearSearch();
   await refresh();
