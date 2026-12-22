@@ -85,3 +85,56 @@ def test_sync_row_takes_cardhubs_exact_id_over_a_lookup(hub):
     asyncio.run(collection.store_cardhub_row("http://hub", Gardens(), row(3), None))
     asyncio.run(collection.store_cardhub_row("http://hub", Gardens(), {**row(1), "id": 6, "garden_id": None}, None))
     assert [r["card_id"] for r in stored()] == ["g-7", "looked-up"]
+
+
+def test_down_queues_then_flush_sends_in_order(hub, monkeypatch):
+    sent, replies = hub
+    g = Gardens()
+    monkeypatch.setattr(collection.games, "get", lambda key: g)
+    replies.append((503, {}))
+    assert asyncio.run(collection.adjust_cardhub(g, "g-7", 1)) == "queued"
+    # with one waiting, the next change queues behind it without trying card-hub
+    assert asyncio.run(collection.adjust_cardhub(g, "g-7", 1)) == "queued"
+    assert len(sent) == 1
+    assert collection.owned_counts("gardens") == {"g-7": 2}
+    assert [w["delta"] for w in collection.outbox()] == [1, 1]
+
+    replies += [(200, {"action": "added_new", "card": row(1)}), (200, {"action": "added", "card": row(2)})]
+    assert asyncio.run(collection.flush_outbox()) == {"sent": 2, "waiting": 0}
+    assert [b["delta"] for b in sent[1:]] == [1, 1]
+    assert collection.owned_counts("gardens") == {"g-7": 2}
+    assert stored()[0]["quantity"] == 2
+
+
+def test_flush_keeps_a_refused_change_with_its_reason_and_goes_on(hub, monkeypatch):
+    sent, replies = hub
+    g = Gardens()
+    monkeypatch.setattr(collection.games, "get", lambda key: g)
+    with db.connect() as c:
+        c.executemany("INSERT INTO outbox (game, card_id, name, delta) VALUES ('gardens', 'g-7', 'Sproutling', ?)", [(-1,), (1,)])
+    replies += [(400, {"error": "no plain owned copy of Sproutling to remove"}), (200, {"action": "added_new", "card": row(1)})]
+    assert asyncio.run(collection.flush_outbox()) == {"sent": 1, "waiting": 1}
+    [w] = collection.outbox()
+    assert (w["delta"], w["error"]) == (-1, "no plain owned copy of Sproutling to remove")
+    assert collection.owned_counts("gardens") == {"g-7": 1}   # a refused change no longer counts
+
+
+def test_flush_stops_while_cardhub_is_down(hub, monkeypatch):
+    sent, replies = hub
+    monkeypatch.setattr(collection.games, "get", lambda key: Gardens())
+    with db.connect() as c:
+        c.executemany("INSERT INTO outbox (game, card_id, name, delta) VALUES ('gardens', 'g-7', 'Sproutling', 1)", [(), ()])
+    replies.append((502, {}))
+    assert asyncio.run(collection.flush_outbox()) == {"sent": 0, "waiting": 2}
+    assert len(sent) == 1
+
+
+def test_a_card_synced_from_cardhub_is_described_as_cardhub_has_it(hub):
+    sent, replies = hub
+    with db.connect() as c:   # typed by hand in card-hub: not the game's own set name and number
+        c.execute("""INSERT INTO collection (game, source, source_id, card_id, name, set_name, card_number, quantity)
+                     VALUES ('gardens', 'cardhub', '3', 'g-7', 'Sproutling', 'Spring', '007', 1)""")
+    replies.append((200, {"action": "added", "card": {**row(2), "id": 3, "set_name": "Spring", "card_number": "007"}}))
+    asyncio.run(collection.adjust_cardhub(Gardens(), "g-7", 1))
+    assert (sent[0]["set_name"], sent[0]["card_number"], sent[0]["garden_id"]) == ("Spring", "007", "g-7")
+    assert [(r["card_id"], r["quantity"]) for r in stored()] == [("g-7", 2)]

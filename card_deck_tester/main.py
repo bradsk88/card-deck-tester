@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import battle, build, collection, db, game as games, versions
+from . import backups, battle, build, collection, db, game as games, versions
 from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text, parse_text
 from .hand import draw_opening_hand
@@ -23,6 +23,26 @@ STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 app = FastAPI(title="Card Deck Tester")
 db.init()
+_backup_task = None   # kept so the task isn't garbage-collected
+
+
+@app.on_event("startup")
+async def start_backups():
+    global _backup_task
+    _backup_task = asyncio.create_task(backups.run_daily())
+
+
+@app.get("/api/backups")
+def list_backups():
+    return backups.listing()
+
+
+@app.get("/api/backups/{name}")
+def download_backup(name: str):
+    p = backups.path_of(name)
+    if not p:
+        raise HTTPException(404, "no such backup")
+    return FileResponse(p, filename=name, media_type="application/octet-stream")
 
 
 def game_or_404(key):
@@ -129,6 +149,27 @@ async def adjust_collection(game_key: str, a: Adjust):
     except httpx.HTTPError as e:
         raise HTTPException(502, f"card-hub didn't answer: {e}")
     return {"action": action, "owned": collection.owned_counts(g.key).get(a.card_id, 0)}
+
+
+@app.get("/api/outbox")
+def get_outbox():
+    """Card - / + changes waiting for card-hub (it was down), oldest first; `error`: card-hub refused it."""
+    return collection.outbox()
+
+
+@app.post("/api/outbox/send")
+async def send_outbox(retry_refused: bool = True):
+    if retry_refused:
+        with db.connect() as conn:
+            conn.execute("UPDATE outbox SET error = NULL")
+    return {**await collection.flush_outbox(), "rows": collection.outbox()}
+
+
+@app.delete("/api/outbox/{row_id}")
+def drop_outbox(row_id: int):
+    with db.connect() as conn:
+        conn.execute("DELETE FROM outbox WHERE id = ?", (row_id,))
+    return collection.outbox()
 
 
 # --- Settings / collection -------------------------------------------------------------

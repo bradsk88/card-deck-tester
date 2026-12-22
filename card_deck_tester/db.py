@@ -70,6 +70,16 @@ CREATE TABLE IF NOT EXISTS dropped_decks (   -- source decks deleted here, so a 
   PRIMARY KEY (source, source_id)
 );
 
+CREATE TABLE IF NOT EXISTS outbox (          -- card - / + not sent to card-hub yet (it was down); sent in order
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game TEXT NOT NULL,
+  card_id TEXT NOT NULL,
+  name TEXT,
+  delta INTEGER NOT NULL,                     -- 1 or -1: a change, never a total, so a phone edit in card-hub stands
+  made_at TEXT NOT NULL DEFAULT (datetime('now')),
+  error TEXT                                  -- card-hub's reason when it refused this change on a later try
+);
+
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT

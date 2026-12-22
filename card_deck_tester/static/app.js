@@ -273,6 +273,7 @@ async function showCard(game, id, opts = {}) {
       try {
         const r = await api(`/api/games/${encodeURIComponent(list[at].game)}/collection/adjust`, { method: 'POST', body: { card_id: shown.id, delta: Number(own.dataset.own) } });
         shown.owned = r.owned;
+        if (r.action === 'queued') { toast("card-hub didn't answer: the change waits and is sent when it's back"); refreshOutbox(); }
       } catch (err) { toast(err.message); }
       if (c === shown) box.outerHTML = ownAdjust(shown);
       return;
@@ -1255,7 +1256,7 @@ async function pickMapping(rowId, name, game) {
 // --- Settings ------------------------------------------------------------------------
 
 async function renderSettings(focusGame) {
-  const [s, { plugins, unclaimed }] = await Promise.all([api('/api/settings'), api('/api/plugins')]);
+  const [s, { plugins, unclaimed }, bk] = await Promise.all([api('/api/settings'), api('/api/plugins'), api('/api/backups').catch(() => [])]);
   view.innerHTML = `<div class="panel" style="max-width:560px;margin-bottom:12px">
     <h2>Games</h2>
     ${plugins.length ? `<table><thead><tr><th>Game</th><th>Plugin</th><th>card-hub game</th></tr></thead><tbody>
@@ -1277,6 +1278,11 @@ async function renderSettings(focusGame) {
     <p><label>API token<br><input id="token" size="40" type="password" placeholder="${s.cardhub_token_set ? 'Saved (hidden). Paste a new one to replace it.' : 'Not set'}"></label></p>
     <div class="row"><button class="primary" id="save">Save</button><button id="test">Test connection</button></div>
     <p id="conn" class="sync-status">${s.cardhub_url && s.cardhub_token_set ? 'Checking connection…' : 'Not connected: set the URL and token.'}</p>
+  </div>
+  <div class="panel" style="max-width:560px;margin-top:12px">
+    <h2>Backups</h2>
+    <p class="muted">Daily, in <code>data/backups</code>; the last 14 are kept.</p>
+    ${bk.length ? `<ul class="backups">${bk.map((b) => `<li><a href="/api/backups/${encodeURIComponent(b.name)}" download>${esc(b.name)}</a> <span class="muted">${(b.size / 1048576).toFixed(1)} MB</span></li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}
   </div>`;
   const test = async () => {
     const el = view.querySelector('#conn');
@@ -1323,6 +1329,49 @@ async function route() {
 window.addEventListener('hashchange', route);
 api('/api/games').then((g) => { GAMES = g; }).catch(() => {}).finally(route);
 
+// The nav badge: card - / + changes waiting for card-hub (it was down); red when card-hub refused one
+async function refreshOutbox() {
+  const rows = await api('/api/outbox').catch(() => []), b = document.getElementById('outboxBadge');
+  b.hidden = !rows.length;
+  b.textContent = `${rows.length} waiting`;
+  b.classList.toggle('refused', rows.some((w) => w.error));
+  return rows;
+}
+
+function showOutbox(rows) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'outbox-dialog';
+  const draw = (rs) => {
+    if (!rs.length) return dlg.close();
+    dlg.innerHTML = `<h2>Waiting for card-hub</h2>
+      <table class="outbox">${rs.map((w) => `<tr><td class="delta">${w.delta > 0 ? '+1' : '−1'}</td><td>${esc(w.name || w.card_id)}
+        ${w.error ? `<div class="error-text">${esc(w.error)}</div>` : ''}</td><td class="muted">${esc(new Date(w.made_at.replace(' ', 'T') + 'Z').toLocaleString([], { hour: 'numeric', minute: '2-digit' }))}</td>
+        <td><button type="button" class="danger" data-drop="${w.id}" title="Don't send this change">Drop</button></td></tr>`).join('')}</table>
+      <div class="dialog-actions"><button type="button" class="primary" id="outboxSend">Send now</button></div>
+      <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
+  };
+  draw(rows);
+  dlg.addEventListener('click', async (e) => {
+    if (e.target.closest('.dialog-x')) return dlg.close();
+    const d = e.target.closest('[data-drop]');
+    if (d) return draw(await api(`/api/outbox/${d.dataset.drop}`, { method: 'DELETE' }));
+    const send = e.target.closest('#outboxSend');
+    if (!send) return;
+    send.disabled = true;
+    const r = await api('/api/outbox/send', { method: 'POST' }).catch((err) => { toast(err.message); return null; });
+    if (r) {
+      toast(r.rows.length ? `Sent ${r.sent}; ${r.rows.length} still waiting` : `Sent ${r.sent} to card-hub`);
+      draw(r.rows);
+    }
+    send.disabled = false;
+  });
+  dlg.addEventListener('close', () => { dlg.remove(); refreshOutbox(); });
+  document.body.appendChild(dlg);
+  dlg.showModal();
+}
+document.getElementById('outboxBadge').onclick = async () => showOutbox(await refreshOutbox());
+refreshOutbox();
+
 // On open, card-hub's cards sync in the background; a toast only when cards came or went
 (async () => {
   const s = await api('/api/settings').catch(() => null);
@@ -1333,6 +1382,7 @@ api('/api/games').then((g) => { GAMES = g; }).catch(() => {}).finally(route);
     st = await api('/api/collection/sync');
   }
   const r = st.last;
+  refreshOutbox();
   if (r && !r.ok) toast(r.error);
   else if (r && (r.added || r.removed)) toast(`card-hub: ${[r.added && `${r.added} new`, r.removed && `${r.removed} gone`].filter(Boolean).join(', ')}`);
 })().catch(() => {});

@@ -148,6 +148,8 @@ async def sync_cardhub(progress=lambda **kw: None, cards=True, decks=True):
     claims = {game_name_key(g.cardhub_game): g for g in games.games().values() if g.cardhub_game}
     result = {}
     if cards:
+        progress(phase="Sending waiting changes to card-hub", done=0, total=0)
+        result["outbox"] = await flush_outbox()
         result.update(await sync_cards(url, token, claims, progress))
     if decks:
         progress(phase="Importing decks from card-hub", done=0, total=0)
@@ -225,20 +227,80 @@ async def store_cardhub_row(url, g, c, prev):
         )
 
 
+class CardhubDown(Exception):
+    """card-hub didn't answer (or answered 5xx): the change waits in the outbox."""
+
+
 async def adjust_cardhub(game, card_id, delta):
-    """Add (delta 1) or remove (-1) one owned copy of a card in card-hub, then store the row it changed here.
-    -> card-hub's action ('added', 'added_new', 'removed', 'archived', ...)."""
+    """Add (delta 1) or remove (-1) one owned copy of a card in card-hub, then store the row it changed here. With
+    card-hub down it waits in the outbox, sent before the next sync. -> card-hub's action ('added', 'removed',
+    'archived', ...) or 'queued'."""
     url, token = cardhub_config()
     if not url or not token:
         raise ValueError("Set the card-hub URL and API token first (card-hub: Settings -> Personal API Token)")
     if not game.cardhub_game:
         raise ValueError(f"{game.label} cards aren't kept in card-hub")
-    name, set_name, number = await game.external_row(card_id)
+    with db.connect() as conn:
+        waiting = conn.execute("SELECT 1 FROM outbox LIMIT 1").fetchone()
+    if not waiting:
+        try:
+            return await send_adjust(url, token, game, card_id, delta)
+        except CardhubDown:
+            pass
+    try:
+        name = (await game.external_row(card_id))[0]
+    except Exception:   # the game's card data may be out of reach too
+        name = card_id
+    with db.connect() as conn:   # behind earlier waiting changes too, so they reach card-hub in order
+        conn.execute("INSERT INTO outbox (game, card_id, name, delta) VALUES (?, ?, ?, ?)", (game.key, card_id, name, delta))
+    return "queued"
+
+
+async def flush_outbox():
+    """Send the waiting changes in order. A refused one keeps card-hub's reason and the rest go on; card-hub down
+    stops the run. -> {sent, waiting}."""
+    url, token = cardhub_config()
+    with db.connect() as conn:
+        waiting = [dict(r) for r in conn.execute("SELECT * FROM outbox WHERE error IS NULL ORDER BY id")]
+    sent = 0
+    for w in waiting:
+        g = games.get(w["game"])
+        try:
+            if not g:
+                raise PermissionError(f"No game plugin for {w['game']}")
+            await send_adjust(url, token, g, w["card_id"], w["delta"])
+        except CardhubDown:
+            break
+        except (ValueError, PermissionError) as e:
+            with db.connect() as conn:
+                conn.execute("UPDATE outbox SET error = ? WHERE id = ?", (str(e), w["id"]))
+            continue
+        with db.connect() as conn:
+            conn.execute("DELETE FROM outbox WHERE id = ?", (w["id"],))
+        sent += 1
+    return {"sent": sent, "waiting": len(outbox())}
+
+
+def outbox():
+    with db.connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM outbox ORDER BY id")]
+
+
+async def send_adjust(url, token, game, card_id, delta):
+    with db.connect() as conn:   # a row synced from card-hub for this card: its own strings, so card-hub finds that row
+        mine = conn.execute("""SELECT name, set_name, card_number FROM collection WHERE source = 'cardhub' AND game = ?
+            AND card_id = ? ORDER BY status = 'wanted', quantity DESC LIMIT 1""", (game.key, card_id)).fetchone()
+    name, set_name, number = tuple(mine) if mine else await game.external_row(card_id)
     body = {"delta": delta, "name": name, "set_name": set_name, "card_number": number, "sport_or_game": game.cardhub_game}
     if game.cardhub_id_field:
         body[game.cardhub_id_field] = card_id
-    async with httpx.AsyncClient(timeout=15) as http:
-        res = await http.post(f"{url}/api/v1/cards/adjust", json=body, headers={"Authorization": f"Bearer {token}"})
+    try:
+        async with httpx.AsyncClient(timeout=15) as http:
+            res = await http.post(f"{url}/api/v1/cards/adjust", json=body, headers={"Authorization": f"Bearer {token}"})
+    except httpx.TransportError as e:
+        raise CardhubDown(str(e))
+    if res.status_code >= 500:
+        raise CardhubDown(f"card-hub said {res.status_code}")
     if res.status_code == 404:
         raise ValueError("This card-hub can't change cards yet (needs v1.0.8-rc5)")
     if res.status_code in (400, 401, 403, 409):
@@ -294,7 +356,12 @@ def owned_counts(game_key):
             f"SELECT card_id, SUM(quantity) AS qty FROM collection WHERE game = ? AND card_id IS NOT NULL AND {OWNED} GROUP BY card_id",
             (game_key,),
         ).fetchall()
-    return {r["card_id"]: r["qty"] for r in rows}
+        waiting = conn.execute("SELECT card_id, SUM(delta) AS d FROM outbox WHERE game = ? AND error IS NULL GROUP BY card_id",
+                               (game_key,)).fetchall()
+    counts = {r["card_id"]: r["qty"] for r in rows}
+    for w in waiting:   # changes still on their way to card-hub count already
+        counts[w["card_id"]] = max(counts.get(w["card_id"], 0) + w["d"], 0)
+    return {k: v for k, v in counts.items() if v}
 
 
 def rows():

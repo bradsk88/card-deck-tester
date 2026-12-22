@@ -475,3 +475,11 @@ dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: 
 .own-adjust { display: inline-flex; align-items: center; gap: .35rem; vertical-align: middle; }
 .own-adjust button { width: 1.6rem; height: 1.6rem; padding: 0; line-height: 1; border-radius: 50%; }
 .own-adjust b { min-width: 1ch; text-align: center; color: var(--text); }
+
+/* Nav badge: card changes waiting for card-hub; red when card-hub refused one */
+#outboxBadge { margin-left: auto; background: #3a3220; color: #f0c674; border: 1px solid #6b5a2a; border-radius: 999px; padding: .15rem .7rem; font-size: 12px; cursor: pointer; }
+#outboxBadge.refused { background: #3a2022; color: #ff8a8a; border-color: #7a2e33; }
+.outbox-dialog table.outbox { border-collapse: collapse; margin: .5rem 0 1rem; }
+.outbox-dialog td { padding: .35rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.outbox-dialog td.delta { font-weight: 600; }
+.outbox-dialog .dialog-actions { justify-content: center; }
