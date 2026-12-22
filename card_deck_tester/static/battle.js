@@ -291,15 +291,22 @@ async function renderBattle(deckId) {
     }
     // Picking your next Active after a Knock Out, or your first one at setup: your hand goes, and the cards to pick
     // from grow as big as they fit, in one line across the room your Active, Bench and hand had (there is no Active
-    // to leave room for)
+    // to leave room for); at setup the rest of your hand stays, smaller, in a line under them (it may tell you which
+    // to start with)
     const ko = koPick(s);
     board.classList.toggle('bt-ko', !!ko);
     if (ko) {
       for (const uid of s.z[seat][ko.hand]) delete place[uid];
       const r = zoneEls[`${seat}/${ko.tall}`].closest('.bt-tallrow').getBoundingClientRect(), gap = Math.round(16 * k);
-      const n = ko.uids.length, W = Math.floor(Math.min((r.width - gap * (n - 1)) / n, r.height / (1 + BULGE_TUCK) * 63 / 88)), H = btHeight(W);
-      const x0 = r.left - bb.left + (r.width - (n * W + (n - 1) * gap)) / 2, y0 = r.top - bb.top + (r.height - H * (1 + BULGE_TUCK)) / 2;
+      const rest = ko.rest, top = rest.length ? r.height * 0.66 : r.height;     // the rest of the hand: the bottom third
+      const n = ko.uids.length, W = Math.floor(Math.min((r.width - gap * (n - 1)) / n, (top - (rest.length ? gap : 0)) / (1 + BULGE_TUCK) * 63 / 88)), H = btHeight(W);
+      const x0 = r.left - bb.left + (r.width - (n * W + (n - 1) * gap)) / 2, y0 = r.top - bb.top + (top - H * (1 + BULGE_TUCK)) / 2;
       ko.uids.forEach((uid, i) => putTree(uid, Math.round(x0 + i * (W + gap)), Math.round(y0), W, 100 + i * 10, false, BULGE_TUCK));
+      if (rest.length) {
+        const m = rest.length, w = Math.floor(Math.min((r.width - gap * (m - 1)) / m, (r.height - top) * 63 / 88)), h = btHeight(w);
+        const x1 = r.left - bb.left + (r.width - (m * w + (m - 1) * gap)) / 2, y1 = r.top - bb.top + top + (r.height - top - h) / 2;
+        rest.forEach((uid, i) => putTree(uid, Math.round(x1 + i * (w + gap)), Math.round(y1), w, 100 + i * 10, false));
+      }
     }
     for (const [uid, el] of Object.entries(els)) {
       const pl = place[uid];
@@ -499,7 +506,7 @@ async function renderBattle(deckId) {
   const optionsNow = () => (live && !busy && at === states.length - 1 && b.pending ? b.pending.options : []);
   // You pick a card to fill your empty tall spot, from the cards in play (the next Active after a Knock Out) or from
   // your hand (setup: only the cards it can be, e.g. Basics): -> { tall, hand: zone keys, uids: the cards it can be,
-  // in their order on the table or in the hand }
+  // in their order on the table or in the hand, rest: the hand's other cards when it's from the hand }
   function koPick(s) {
     if (!b) return null;
     const tall = b.zones.find((z) => z.tall), hand = b.zones.find((z) => z.kind === 'hand');
@@ -510,7 +517,8 @@ async function renderBattle(deckId) {
     const inPlay = b.zones.filter((z) => z.area === tall.area && !z.tall && z.kind !== 'hand').flatMap((z) => s.z[seat][z.key]);
     const from = [inPlay, s.z[seat][hand.key]].find((list) => [...ids].every((u) => list.map(String).includes(u)));
     if (!from) return null;
-    return { tall: tall.key, hand: hand.key, uids: from.filter((u) => ids.has(String(u))) };
+    const rest = from === s.z[seat][hand.key] ? from.filter((u) => !ids.has(String(u))) : [];     // setup: the rest of the hand
+    return { tall: tall.key, hand: hand.key, uids: from.filter((u) => ids.has(String(u))), rest };
   }
   // Cards you can do something with glow
   function tableAsk() {
