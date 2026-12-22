@@ -414,15 +414,16 @@ async function renderBattle(deckId) {
   // `n`: what that use did (an attack's damage), in a circle on the label once its `flips` (coins) have landed on it;
   // `to`: the card it hit: as the spotlight shrinks away the circle flies to that card's damage counter. `others`: the
   // damage the same use did to other cards ([{uid, n}]: to itself, to a Benched card), a smaller circle each beside that
-  // card's picture, under the first one; they fly to their cards too, and each card they land on flashes
+  // card's picture, under the first one; they fly to their cards too, and each card they land on flashes. `calc`: how
+  // the game got `n` (e.g. "50×2"), shown in the circle first, turning into `n` before it flies
   const AWAY = 350;
-  function reveal(uid, after, label, n, flips = [], to = null, others = []) {
+  function reveal(uid, after, label, n, flips = [], to = null, others = [], calc = null) {
     const box = board.querySelector('.bt-show'), card = b.cards[b.pieces[uid].card];
     if (card.image) new Image().src = card.image;     // loading while what comes before it plays
     const IN = 400, landed = flips.length ? IN + coinsLand(flips.length) : 300;
     later(after, () => {
       box.innerHTML = (card.image ? `<img src="${esc(card.image)}" alt="${esc(card.name)}">` : `<span>${esc(card.name)}</span>`)
-        + (label ? `<b class="bt-show-label">${esc(label)}${n !== undefined ? `<i class="bt-show-n" hidden>${n}</i>` : ''}</b>` : '')
+        + (label ? `<b class="bt-show-label">${esc(label)}${n !== undefined ? `<i class="bt-show-n" hidden>${esc(calc || String(n))}</i>` : ''}</b>` : '')
         + (others.length ? `<div class="bt-show-others">${others.map((o) => { const c = b.cards[b.pieces[o.uid].card];
           return `<span class="bt-show-o${o.uid === uid ? ' self' : b.pieces[o.uid].owner === b.pieces[uid].owner ? ' own' : ''}" data-uid="${o.uid}" hidden>${c.image
             ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<em>${esc(c.name)}</em>`}<i class="bt-show-n">${o.n}</i></span>`; }).join('')}</div>` : '');
@@ -432,8 +433,14 @@ async function renderBattle(deckId) {
     if (flips.length) later(after + IN, () => coins(flips, box));
     const pop = (c) => { c.hidden = false; c.animate([{ transform: 'scale(0)' }, { transform: 'scale(1.3)' }, { transform: 'scale(1)' }], { duration: 300, easing: 'ease-out' }); };
     if (n !== undefined) later(after + landed, () => { const c = box.querySelector('.bt-show-n'); if (c) pop(c); });
+    if (calc && n !== undefined) later(after + landed + 900 + 250 * others.length, () => {
+      const c = box.querySelector('.bt-show-label > .bt-show-n');
+      if (!c) return;
+      c.textContent = n;
+      c.animate([{ transform: 'rotate(6deg) scale(1)' }, { transform: 'rotate(6deg) scale(1.35)' }, { transform: 'rotate(6deg) scale(1)' }], { duration: 300, easing: 'ease-out' });
+    });
     others.forEach((o, i) => later(after + landed + 250 * (i + 1), () => { const c = box.querySelector(`.bt-show-o[data-uid="${o.uid}"]`); if (c) pop(c); }));
-    const end = Math.max(after + 2000, after + landed + 250 * others.length + (flips.length ? coinTimes(flips.length).hold : 1200)), away = Math.round(AWAY / speed);
+    const end = Math.max(after + 2000, after + landed + 250 * others.length + (calc ? 900 : 0) + (flips.length ? coinTimes(flips.length).hold : 1200)), away = Math.round(AWAY / speed);
     later(end, () => {
       const c = box.querySelector('.bt-show-label > .bt-show-n'), badge = to && els[to]?.querySelector('.bt-marks');
       if (c && !c.hidden && badge && !els[to].hidden) fly(c, badge, away);
@@ -507,10 +514,10 @@ async function renderBattle(deckId) {
         setTimeout(() => t.animate([{ filter: 'none' }, { filter: 'brightness(1.8) sepia(1) hue-rotate(-50deg) saturate(4)' }, { filter: 'none' }], { duration: dur() }), dur() * 0.6);
       }); }
       else if (op.op === 'reveal' && op === spot) {
-        need = reveal(op.uid, need, op.label, op.n, flips, hitOn, others);
+        need = reveal(op.uid, need, op.label, op.n, flips, hitOn, others, op.calc);
         spot = null;
       } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
-        need = op.label ? reveal(op.uid, need, op.label, op.n, [], hitOn, others) : glide(op.uid, need, before);
+        need = op.label ? reveal(op.uid, need, op.label, op.n, [], hitOn, others, op.calc) : glide(op.uid, need, before);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
           els[uid]?.animate([{ transform: 'none' }, { transform: 'translate(-5px, 2px) rotate(-4deg)' }, { transform: 'translate(5px, -2px) rotate(4deg)' }, { transform: 'none' }], { duration: dur(), iterations: 2 });

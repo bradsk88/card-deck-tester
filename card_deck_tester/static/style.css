@@ -352,6 +352,7 @@ button.link:hover { text-decoration: underline; }
   display: flex; align-items: center; justify-content: center; background: #d32f2f; border: 3px solid #fff; color: #fff; font-size: 26px;
   font-style: normal; font-weight: 800; transform: rotate(6deg); box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); }
 .bt-show-n[hidden] { display: none; }
+.bt-show-label > .bt-show-n { white-space: nowrap; }
 .bt-show-n.bt-fly { position: absolute; z-index: 10000; pointer-events: none; min-width: 0; transform-origin: center; }
 /* the damage the same attack did to other cards (itself, a Benched card): that card's picture with its circle, down the right edge */
 .bt-show-others { position: absolute; left: calc(100% + 14px); top: 44px; display: flex; flex-direction: column; gap: 14px; }
