@@ -299,6 +299,27 @@ async function showCard(game, id, opts = {}) {
   if (list.length > 1) document.addEventListener('keydown', onKey);
   dlg.addEventListener('close', () => { document.removeEventListener('keydown', onKey); dlg.remove(); });
   dlg.showModal();
+  centerOnBoard(dlg);
+}
+
+// On the battle page a dialog sits over the middle of the table, not of the window: a window taller than the table
+// put it on the table's bottom edge. Kept inside the window; placed again as it or the window changes size
+function centerOnBoard(dlg) {
+  const board = document.getElementById('btBoard');
+  if (!board || !board.isConnected || !dlg.open) return;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+  const place = () => {
+    if (!dlg.open) return;
+    const r = board.getBoundingClientRect(), w = dlg.offsetWidth, h = dlg.offsetHeight;
+    Object.assign(dlg.style, { margin: '0', inset: 'auto',
+      left: `${clamp(r.left + (r.width - w) / 2, 8, innerWidth - w - 8)}px`,
+      top: `${clamp(r.top + (r.height - h) / 2, 8, innerHeight - h - 8)}px` });
+  };
+  place();
+  const ro = new ResizeObserver(place);
+  ro.observe(dlg); ro.observe(board);
+  addEventListener('resize', place);
+  dlg.addEventListener('close', () => { ro.disconnect(); removeEventListener('resize', place); }, { once: true });
 }
 
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
