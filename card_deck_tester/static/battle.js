@@ -182,7 +182,7 @@ async function renderBattle(deckId) {
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
     board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span></div>${side(seat)}
-      <div class="bt-banner" hidden></div><div class="bt-flips" hidden></div><div class="bt-show" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
+      <div class="bt-dim" hidden></div><div class="bt-banner" hidden></div><div class="bt-flips" hidden></div><div class="bt-show" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
     zoneEls = {};
     board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
     mid = board.querySelector('.bt-mid');
@@ -367,7 +367,7 @@ async function renderBattle(deckId) {
   function clearShows() {
     shows.forEach((x) => (typeof x === 'number' ? clearTimeout(x) : x.cancel()));     // timers, and the glides (animations)
     shows = [];
-    board.querySelectorAll('.bt-flips, .bt-show').forEach((x) => { x.hidden = true; });
+    board.querySelectorAll('.bt-flips, .bt-show, .bt-dim').forEach((x) => { x.hidden = true; });
   }
   const later = (ms, f) => shows.push(setTimeout(f, ms));
   // `badge` counts from `from` to `to`, one at a time, over `ms`: fast at first, slowing to the end (ease-out), but
@@ -422,7 +422,7 @@ async function renderBattle(deckId) {
   // the game got `n` (e.g. "50×2"), shown in the circle first, turning into `n` before it flies
   const AWAY = 350;
   function reveal(uid, after, label, n, flips = [], to = null, others = [], calc = null) {
-    const box = board.querySelector('.bt-show'), card = b.cards[b.pieces[uid].card];
+    const box = board.querySelector('.bt-show'), dim = board.querySelector('.bt-dim'), card = b.cards[b.pieces[uid].card];
     if (card.image) new Image().src = card.image;     // loading while what comes before it plays
     const IN = 400, landed = flips.length ? IN + coinsLand(flips.length) : 300;
     later(after, () => {
@@ -431,7 +431,8 @@ async function renderBattle(deckId) {
         + (others.length ? `<div class="bt-show-others">${others.map((o) => { const c = b.cards[b.pieces[o.uid].card];
           return `<span class="bt-show-o${o.uid === uid ? ' self' : b.pieces[o.uid].owner === b.pieces[uid].owner ? ' own' : ''}" data-uid="${o.uid}" hidden>${c.image
             ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<em>${esc(c.name)}</em>`}<i class="bt-show-n">${o.n}</i></span>`; }).join('')}</div>` : '');
-      box.hidden = false;
+      box.hidden = dim.hidden = false;     // the table dims behind it, so its own copy there draws the eye less
+      dim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200 });
       box.animate([{ opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }, { opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }], { duration: 200, easing: 'ease-out' });
     });
     if (flips.length) later(after + IN, () => coins(flips, box));
@@ -457,7 +458,9 @@ async function renderBattle(deckId) {
       }
       const out = box.animate([{ opacity: 1, transform: 'translate(-50%, -50%) scale(1)' }, { opacity: 0, transform: 'translate(-50%, -50%) scale(0.6)' }], { duration: away, easing: 'ease-in' });
       out.onfinish = () => { box.hidden = true; };
-      shows.push(out);
+      const undim = dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: away });     // full light again as the circles land
+      undim.onfinish = () => { dim.hidden = true; };
+      shows.push(out, undim);
     });
     return end + away;
   }

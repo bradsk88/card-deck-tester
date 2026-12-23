@@ -343,6 +343,8 @@ button.link:hover { text-decoration: underline; }
 .bt-coin3d .h { background: radial-gradient(circle at 35% 30%, #fff3b0, #e0b021 60%, #a77c0e); color: #5a4206; }
 .bt-coin3d .t { background: radial-gradient(circle at 35% 30%, #eef0f4, #a9afbb 60%, #6b717d); color: #343842; transform: rotateY(180deg); }
 .bt-flips-sum { color: var(--accent); font-weight: 700; font-size: 18px; min-height: 1.3em; }
+.bt-dim { position: absolute; inset: 0; z-index: 9997; background: rgba(0, 0, 0, 0.3); border-radius: inherit; pointer-events: none; }
+.bt-dim[hidden] { display: none; }
 .bt-show { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 9999; pointer-events: none;
   filter: drop-shadow(0 8px 30px rgba(0, 0, 0, 0.8)); }
 .bt-show img { display: block; height: min(70vh, 560px); border-radius: 14px; }
