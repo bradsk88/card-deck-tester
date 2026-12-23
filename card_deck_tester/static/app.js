@@ -211,7 +211,7 @@ async function showCard(game, id, opts = {}) {
       ${(c.details || []).map(([h, t]) => `<p>${h ? `<b>${esc(h)}</b><br>` : ''}${esc(t)}</p>`).join('')}
       <div class="dialog-actions">${acts?.length ? `<div class="card-moves">${acts.map((a, n) => (a.pick ? (a.pick.inline
           ? `<div class="card-pick"><b>${esc(a.pick.label)}</b><div class="pick-grid">${a.pick.items.map(pickTile).join('')}</div>${reportLink(a)}</div>`
-          : `<button type="button" data-pick="${n}">${esc(a.pick.label)}</button>${reportLink(a)}`)
+          : `<button type="button"${a.primary ? ' class="primary"' : ''} data-pick="${n}">${esc(a.pick.label)}</button>${reportLink(a)}`)
         : a.link ? reportLink(a)
         : a.bad ? `<button type="button" class="off bad" disabled>${esc(a.label)}</button>`
         : `<button type="button" class="${a.primary ? 'primary' : ''}${a.danger ? ' danger' : ''}${a.off ? ' off' : ''}"

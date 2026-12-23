@@ -697,8 +697,10 @@ async function renderBattle(deckId) {
       moves.sort((x, y) => y.id.startsWith('attack:') - x.id.startsWith('attack:'));
       const out = [], groups = {};
       for (const o of moves) {
-        if (!o.group || o.uids.length < 2) { out.push({ ...o }); continue; }
+        // every move you can make looks the same: none is the one to make
+        if (!o.group || o.uids.length < 2) { out.push({ ...o, primary: !o.off }); continue; }
         if (!groups[o.group]) out.push(groups[o.group] = { pick: { label: o.group, inline: held.includes(u), items: [] } });
+        if (!o.off) groups[o.group].primary = true;
         if (o.report) groups[o.group].report = o.report;     // a card this app can't play yet: its Report it link stays
         const t = b.cards[b.pieces[o.uids[1]].card];
         groups[o.group].pick.items.push({ id: o.id, name: t.name, image: t.image, off: o.off });
@@ -713,7 +715,7 @@ async function renderBattle(deckId) {
       const front = b.zones.some((z) => z.main && (states[at].z[seat][z.key] || []).map(String).includes(u));
       const stuck = front && moves.length && !moves.some((o) => o.id.startsWith('attack:') && !o.off);
       const end = (stuck || moves.some((o) => o.end)) && optionsNow().find((o) => o.id === 'end');
-      if (end) out.unshift({ id: end.id, label: end.label, primary: true, danger: true });     // the only move marked: none is the one to make
+      if (end) out.unshift({ id: end.id, label: end.label, primary: true, danger: true });
       return out;
     };
     const list = (held.includes(uid) ? held : [uid]).map((u) => ({ game: gameKey(), id: b.pieces[u].card, uid: u }));
