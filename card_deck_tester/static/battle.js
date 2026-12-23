@@ -713,9 +713,7 @@ async function renderBattle(deckId) {
       const front = b.zones.some((z) => z.main && (states[at].z[seat][z.key] || []).map(String).includes(u));
       const stuck = front && moves.length && !moves.some((o) => o.id.startsWith('attack:') && !o.off);
       const end = (stuck || moves.some((o) => o.end)) && optionsNow().find((o) => o.id === 'end');
-      if (end) out.unshift({ id: end.id, label: end.label, danger: true });
-      const firstOn = out.find((a) => !a.pick && !a.off && !a.link);
-      if (firstOn) firstOn.primary = true;
+      if (end) out.unshift({ id: end.id, label: end.label, primary: true, danger: true });     // the only move marked: none is the one to make
       return out;
     };
     const list = (held.includes(uid) ? held : [uid]).map((u) => ({ game: gameKey(), id: b.pieces[u].card, uid: u }));
