@@ -291,9 +291,10 @@ class Table:
             if x.tags and x.zone not in main:
                 self.tag(x, [])
 
-    def mark(self, piece, n):
+    def mark(self, piece, n, by=None):
+        """`piece` now has `n` marks; `by`: the tag on it that put them there (shown flying from that tag to its count)."""
         piece.marks = n
-        self._op({"op": "marks", "uid": piece.uid, "n": n})
+        self._op({"op": "marks", "uid": piece.uid, "n": n, **({"by": by} if by else {})})
 
     def hit(self, piece, target):
         """`piece` acts on `target` (shown as a lunge towards it)."""

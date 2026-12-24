@@ -203,6 +203,7 @@ async function renderBattle(deckId) {
   // A card's tags: a coin each (its longest word on one line), its colour from the game's look for it: an aura's colour,
   // blue for a shield, slate for a turn; and how they make it look (the game's `looks`): a shield bubble, turned, or an
   // aura of a colour (the first one)
+  const tagCoin = (el, tag) => [...el.querySelectorAll('.bt-tags span')].find((x) => x.title === tag);     // one tag's coin on a card
   function paintTags(el, tags) {
     const coin = (x) => { const l = b.looks?.[x]; return !l ? '#6b3fa0' : l === 'shield' ? '#2f7fc8' : ['left', 'right', 'upside-down'].includes(l) ? '#4a5a78' : l; };
     const tagsEl = el.querySelector('.bt-tags'), tagsNow = tags.join('\n');
@@ -629,8 +630,28 @@ async function renderBattle(deckId) {
         continue;
       }
       if (!el.classList.contains('bt-front') || now < was) { later(need, () => Object.assign(badge, { textContent: now, hidden: !now })); continue; }
-      count = Math.round(2000 / speed);
-      later(need, () => countUp(badge, was, now, count));
+      // put there by one of its tags (a state that hurts it, e.g. between turns): the count flies from that tag's coin
+      // to the badge first, which then counts up
+      const by = at > 0 && b.steps[at - 1].ops.find((o) => o.op === 'marks' && String(o.uid) === uid && o.by)?.by;
+      if (by && (tagCoin(el, by) || (before[uid].tags || '').split('\n').includes(by))) {
+        const away = Math.round(700 / speed), up = Math.round(2000 / speed);
+        later(need, () => {
+          const coin = tagCoin(el, by);
+          if (!coin) return countUp(badge, was, now, up);
+          const br = board.getBoundingClientRect(), r = coin.getBoundingClientRect(), c = document.createElement('i');
+          c.className = 'bt-show-n';
+          c.textContent = now - was;
+          Object.assign(c.style, { left: `${r.left - br.left + r.width / 2 - 29}px`, top: `${r.top - br.top + r.height / 2 - 29}px`, right: 'auto' });
+          board.appendChild(c);
+          fly(c, badge, away);
+          c.remove();
+          later(away, () => countUp(badge, was, now, up));
+        });
+        count = Math.max(count, away + up);
+        continue;
+      }
+      count = Math.max(count, Math.round(2000 / speed));
+      later(need, () => countUp(badge, was, now, Math.round(2000 / speed)));
     }
     need += count;
     if (play && at > 0 && states[at].winner !== undefined && states[at - 1].winner === undefined) later(need + 300, () => endScreen(states[at]));
