@@ -581,7 +581,11 @@ async function renderDecks() {
     location.hash = `#/deck/${id}`;
   };
   view.querySelector('#importDeck').onclick = () => openImportDialog();
-  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => { if (!e.target.closest('.deck-row-more, .row-menu, .deck-sel') && !document.querySelector('.row-menu')) location.hash = `#/deck/${p.dataset.id}`; }; });
+  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => {
+    if (e.target.closest('.deck-row-more, .row-menu, .deck-sel') || document.querySelector('.row-menu')) return;
+    if (e.shiftKey) { const x = p.querySelector('.deck-sel'); x.checked = !x.checked; return tick(x, true); }     // shift: a block, not the deck
+    location.hash = `#/deck/${p.dataset.id}`;
+  }; });
   // Ticked decks: a bar over the list to tag them together
   const bar = view.querySelector('.deck-selbar'), ticked = () => [...view.querySelectorAll('.deck-sel:checked')].map((x) => Number(x.closest('.deck-row').dataset.id));
   const showBar = () => {
@@ -590,7 +594,18 @@ async function renderDecks() {
     bar.querySelector('.deck-selcount').textContent = `${n} selected`;
     bar.querySelector('[data-tags="remove"]').disabled = !decks.some((d) => ticked().includes(d.id) && d.tags.length);
   };
-  view.querySelectorAll('.deck-sel').forEach((x) => { x.onchange = showBar; });
+  // shift-click: every deck between the last one ticked or unticked and this one takes this one's state
+  const boxes = [...view.querySelectorAll('.deck-sel')];
+  let last = null;
+  const tick = (x, shift) => {
+    if (shift && last && last !== x) {
+      const [i, j] = [boxes.indexOf(last), boxes.indexOf(x)].sort((m, n) => m - n);
+      boxes.slice(i, j + 1).forEach((y) => { y.checked = x.checked; });
+    }
+    last = x;
+    showBar();
+  };
+  boxes.forEach((x) => { x.onclick = (e) => tick(x, e.shiftKey); });
   bar.onclick = (e) => {
     const what = e.target.dataset.tags;
     if (what === 'clear') { view.querySelectorAll('.deck-sel').forEach((x) => { x.checked = false; }); return showBar(); }
