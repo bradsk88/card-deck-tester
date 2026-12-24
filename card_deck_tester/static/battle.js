@@ -659,6 +659,19 @@ async function renderBattle(deckId) {
   }
   // Cards to pick from (from the deck, or a Pokémon in play an effect picks): their pictures in a dialog, each one a click to take;
   // closing it (× or a click outside) leaves the choice in the panel, with a button to open it again
+  // a card up close in a battle: its "Report unexpected behaviour" link, with what replays this moment (seed, step,
+  // decks, and in a game you play your choices so far)
+  const oddReport = ({ uid }) => {
+    const url = b.cards[b.pieces[uid]?.card]?.odd;
+    if (!url) return null;
+    try {
+      const u = new URL(url), choices = live ? JSON.stringify(live.choices) : '';
+      const where = `Battle: seed ${b.seed}, step ${at} of ${states.length - 1}, ${b.names.join(' vs ')}`
+        + (live ? `\nChoices: ${choices.length <= 1500 ? choices : `${live.choices.length} (too many to list)`}` : '');
+      u.searchParams.set('body', `${u.searchParams.get('body').replace(/\n*$/, '')}\n\n${where}\n`);
+      return u.toString();
+    } catch { return url; }
+  };
   let pickDlg = null;
   function pickDialog(pending, open = true) {
     if (!pending) { if (pickDlg?.open) pickDlg.close(); return; }
@@ -670,7 +683,7 @@ async function renderBattle(deckId) {
         if (e.target === pickDlg || e.target.closest('.dialog-x')) return pickDlg.close();
         const info = e.target.closest('[data-info]');     // Details: the card up close (‹ › through them all); its × comes back here
         if (info) { const list = [...pickDlg.querySelectorAll('[data-info]')].map((x) => ({ game: gameKey(), id: b.pieces[x.dataset.info].card, uid: x.dataset.info }));
-          return showCard(gameKey(), b.pieces[info.dataset.info].card, { chins: false, list, at: list.findIndex((x) => x.uid === info.dataset.info) }); }
+          return showCard(gameKey(), b.pieces[info.dataset.info].card, { chins: false, list, at: list.findIndex((x) => x.uid === info.dataset.info), report: oddReport }); }
         const t = e.target.closest('[data-choice]');
         if (t && !t.disabled) { pickDlg.close(); liveStep(t.dataset.choice); }
       });
@@ -723,7 +736,7 @@ async function renderBattle(deckId) {
     };
     const list = (held.includes(uid) ? held : [uid]).map((u) => ({ game: gameKey(), id: b.pieces[u].card, uid: u }));
     const act = (id) => { if (aim) { aim = null; unhover(); } return liveStep(id); };
-    showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: act, actions, list, at: list.findIndex((e) => e.uid === uid) });
+    showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: act, actions, list, at: list.findIndex((e) => e.uid === uid), report: oddReport });
   }
   async function liveStep(choice) {
     pause();
@@ -933,7 +946,7 @@ async function renderBattle(deckId) {
       return liveStep(move.id);
     }
     pause();
-    showCard(gameKey(), b.pieces[el.dataset.uid].card);
+    showCard(gameKey(), b.pieces[el.dataset.uid].card, { report: oddReport, list: [{ game: gameKey(), id: b.pieces[el.dataset.uid].card, uid: el.dataset.uid }] });
   });
   const onResize = () => { if (b && document.body.contains(board)) fit(); };
   // ← and → step back and forward, as the step buttons do (not while typing, or while a card popup steps its own list)

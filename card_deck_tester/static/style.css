@@ -445,6 +445,7 @@ button.link:hover { text-decoration: underline; }
 /* A move onto another card: the cards it can go onto, as pictures (in the card dialog, or a dialog of their own) */
 .card-pick { display: flex; flex-direction: column; gap: 6px; }
 .card-pick .report-link { align-self: center; margin-top: 0; }     /* under the cards it can go onto */
+.corner-report { display: block; text-align: right; margin: 10px 0 0; }     /* bottom-right of a battle card popup, above its chin */
 .card-moves:has(.card-pick) { display: flex; width: 100%; }
 .pick-grid { display: grid; grid-template-columns: repeat(auto-fit, 120px); justify-content: center; gap: 10px; }
 .pick-dialog .pick-grid { width: min(660px, 80vw); }

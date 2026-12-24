@@ -220,10 +220,17 @@ async function showCard(game, id, opts = {}) {
         ? `<span class="add-pair"><button type="button" class="primary" id="cardAdd" title="Add a copy to the deck; stays open to keep looking">Add</button>
            <button type="button" id="cardAddClose" title="Add a copy to the deck and close">Add and close</button></span>
            <div class="muted card-add-status">${inDeckText(c.id)}</div>` : ''}</div>
-      ${opts.chins === false ? '' : chins(list[at].game, c, opts.chinCtx)}
+      ${cornerReport()}${opts.chins === false ? '' : chins(list[at].game, c, opts.chinCtx)}
       <button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>`;
     if (list.length > 1) preload(i);
   }
+  // opts.report(entry) -> url: "Report unexpected behaviour" in the corner, so a card with nothing to do still has a
+  // way to say so; not beside a move's own report link (one report line is enough)
+  const cornerReport = () => {
+    const url = opts.report?.(list[at]);
+    if (!url || acts?.some((a) => a.report)) return '';
+    return `<a class="report-link corner-report" href="${esc(url)}" target="_blank" rel="noopener" title="Something about this card wasn't right: open an issue">Report unexpected behaviour</a>`;
+  };
   const step = (d) => {
     const i = want + d;
     if (i < 0 || i >= list.length) return;
