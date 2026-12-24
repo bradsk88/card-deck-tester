@@ -200,6 +200,26 @@ async function renderBattle(deckId) {
     }
   }
 
+  // A card's tags: a coin each (its longest word on one line), its colour from the game's look for it: an aura's colour,
+  // blue for a shield, slate for a turn; and how they make it look (the game's `looks`): a shield bubble, turned, or an
+  // aura of a colour (the first one)
+  function paintTags(el, tags) {
+    const coin = (x) => { const l = b.looks?.[x]; return !l ? '#6b3fa0' : l === 'shield' ? '#2f7fc8' : ['left', 'right', 'upside-down'].includes(l) ? '#4a5a78' : l; };
+    const tagsEl = el.querySelector('.bt-tags'), tagsNow = tags.join('\n');
+    if (tagsEl.dataset.now !== tagsNow) {                // redrawn only when they change, so a coin pops in once
+      tagsEl.dataset.now = tagsNow;
+      const size = tags.length > 2 ? 30 : 36;     // % of the card's width
+      tagsEl.innerHTML = tags.map((x) => `<span style="--coin:${esc(coin(x))}; width:${size}cqw; font-size:${Math.min(7.5, (size - 5) / (0.6 * Math.max(...x.split(' ').map((w) => w.length))))}cqw" title="${esc(x)}">${esc(x)}</span>`).join('');
+    }
+    const looks = tags.map((x) => b.looks?.[x]).filter(Boolean);
+    el.classList.toggle('look-shield', looks.includes('shield'));
+    el.classList.toggle('look-left', looks.includes('left'));
+    el.classList.toggle('look-right', looks.includes('right'));
+    el.classList.toggle('look-flip', looks.includes('upside-down'));
+    const aura = looks.find((x) => !['shield', 'left', 'right', 'upside-down'].includes(x));
+    el.classList.toggle('look-aura', !!aura);
+    el.style.setProperty('--aura', aura || 'transparent');
+  }
   function draw(s, animate) {
     if (watch === 'current' && s.p != null && s.p !== seat) {   // the turn passed: swap sides, without sliding every card
       seat = s.p;
@@ -337,23 +357,7 @@ async function renderBattle(deckId) {
       // raised (or lowered) from what the card says: "110 + 50 HP", the change in blue
       const n = s.lim[uid] || 0, base = s.limBase[uid], more = base ? n - base : 0;
       lim.innerHTML = `${more ? `${base} <span class="bt-lim-more">${more > 0 ? '+' : '−'} ${Math.abs(more)}</span>` : n || ''}${b.limit_label ? ` ${esc(b.limit_label)}` : ''}`;
-      // a coin per tag (its longest word on one line), its colour from the game's look for it: an aura's colour, blue for a shield, slate for a turn
-      const coin = (x) => { const l = b.looks?.[x]; return !l ? '#6b3fa0' : l === 'shield' ? '#2f7fc8' : ['left', 'right', 'upside-down'].includes(l) ? '#4a5a78' : l; };
-      const tagsEl = el.querySelector('.bt-tags'), tagsNow = (front ? s.tags[uid] || [] : []).join('\n');
-      if (tagsEl.dataset.now !== tagsNow) {                // redrawn only when they change, so a coin pops in once
-        tagsEl.dataset.now = tagsNow;
-        const tags = front ? s.tags[uid] || [] : [], size = tags.length > 2 ? 30 : 36;     // % of the card's width
-        tagsEl.innerHTML = tags.map((x) => `<span style="--coin:${esc(coin(x))}; width:${size}cqw; font-size:${Math.min(7.5, (size - 5) / (0.6 * Math.max(...x.split(' ').map((w) => w.length))))}cqw" title="${esc(x)}">${esc(x)}</span>`).join('');
-      }
-      // how its tags make it look (the game's `looks`): a shield bubble, turned, or an aura of a colour (the first one)
-      const looks = (front ? s.tags[uid] || [] : []).map((x) => b.looks?.[x]).filter(Boolean);
-      el.classList.toggle('look-shield', looks.includes('shield'));
-      el.classList.toggle('look-left', looks.includes('left'));
-      el.classList.toggle('look-right', looks.includes('right'));
-      el.classList.toggle('look-flip', looks.includes('upside-down'));
-      const aura = looks.find((x) => !['shield', 'left', 'right', 'upside-down'].includes(x));
-      el.classList.toggle('look-aura', !!aura);
-      el.style.setProperty('--aura', aura || 'transparent');
+      paintTags(el, front ? s.tags[uid] || [] : []);
     }
     board.querySelectorAll('.bt-player').forEach((side) => side.classList.toggle('current', Number(side.dataset.p) === s.p));
     board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';
@@ -541,9 +545,17 @@ async function renderBattle(deckId) {
     at = Math.max(0, Math.min(states.length - 1, i));
     clearShows();
     const before = Object.fromEntries(Object.entries(els).map(([u, e]) => [u, { x: parseFloat(e.style.left), y: parseFloat(e.style.top), hidden: e.hidden,
-      marks: e.querySelector('.bt-marks').textContent }]));
+      marks: e.querySelector('.bt-marks').textContent, tags: e.querySelector('.bt-tags').dataset.now || '' }]));
     draw(states[at], true);
     let need = play && at > 0 ? effects(b.steps[at - 1], before) : 0;
+    // a card's tags (Poisoned, Paralyzed) change once its coins have landed and the attack shown up close has gone,
+    // with the damage counters, not as the step begins
+    if (play && need) for (const [uid, el] of Object.entries(els)) {
+      const now = el.querySelector('.bt-tags').dataset.now || '', was = before[uid].tags;
+      if (was === now) continue;
+      paintTags(el, was ? was.split('\n') : []);
+      later(need, () => paintTags(el, now ? now.split('\n') : []));
+    }
     // damage counters change once the attack (or card) shown up close has gone, not while it is up; on the front
     // card they then count up one at a time, always over 2 s, fast at first and slowing to the end (a big hit spins them)
     let count = 0;
