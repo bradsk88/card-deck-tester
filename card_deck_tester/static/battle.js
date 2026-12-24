@@ -655,7 +655,7 @@ async function renderBattle(deckId) {
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
     box.innerHTML = `${live.note ? `<p class="unresolved">${esc(live.note)}</p>` : ''}<p class="bt-prompt"><b>${esc(b.pending.prompt)}</b></p><div class="bt-opts">${body}</div><div class="row">${undo}</div>`;
   }
-  // Cards to pick from that aren't on view (e.g. from the deck): their pictures in a dialog, each one a click to take;
+  // Cards to pick from (from the deck, or a Pokémon in play an effect picks): their pictures in a dialog, each one a click to take;
   // closing it (× or a click outside) leaves the choice in the panel, with a button to open it again
   let pickDlg = null;
   function pickDialog(pending, open = true) {
@@ -674,9 +674,10 @@ async function renderBattle(deckId) {
       });
     }
     const none = !pending.options.some((o) => o.pick && !o.off);   // nothing to take (a search found nothing): OK is the move
-    const card = (o) => { const c = b.cards[b.pieces[o.uids[0]].card];
-      // the card's top 4/5 takes it, its bottom 1/5 shows it up close
-      return `<div class="bt-pickcell"><div class="bt-pickface"><button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="Take ${esc(c.name)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}</button>`
+    const card = (o) => { const c = b.cards[b.pieces[o.uids[0]].card], m = states[at].marks[o.uids[0]] || 0;
+      // the card's top 4/5 takes it, its bottom 1/5 shows it up close; a card in play keeps its damage counters
+      // and is named by its move ("Bring in X"), a card from the deck by "Take"
+      return `<div class="bt-pickcell"><div class="bt-pickface"><button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="${esc(o.short ? o.label : `Take ${c.name}`)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}${m ? `<span class="bt-marks">${m}</span>` : ''}</button>`
         + `<button type="button" class="bt-pickinfo" data-info="${esc(String(o.uids[0]))}" title="See ${esc(c.name)} up close">Details</button></div>${o.off ? `<small>${esc(o.off)}</small>` : ''}</div>`; };
     pickDlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button><h3>${esc(pending.prompt)}</h3>
       <div class="bt-pickgrid">${pending.options.filter((o) => o.pick).map(card).join('')}</div>
