@@ -558,11 +558,32 @@ async function renderBattle(deckId) {
     }
     // damage counters change once the attack (or card) shown up close has gone, not while it is up; on the front
     // card they then count up one at a time, always over 2 s, fast at first and slowing to the end (a big hit spins them)
+    // Taken off by a card that has just gone onto a pile in sight (a heal played from the hand, then discarded): what
+    // came off flies from the badge to that card, there
     let count = 0;
+    const piles = new Set(b.zones.filter((z) => z.kind === 'pile' && !z.hidden).map((z) => z.key));
+    const wentTo = (owner) => [b.steps[at - 1], b.steps[at - 2]].flatMap((st) => st?.ops || [])
+      .find((o) => o.op === 'move' && piles.has(o.zone) && b.pieces[o.uid].owner === owner && els[o.uid] && !els[o.uid].hidden)?.uid;
     if (play) for (const [uid, el] of Object.entries(els)) {
       const badge = el.querySelector('.bt-marks'), was = Number(before[uid].marks), now = Number(badge.textContent);
       if (was === now) continue;
       Object.assign(badge, { textContent: was, hidden: !was });
+      const to = now < was && !el.hidden && wentTo(b.pieces[uid].owner);
+      if (to) {
+        const away = Math.round(700 / speed);
+        later(need, () => {
+          const br = board.getBoundingClientRect(), r = badge.getBoundingClientRect(), c = document.createElement('i');
+          c.className = 'bt-show-n';
+          c.textContent = was - now;
+          Object.assign(c.style, { left: `${r.left - br.left}px`, top: `${r.top - br.top}px`, right: 'auto', height: `${Math.max(r.height, 40)}px`, minWidth: `${Math.max(r.width, 40)}px` });
+          board.appendChild(c);
+          fly(c, els[to].querySelector('.bt-marks'), away);
+          c.remove();
+          Object.assign(badge, { textContent: now, hidden: !now });
+        });
+        count = Math.max(count, away);
+        continue;
+      }
       if (!el.classList.contains('bt-front') || now < was) { later(need, () => Object.assign(badge, { textContent: now, hidden: !now })); continue; }
       count = Math.round(2000 / speed);
       later(need, () => countUp(badge, was, now, count));
