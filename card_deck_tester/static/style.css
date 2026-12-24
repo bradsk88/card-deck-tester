@@ -330,6 +330,7 @@ button.link:hover { text-decoration: underline; }
 .bt-lim { position: absolute; top: 40px; left: calc(100% + 6px); background: rgba(0, 0, 0, 0.8); color: #fff; font-weight: 700; font-size: 13px; border-radius: 10px;
   padding: 1px 8px; border: 1px solid #c9ccd6; white-space: nowrap; z-index: 1; }
 .bt-card.bt-front .bt-marks[hidden] + .bt-lim { top: 0; }
+.bt-lim-more { color: #6cb4ff; }
 .bt-banner { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 9999; background: rgba(0, 0, 0, 0.85); color: var(--accent);
   font-size: 20px; font-weight: 700; padding: 6px 24px; white-space: nowrap; border-radius: 10px; border: 2px solid var(--accent); pointer-events: none; }
 .bt-flips { position: absolute; left: 50%; transform: translate(-50%, -50%); z-index: 9998; background: rgba(0, 0, 0, 0.8); border: 2px solid var(--accent);

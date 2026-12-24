@@ -12,7 +12,7 @@ const btHeight = (w) => Math.round(w * 88 / 63);
 
 // The table after each step, from the start (all in the deck) through every op
 function btStates(b) {
-  let s = { z: [0, 1].map((p) => structuredClone(b.start[p])), att: {}, und: {}, marks: {}, lim: {}, tags: {}, turn: 0, p: null, winner: undefined };
+  let s = { z: [0, 1].map((p) => structuredClone(b.start[p])), att: {}, und: {}, marks: {}, lim: {}, limBase: {}, tags: {}, turn: 0, p: null, winner: undefined };
   const states = [s];
   const owner = (uid) => b.pieces[uid].owner;
   const lift = (uid) => {
@@ -46,7 +46,7 @@ function btStates(b) {
         const [za, ia] = where(op.a), [zb, ib] = where(op.b);
         if (za && zb) { za[ia] = op.b; zb[ib] = op.a; }
       } else if (op.op === 'marks') s.marks[op.uid] = op.n;
-      else if (op.op === 'limit') s.lim[op.uid] = op.n;
+      else if (op.op === 'limit') { s.lim[op.uid] = op.n; s.limBase[op.uid] = op.base; }
       else if (op.op === 'tags') s.tags[op.uid] = op.tags;
       else if (op.op === 'shuffle') s.z[op.p][op.zone] = [...op.order];
       else if (op.op === 'turn') { s.turn = op.n; s.p = op.p; }
@@ -334,7 +334,9 @@ async function renderBattle(deckId) {
       const front = !pl.hidden && [0, 1].some((p) => mainKeys.some((k) => s.z[p][k]?.includes(Number(uid)))), lim = el.querySelector('.bt-lim');
       el.classList.toggle('bt-front', front);
       lim.hidden = !(front && s.lim[uid]);
-      lim.textContent = `${s.lim[uid] || ''}${b.limit_label ? ` ${b.limit_label}` : ''}`;
+      // raised (or lowered) from what the card says: "110 + 50 HP", the change in blue
+      const n = s.lim[uid] || 0, base = s.limBase[uid], more = base ? n - base : 0;
+      lim.innerHTML = `${more ? `${base} <span class="bt-lim-more">${more > 0 ? '+' : '−'} ${Math.abs(more)}</span>` : n || ''}${b.limit_label ? ` ${esc(b.limit_label)}` : ''}`;
       // a coin per tag (its longest word on one line), its colour from the game's look for it: an aura's colour, blue for a shield, slate for a turn
       const coin = (x) => { const l = b.looks?.[x]; return !l ? '#6b3fa0' : l === 'shield' ? '#2f7fc8' : ['left', 'right', 'upside-down'].includes(l) ? '#4a5a78' : l; };
       const tagsEl = el.querySelector('.bt-tags'), tagsNow = (front ? s.tags[uid] || [] : []).join('\n');

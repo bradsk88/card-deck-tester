@@ -91,6 +91,8 @@ class Table:
         self.pending = None         # the choice the game stopped at: {"p", "prompt", "options", "unlisted"}
         self.limit = None           # plugin: piece -> the most marks it can take (e.g. hits), shown beside them
         self.limit_label = ""       # plugin: the word shown with it (e.g. "max")
+        self.limit_base = None      # plugin: piece -> its limit before anything added to it (e.g. what the card says), so
+                                    # a changed limit shows as "base + more"
         self.looks = {}             # plugin: tag -> how the card wearing it looks: "shield" (a glowing bubble), "left"/
                                     # "right" (turned a quarter), "upside-down", or a CSS colour (an aura of it)
         self.card_report = None     # plugin: Card -> {"report": url, "report_label": words} or None: a link on the card
@@ -134,9 +136,10 @@ class Table:
             for z in self.zones:
                 for piece in side[z.key] if z.tall else ():
                     n = self.limit(piece)
-                    if n and self._limits.get(piece.uid) != n:
-                        self._limits[piece.uid] = n
-                        out.append({"op": "limit", "uid": piece.uid, "n": n})
+                    base = self.limit_base(piece) if self.limit_base else None
+                    if n and self._limits.get(piece.uid) != (n, base):
+                        self._limits[piece.uid] = (n, base)
+                        out.append({"op": "limit", "uid": piece.uid, "n": n, **({"base": base} if base and base != n else {})})
         return out
 
     def _op(self, op):
