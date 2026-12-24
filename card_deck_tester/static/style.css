@@ -500,3 +500,22 @@ dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: 
 .outbox-dialog td { padding: .35rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .outbox-dialog td.delta { font-weight: 600; }
 .outbox-dialog .dialog-actions { justify-content: center; }
+/* the game's end (endScreen): over the whole table; a win in gold with confetti, a loss in steel blue over a greyed table */
+.bt-end { position: absolute; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  background: radial-gradient(circle at center, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.85)); }
+.bt-end[hidden] { display: none; }
+.bt-end-panel { position: relative; z-index: 1; text-align: center; padding: 28px 64px 32px; border-radius: 18px; background: rgba(12, 16, 24, 0.92);
+  border: 3px solid var(--accent); box-shadow: 0 0 60px rgba(245, 197, 66, 0.45); }
+.bt-end-panel h2 { margin: 0 0 6px; font-size: 96px; line-height: 1.1; font-weight: 900; letter-spacing: 2px; color: #f5c542;
+  text-shadow: 0 0 24px rgba(245, 197, 66, 0.8), 0 4px 0 #8a5a00; }
+.bt-end-panel p { margin: 0 0 22px; font-size: 18px; color: #ddd; }
+.bt-end-panel .bt-end-again { font-size: 18px; padding: 10px 28px; }
+.bt-end-x { position: absolute; top: 8px; right: 12px; background: none; border: none; color: #bbb; font-size: 28px; cursor: pointer; line-height: 1; }
+.bt-end-x:hover { color: #fff; }
+.bt-end.lose .bt-end-panel { border-color: #5b7fa6; box-shadow: 0 0 60px rgba(91, 127, 166, 0.4); }
+.bt-end.lose .bt-end-panel h2 { color: #9fb8d6; text-shadow: 0 0 18px rgba(91, 127, 166, 0.7), 0 4px 0 #2a3d55; }
+.bt-end.draw .bt-end-panel { border-color: #aaa; box-shadow: 0 0 40px rgba(255, 255, 255, 0.2); }
+.bt-end.draw .bt-end-panel h2 { color: #eee; text-shadow: 0 4px 0 #555; }
+.bt-lost .bt-card { filter: grayscale(1) brightness(0.7); transition: filter 0.8s; }
+.bt-confetti { position: absolute; left: 0; top: 0; width: 10px; height: 16px; border-radius: 2px; pointer-events: none; }
+.bt-ended .bt-banner { visibility: hidden; }

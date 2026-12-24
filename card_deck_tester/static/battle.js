@@ -182,7 +182,7 @@ async function renderBattle(deckId) {
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
     board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span></div>${side(seat)}
-      <div class="bt-dim" hidden></div><div class="bt-banner" hidden></div><div class="bt-flips" hidden></div><div class="bt-show" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
+      <div class="bt-dim" hidden></div><div class="bt-banner" hidden></div><div class="bt-end" hidden></div><div class="bt-flips" hidden></div><div class="bt-show" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
     zoneEls = {};
     board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
     mid = board.querySelector('.bt-mid');
@@ -540,10 +540,54 @@ async function renderBattle(deckId) {
     return need;
   }
 
+  // The game's end, reached playing forwards: over the whole table, a win in gold with confetti, a loss in steel blue
+  // over a greyed table, a draw plain; a watched game is a win for its winner. Play again (Watch again), ×, a click
+  // outside it: it goes, and the last step's banner stays
+  function endScreen(s) {
+    const box = board.querySelector('.bt-end');
+    const kind = s.winner === null ? 'draw' : live && s.winner !== seat ? 'lose' : 'win';
+    const title = { win: 'Victory!', lose: 'Defeat', draw: 'Draw' }[kind];     // the line under it (the game's reason) names who
+    box.className = `bt-end ${kind}`;
+    box.innerHTML = `<div class="bt-end-panel"><button type="button" class="bt-end-x" title="Close">×</button><h2>${esc(title)}</h2>`
+      + `<p>${esc([b.reason, s.turn ? `Turn ${s.turn}` : ''].filter(Boolean).join(' · '))}</p>`
+      + `<button type="button" class="primary bt-end-again">${live ? 'Play again' : 'Watch again'}</button></div>`;
+    box.hidden = false;
+    board.classList.toggle('bt-lost', kind === 'lose');
+    board.classList.add('bt-ended');     // the banner waits behind it
+    const panel = box.querySelector('.bt-end-panel');
+    box.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400 });
+    panel.animate(kind === 'lose'
+      ? [{ transform: 'translateY(-60px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1, offset: 0.6 }, { transform: 'translateX(-8px)', offset: 0.75 },
+        { transform: 'translateX(8px)', offset: 0.9 }, { transform: 'none', opacity: 1 }]
+      : [{ transform: 'scale(0.3)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }],
+    { duration: 700, easing: 'ease-out' });
+    if (kind === 'win') {     // confetti: pieces burst up from the middle, then tumble down past the bottom edge
+      const W = board.clientWidth, H = board.clientHeight, colours = ['#f5c542', '#ff6b6b', '#4dd0e1', '#81c784', '#ba68c8', '#ffffff'];
+      for (let i = 0; i < 120; i++) {
+        const c = document.createElement('i');
+        c.className = 'bt-confetti';
+        c.style.background = colours[i % colours.length];
+        box.appendChild(c);
+        const dx = (Math.random() - 0.5) * W * 1.1, up = H * (0.25 + Math.random() * 0.35), spin = (Math.random() - 0.5) * 1440;
+        const a = c.animate([{ transform: `translate(${W / 2}px, ${H / 2}px) rotate(0deg)`, opacity: 1 },
+          { transform: `translate(${W / 2 + dx * 0.6}px, ${H / 2 - up}px) rotate(${spin / 3}deg)`, opacity: 1, offset: 0.25 },
+          { transform: `translate(${W / 2 + dx}px, ${H + 40}px) rotate(${spin}deg)`, opacity: 0.9 }],
+        { duration: 2600 + Math.random() * 1600, delay: Math.random() * 250, easing: 'cubic-bezier(.2,.6,.4,1)', fill: 'forwards' });
+        a.onfinish = () => c.remove();
+      }
+    }
+  }
+  function endClose() {
+    const box = board?.querySelector('.bt-end');
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+    board?.classList.remove('bt-lost', 'bt-ended');
+  }
+
   // --- Moving through the game ---
   function goTo(i, play) {
     at = Math.max(0, Math.min(states.length - 1, i));
     clearShows();
+    endClose();
     const before = Object.fromEntries(Object.entries(els).map(([u, e]) => [u, { x: parseFloat(e.style.left), y: parseFloat(e.style.top), hidden: e.hidden,
       marks: e.querySelector('.bt-marks').textContent, tags: e.querySelector('.bt-tags').dataset.now || '' }]));
     draw(states[at], true);
@@ -589,6 +633,7 @@ async function renderBattle(deckId) {
       later(need, () => countUp(badge, was, now, count));
     }
     need += count;
+    if (play && at > 0 && states[at].winner !== undefined && states[at - 1].winner === undefined) later(need + 300, () => endScreen(states[at]));
     scrub.value = at;
     logEl.querySelectorAll('li.now').forEach((li) => li.classList.remove('now'));
     const li = logEl.querySelector(`li[data-i="${at - 1}"]`) || [...logEl.querySelectorAll('li')].filter((x) => Number(x.dataset.i) < at).pop();
@@ -959,6 +1004,13 @@ async function renderBattle(deckId) {
   });
   board.addEventListener('mouseleave', unhover);
   board.addEventListener('click', (e) => {
+    const end = e.target.closest('.bt-end');
+    if (end) {
+      e.stopPropagation();
+      if (e.target.closest('.bt-end-again')) { endClose(); if (live) { $('btSeed').value = ''; startLive(); } else { goTo(0); play(); } }
+      else if (e.target.closest('.bt-end-x') || !e.target.closest('.bt-end-panel')) endClose();
+      return;
+    }
     const next = e.target.closest('[data-next]');
     if (next) return liveStep(next.dataset.next);
     if (aim && !busy) {
