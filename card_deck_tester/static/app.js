@@ -567,8 +567,11 @@ async function renderDecks() {
       <select id="newGame" ${GAMES.length > 1 ? '' : 'hidden'}>${GAMES.map((g) => `<option value="${esc(g.key)}">${esc(g.label)}</option>`).join('')}</select>
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button>
       <button id="importDeck" ${GAMES.length ? '' : 'disabled'} title="Make decks from files saved with Export file">Import deck</button></div>
+    <div class="deck-selbar" hidden><b class="deck-selcount"></b><button class="small primary" data-tags="add">Add tag</button>
+      <button class="small" data-tags="remove">Remove tag</button><button class="small" data-tags="clear">Clear</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><div class="deck-row-name"><b>${esc(d.name)}</b><div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
+      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><input type="checkbox" class="deck-sel" title="Select" aria-label="Select ${esc(d.name)}">
+        <div class="deck-row-name"><b>${esc(d.name)}</b>${d.tags.length ? `<span class="deck-tags">${d.tags.map((t) => `<span class="deck-tag">${esc(t)}</span>`).join('')}</span>` : ''}<div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
         .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${analysisCell(d.analysis, gameOf(d.game))}</div>
         <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
@@ -578,7 +581,21 @@ async function renderDecks() {
     location.hash = `#/deck/${id}`;
   };
   view.querySelector('#importDeck').onclick = () => openImportDialog();
-  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => { if (!e.target.closest('.deck-row-more, .row-menu') && !document.querySelector('.row-menu')) location.hash = `#/deck/${p.dataset.id}`; }; });
+  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => { if (!e.target.closest('.deck-row-more, .row-menu, .deck-sel') && !document.querySelector('.row-menu')) location.hash = `#/deck/${p.dataset.id}`; }; });
+  // Ticked decks: a bar over the list to tag them together
+  const bar = view.querySelector('.deck-selbar'), ticked = () => [...view.querySelectorAll('.deck-sel:checked')].map((x) => Number(x.closest('.deck-row').dataset.id));
+  const showBar = () => {
+    const n = ticked().length;
+    bar.hidden = !n;
+    bar.querySelector('.deck-selcount').textContent = `${n} selected`;
+    bar.querySelector('[data-tags="remove"]').disabled = !decks.some((d) => ticked().includes(d.id) && d.tags.length);
+  };
+  view.querySelectorAll('.deck-sel').forEach((x) => { x.onchange = showBar; });
+  bar.onclick = (e) => {
+    const what = e.target.dataset.tags;
+    if (what === 'clear') { view.querySelectorAll('.deck-sel').forEach((x) => { x.checked = false; }); return showBar(); }
+    if (what) openTagDialog(what, ticked(), decks);
+  };
   squareRowMenus();
   // Each row's error and warning counts from its checks, filled in as they come back
   view.querySelectorAll('.deck-list .deck-row').forEach(async (row) => {
@@ -627,6 +644,36 @@ async function renderDecks() {
       };
     };
   });
+}
+
+// Add a tag to the ticked decks (one of the tags already used, or a new one), or take one of theirs off
+async function openTagDialog(what, ids, decks) {
+  const add = what === 'add';
+  const tags = add ? (await api('/api/deck-tags')).map((t) => t.tag)
+    : [...new Set(decks.filter((d) => ids.includes(d.id)).flatMap((d) => d.tags))].sort((a, b) => a.localeCompare(b));
+  const dlg = document.createElement('dialog');
+  dlg.className = 'tag-dialog';
+  dlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
+    <h2>${add ? 'Add a tag' : 'Remove a tag'} · ${ids.length} deck${ids.length === 1 ? '' : 's'}</h2>
+    <div class="tag-choices">${tags.map((t) => `<button type="button" class="deck-tag" data-tag="${esc(t)}">${esc(t)}</button>`).join('') || (add ? '' : '<p class="muted">No tags on these decks.</p>')}</div>
+    ${add ? '<div class="row tag-new"><input id="tagNew" placeholder="New tag" maxlength="40"><button type="button" class="primary" id="tagMake">Add</button></div>' : ''}`;
+  const done = async (tag) => {
+    try { await api(add ? '/api/deck-tags' : '/api/deck-tags/remove', { method: 'POST', body: { deck_ids: ids, tag } }); }
+    catch (err) { return toast(err.message); }
+    dlg.close();
+    renderDecks();
+  };
+  dlg.querySelectorAll('[data-tag]').forEach((b) => { b.onclick = () => done(b.dataset.tag); });
+  const make = dlg.querySelector('#tagMake'), input = dlg.querySelector('#tagNew');
+  if (make) {
+    make.onclick = () => { if (input.value.trim()) done(input.value); else input.focus(); };
+    input.onkeydown = (e) => { if (e.key === 'Enter') make.click(); };
+  }
+  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  input?.focus();
 }
 
 // --- Deck page ---------------------------------------------------------------------

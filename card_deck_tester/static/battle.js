@@ -68,12 +68,15 @@ async function renderBattle(deckId) {
   if (deckId && decks.some((d) => d.id === deckId)) saved = [deckId];
   const pick = (i) => (decks.find((d) => d.id === saved[i]) || decks[Math.min(i, decks.length - 1)]).id;
   const options = (sel) => decks.map((d) => `<option value="${d.id}"${d.id === sel ? ' selected' : ''}>${esc(d.name)}</option>`).join('');
+  // Random: <tag>: one of the decks with that tag, drawn again for each game
+  const tagged = [...new Set(decks.flatMap((d) => d.tags || []))].sort((x, y) => x.localeCompare(y));
+  const tagOptions = () => tagged.map((t) => `<option value="tag:${esc(t)}">Random: ${esc(t)}</option>`).join('');
 
   view.innerHTML = `
     <div class="bt-page">
       <div class="row bt-setup">
-        <label>You <select id="btA">${options(pick(0))}</select></label>
-        <label>Opponent <select id="btB"><option value="random" selected>Random</option>${options(null)}</select></label>
+        <label>You <select id="btA">${options(pick(0))}${tagOptions()}</select></label>
+        <label>Opponent <select id="btB"><option value="random" selected>Random</option>${tagOptions()}${options(null)}</select></label>
         <label>Seed <input id="btSeed" type="number" placeholder="random" style="width:110px"></label>
         <button class="primary" id="btLive" title="You play your deck against the AI">Play</button>
         <button class="primary" id="btPlay" title="Watch the AI play both decks">Simulate</button>
@@ -102,12 +105,16 @@ async function renderBattle(deckId) {
   const $ = (id) => view.querySelector('#' + id);
   const board = $('btBoard'), logEl = $('btLog'), scrub = $('btScrub');
   // Random: one of the other decks for your deck's game (yours only when it is the only one), drawn once per game
+  // ("Random: <tag>": one of that tag's decks, the opponent's from your deck's game and not yours when it can be)
+  const any = (list) => list[Math.floor(Math.random() * list.length)];
+  const withTag = (v) => decks.filter((d) => (d.tags || []).includes(v.slice(4)));
   const chosen = () => {
-    const a = Number($('btA').value), game = decks.find((d) => d.id === a)?.game;
-    if ($('btB').value !== 'random') return [a, Number($('btB').value)];
-    const same = decks.filter((d) => d.game === game), others = same.filter((d) => d.id !== a);
-    const from = others.length ? others : same;
-    return [a, from[Math.floor(Math.random() * from.length)].id];
+    const av = $('btA').value, a = av.startsWith('tag:') ? any(withTag(av)).id : Number(av), game = decks.find((d) => d.id === a)?.game;
+    const bv = $('btB').value;
+    if (bv !== 'random' && !bv.startsWith('tag:')) return [a, Number(bv)];
+    const same = (bv === 'random' ? decks : withTag(bv)).filter((d) => d.game === game), others = same.filter((d) => d.id !== a);
+    const from = others.length ? others : same.length ? same : [decks.find((d) => d.id === a)];
+    return [a, any(from).id];
   };
   const gameKey = () => decks.find((d) => d.id === chosen()[0])?.game;
 

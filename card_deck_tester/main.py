@@ -308,7 +308,45 @@ def list_decks():
             """SELECT d.*, COALESCE(SUM(dc.quantity), 0) AS card_count FROM decks d
                LEFT JOIN deck_cards dc ON dc.deck_id = d.id WHERE d.status IS NOT 'lab'
                GROUP BY d.id ORDER BY d.updated_at DESC""")]
-    return [{**d, "analysis": latest_analysis(d["id"])} for d in rows]
+        tags = {}
+        for r in conn.execute("SELECT deck_id, tag FROM deck_tags ORDER BY tag COLLATE NOCASE"):
+            tags.setdefault(r["deck_id"], []).append(r["tag"])
+    return [{**d, "analysis": latest_analysis(d["id"]), "tags": tags.get(d["id"], [])} for d in rows]
+
+
+class DeckTagIn(BaseModel):
+    deck_ids: list[int]
+    tag: str
+
+
+def clean_tag(tag):
+    tag = " ".join(tag.split())[:40]
+    if not tag:
+        raise HTTPException(400, "A tag needs a name")
+    return tag
+
+
+@app.get("/api/deck-tags")
+def list_deck_tags():
+    """Every tag with how many decks have it, by name."""
+    with db.connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT tag, COUNT(*) AS decks FROM deck_tags GROUP BY tag ORDER BY tag COLLATE NOCASE")]
+
+
+@app.post("/api/deck-tags")
+def add_deck_tag(t: DeckTagIn):
+    """`tag` on each of `deck_ids` (a new tag is made by using it)."""
+    tag = clean_tag(t.tag)
+    with db.connect() as conn:
+        conn.executemany("INSERT OR IGNORE INTO deck_tags (deck_id, tag) SELECT id, ? FROM decks WHERE id = ?", [(tag, i) for i in t.deck_ids])
+    return {"tag": tag}
+
+
+@app.post("/api/deck-tags/remove")
+def remove_deck_tag(t: DeckTagIn):
+    with db.connect() as conn:
+        conn.executemany("DELETE FROM deck_tags WHERE deck_id = ? AND tag = ?", [(i, t.tag) for i in t.deck_ids])
+    return {"tag": t.tag}
 
 
 @app.post("/api/decks")

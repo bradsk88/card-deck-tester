@@ -519,3 +519,15 @@ dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: 
 .bt-lost .bt-card { filter: grayscale(1) brightness(0.7); transition: filter 0.8s; }
 .bt-confetti { position: absolute; left: 0; top: 0; width: 10px; height: 16px; border-radius: 2px; pointer-events: none; }
 .bt-ended .bt-banner { visibility: hidden; }
+/* deck tags (Decks page): ticked decks get a bar to tag them together; a tag shows as a chip by the deck's name */
+.deck-sel { width: 18px; height: 18px; flex: none; margin: 0; cursor: pointer; }
+.deck-selbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 8px 14px; margin: 8px 0;
+  background: var(--panel, #1e2430); border: 1px solid var(--accent); border-radius: 8px; }
+.deck-selbar[hidden] { display: none; }
+.deck-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 10px; vertical-align: middle; }
+.deck-tag { display: inline-block; font-size: 12px; line-height: 1; padding: 4px 9px; border-radius: 999px; background: #2f4b6e; color: #dfe9f6; border: 1px solid #4a6c94; }
+button.deck-tag { cursor: pointer; font-size: 14px; padding: 6px 12px; }
+button.deck-tag:hover { background: #3b5f8a; }
+.tag-dialog { min-width: 360px; max-width: min(640px, 92vw); }
+.tag-choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.tag-new { margin-top: 16px; justify-content: center; }

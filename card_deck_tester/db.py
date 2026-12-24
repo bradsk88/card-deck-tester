@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS deck_cards (
   PRIMARY KEY (deck_id, card_id)
 );
 
+CREATE TABLE IF NOT EXISTS deck_tags (       -- words the person groups decks by (Random: <tag> in battles); kept here only
+  deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+  tag TEXT NOT NULL,
+  PRIMARY KEY (deck_id, tag)
+);
+
 CREATE TABLE IF NOT EXISTS deck_versions (  -- a deck as it was, before a change (see versions.py)
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
