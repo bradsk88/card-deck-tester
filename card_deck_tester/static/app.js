@@ -568,7 +568,7 @@ async function renderDecks() {
       <button class="primary" id="create" ${GAMES.length ? '' : 'disabled'}>Create deck</button>
       <button id="importDeck" ${GAMES.length ? '' : 'disabled'} title="Make decks from files saved with Export file">Import deck</button></div>
     <div class="deck-selbar" hidden><b class="deck-selcount"></b><button class="small primary" data-tags="add">Add tag</button>
-      <button class="small" data-tags="remove">Remove tag</button><button class="small" data-tags="clear">Clear</button></div>
+      <button class="small" data-tags="remove">Remove tag</button><button class="small" data-tags="clear">Clear</button><button class="small primary danger" data-tags="delete">Delete</button></div>
     <div class="deck-list">${decks.map((d) => `
       <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><input type="checkbox" class="deck-sel" title="Select" aria-label="Select ${esc(d.name)}">
         <div class="deck-row-name"><b>${esc(d.name)}</b>${d.tags.length ? `<span class="deck-tags">${d.tags.map((t) => `<span class="deck-tag">${esc(t)}</span>`).join('')}</span>` : ''}<div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
@@ -609,6 +609,7 @@ async function renderDecks() {
   bar.onclick = (e) => {
     const what = e.target.dataset.tags;
     if (what === 'clear') { view.querySelectorAll('.deck-sel').forEach((x) => { x.checked = false; }); return showBar(); }
+    if (what === 'delete') return openDeleteDialog(decks.filter((d) => ticked().includes(d.id)), 'delete-selection');
     if (what) openTagDialog(what, ticked(), decks);
   };
   squareRowMenus();
@@ -636,13 +637,15 @@ async function renderDecks() {
       menu.innerHTML = `<button data-do="analyze" title="${esc(aboutByTurn(g))}">Analyze ${esc(byTurn(g).toLowerCase())}</button>
         ${g.battles ? '<button data-do="battle" title="Play a test battle with this deck">Battle</button>' : ''}<button data-do="sync">Sync</button>
         <button data-do="export" title="Save this deck as a file that Import deck reads back">Export file</button>
-        <button data-do="status" title="Only active decks count as using your copies of a card">${draft ? 'Mark active' : 'Mark as draft'}</button>`;
+        <button data-do="status" title="Only active decks count as using your copies of a card">${draft ? 'Mark active' : 'Mark as draft'}</button>
+        <button data-do="delete" class="row-menu-danger">Delete</button>`;
       row.appendChild(menu);
       menu.onclick = async (e) => {
         const what = e.target.dataset.do;
         if (!what) return;
         menu.remove();
         if (what === 'sync') return openSyncDialog(id, renderDecks);
+        if (what === 'delete') { const d = decks.find((x) => x.id === Number(id)); return openDeleteDialog([d], d.name); }
         if (what === 'battle') { location.hash = `#/battle/${id}`; return; }
         if (what === 'export') { location.href = `/api/decks/${id}/export?download=1`; return; }
         if (what === 'status') {
@@ -659,6 +662,38 @@ async function renderDecks() {
       };
     };
   });
+}
+
+// Delete decks once `word` is typed (one deck: its name; the ticked ones: "delete-selection")
+function openDeleteDialog(gone, word) {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'tag-dialog delete-dialog';
+  const one = gone.length === 1 && word !== 'delete-selection';
+  dlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
+    <h2>Delete ${one ? `“${esc(gone[0].name)}”` : `${gone.length} deck${gone.length === 1 ? '' : 's'}`}?</h2>
+    ${one ? '' : `<ul class="delete-list">${gone.map((d) => `<li>${esc(d.name)}</li>`).join('')}</ul>`}
+    ${gone.some((d) => d.source === 'cardhub') ? '<p class="muted">Card-hub copies stay; syncs won\'t bring them back.</p>' : ''}
+    <label class="delete-word"><span>Type <b>${esc(word)}</b> to confirm</span><input id="delWord" autocomplete="off" spellcheck="false"></label>
+    <div class="dialog-actions"><button type="button" class="primary danger" id="delGo" disabled>Delete</button></div>
+    <p class="bad delete-out"></p>`;
+  const input = dlg.querySelector('#delWord'), go = dlg.querySelector('#delGo');
+  input.oninput = () => { go.disabled = input.value !== word; };
+  input.onkeydown = (e) => { if (e.key === 'Enter' && !go.disabled) go.click(); };
+  go.onclick = async () => {
+    go.disabled = input.disabled = true;
+    const failed = [];
+    for (const d of gone) {
+      try { await api(`/api/decks/${d.id}`, { method: 'DELETE' }); } catch (err) { failed.push(`${d.name}: ${err.message}`); }
+    }
+    if (failed.length) { dlg.querySelector('.delete-out').textContent = `Not deleted: ${failed.join('; ')}`; renderDecks(); return; }
+    dlg.close();
+    renderDecks();
+  };
+  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.appendChild(dlg);
+  dlg.showModal();
+  input.focus();
 }
 
 // Add a tag to the ticked decks (one of the tags already used, or a new one), or take one of theirs off

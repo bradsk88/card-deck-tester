@@ -531,3 +531,7 @@ button.deck-tag:hover { background: #3b5f8a; }
 .tag-dialog { min-width: 360px; max-width: min(640px, 92vw); }
 .tag-choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .tag-new { margin-top: 16px; justify-content: center; }
+.delete-list { max-height: 40vh; overflow: auto; margin: 8px 0 12px; padding-left: 20px; }
+.delete-word { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
+.delete-word input { font-family: monospace; }
+.row-menu .row-menu-danger { color: var(--error); }
