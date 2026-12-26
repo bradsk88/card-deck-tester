@@ -530,10 +530,10 @@ async function showBestDeck(game, card) {
   dlg.showModal();
 }
 
-// Build a deck around a card: the server grows a first deck from the collection (the card and its line, the checks'
-// suggestions, the resources the line uses, more copies, other owned cards that fit) and keeps it hidden while
+// Build a deck around a card: the server grows a first deck from the collection (the card and its line, the resources
+// the line uses, the checks' suggestions that suit them, more copies, other owned cards that fit) and keeps it hidden while
 // selection rounds improve it. Each round takes the collection's next best candidate (lab-candidates), trials it in
-// place of each deck card (not the card built around or its line), replays the best swap and the deck as it is on
+// place of each deck card (not the card built around or its line, nor a resource card unless it is one), replays the best swap and the deck as it is on
 // fresh games, and keeps the swap only if it wins by more than luck. A candidate that needs earlier cards (an
 // evolution line) comes in whole, in place of sets of as many cards from the ones the deck misses least. Thoroughness sets how many rounds.
 // A wizard: 1 the rounds; 2 a pick between two cards for each round whose best swap was neither better nor worse (the
@@ -698,7 +698,8 @@ async function showBuildDeck(game, card) {
         what.textContent = `Trying ${c.name} (${c.reason})`;
         const base = await go({});
         oppIds = base.opponents ? base.opponents.map((o) => o.id) : null;
-        const swaps = base.swaps.filter((sw) => !built.kept.includes(sw.id) && !ins.includes(sw.id));
+        // the deck's resource cards were set first: only another resource card takes one's place
+        const swaps = base.swaps.filter((sw) => !built.kept.includes(sw.id) && !ins.includes(sw.id) && (!sw.resource || c.resource));
         // A line of k cards goes in for k deck cards: sets of k from the cards the deck misses least, measured once
         // per deck (each card out alone, the same games) until a kept swap changes it
         const needAlone = k > 1 && !alone;

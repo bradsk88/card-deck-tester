@@ -62,6 +62,11 @@ class Game:
     def resource_label(self, resource):
         return resource
 
+    def card_kinds(self, card):
+        """The resource kinds `card` itself belongs to, for Deck Lab to keep a deck to its resources: a set (empty: it
+        fits any deck), or None if the game doesn't say (the card's costs decide)."""
+        return None
+
     async def get_card(self, card_id):
         """-> Card or None"""
         raise NotImplementedError

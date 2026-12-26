@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from .. import battle, db
 from .. import main as core
 from ..checks import check_deck
-from .build import build_deck, copy_cap, is_support, resource_share, support_share
+from .build import build_deck, copy_cap, fits_kinds, is_support, resource_share, support_share
 from .lines import trial_line
 
 router = APIRouter()
@@ -86,7 +86,7 @@ async def trial(deck_id: int, req: TrialRequest):
         out["opponents"] = listed
     brief = lambda c: {"id": c.id, "name": c.name, "image": c.image}
     out["measure"], out["card"] = g.measure, brief(card)
-    out["swaps"] = [{**brief(c), "qty": q} for c, q in rows if c.id != card.id]
+    out["swaps"] = [{**brief(c), "qty": q, "resource": bool((await g.rules_for(c)).provides)} for c, q in rows if c.id != card.id]
     if line is not None:
         out["line"] = [brief(c) for c in line]
     return out
@@ -186,7 +186,7 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
     card of the line (or, with `include_in_use`, any owned copy), and, for a resource card, that provide only what the deck's do; then another copy of each deck card that isn't a resource card, while owned
     copies and the copy limit allow; a quarter of the places go to owned support cards the deck lacks (`is_support`).
     -> [{id, name, image, reason, line: [{id, name}], prerequisites first, the card
-    last}]
+    last, resource: whether the card is a resource card}]
     With `random`: `limit` owned cards drawn at random instead, not in `exclude` (comma-separated ids), with a free
     copy and still under the copy limit, no ranking, filter or support share (Replace's "Try more")."""
     g, rows = await core.deck_rows(deck_id)
@@ -201,9 +201,11 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
     kinds = set().union(*(r.provides.resources for r in rules.values() if r.provides))
     cands = await g.get_cards([s["card_id"] for s in result["suggestions"]])
 
-    async def on_kind(cid):   # a resource card provides only what the deck's resource cards do (as the build keeps it)
-        p = cid in cands and (await g.rules_for(cands[cid])).provides
-        return not p or not kinds or p.resources <= kinds
+    async def on_kind(cid):   # as the build keeps it: a resource card provides only what the deck's resource cards do,
+        if cid not in cands:  # another card suits them (fits_kinds)
+            return True
+        r = await g.rules_for(cands[cid])
+        return (not kinds or r.provides.resources <= kinds) if r.provides else fits_kinds(g, cands[cid], r, kinds)
     out = [{"id": s["card_id"], "name": s["name"], "image": s["image"], "reason": s["reason"],
             "line": [{"id": x["card_id"], "name": x["name"]} for x in s["line"]]}
            for s in result["suggestions"]
@@ -224,7 +226,11 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
     support = [{"id": c.id, "name": c.name, "image": c.image, "reason": f"{g.support_label} not in the deck",
                 "line": [{"id": c.id, "name": c.name}]} for c in support][:max(1, limit // 4)]
     limit = max(1, limit)
-    return out[:limit - len(support)] + support if support else out[:limit]
+    out = out[:limit - len(support)] + support if support else out[:limit]
+    known = {**cands, **pool, **{c.id: c for c, _ in rows}}
+    for x in out:   # a resource card: the build's rounds swap it only for another resource card
+        x["resource"] = x["id"] in known and bool((await g.rules_for(known[x["id"]])).provides)
+    return out
 
 
 async def random_candidates(g, rows, owned, free, exclude, limit):

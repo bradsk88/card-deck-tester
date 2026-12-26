@@ -36,18 +36,29 @@ def support_share(decks):
     return sum(shares) / len(shares) if shares else 1 / 3
 
 
+def fits_kinds(game, card, rules, kinds):
+    """Whether a card that isn't a resource card suits a deck using resources `kinds`: the game says it is one of those
+    kinds or fits any deck (`Game.card_kinds`), or one of its costs names only resources of those kinds (a cost any
+    resource pays doesn't count, when the game says the card's own kinds). No `kinds` yet: any card."""
+    own = game.card_kinds(card)
+    if not kinds or own is None:
+        return not kinds or not rules.costs or any(cost.resources <= kinds for cost in rules.costs)
+    return not own or bool(own & kinds) or any(cost.resources and cost.resources <= kinds for cost in rules.costs)
+
+
 async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True, share=None, seen=(),
                      support=None, favour=None):
-    """A first deck around `card` from the collection: the card and its line, then the collection's best suggestions
-    (the deck checks' ranking) one copy each until about a third of the deck is different cards, then resource cards
-    for what the deck's costs need (`share` of the deck, default 1/4), then support cards (`is_support`: `support` of
+    """A first deck around `card` from the collection: the card and its line, then resource cards for what the line's
+    costs need (`share` of the deck, default 1/4; a line whose costs any resource pays: the card's own kinds,
+    `Game.card_kinds`), then the collection's best suggestions (the deck checks' ranking) one copy each until about a
+    third of the deck is different cards, then support cards (`is_support`: `support` of
     the deck, default 1/3; the ones more of the user's decks hold first, `favour` {card id: decks}, then the most
     owned, one copy of each in turn), then more copies of its cards, in the order they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
     [(deck name, qty, ...)]}, the other active decks) use. With `fill_uncapped`, a deck still short is topped up
     with resource cards that have no copy limit, owned or not, up to twice `share` (from the collection or `seen`, cards the user's decks
     hold). A card whose requirement has a `ratio` never has more copies than what that requirement's first route
-    names (no 4 of a card over 1 of what it grows from). The deck keeps to the resources the card and its line use: a suggestion that provides others, or whose
-    costs only others pay, is passed over. Every game limit is kept.
+    names (no 4 of a card over 1 of what it grows from). The deck keeps to the resources the card and its line use: a suggestion that provides others, or
+    that doesn't suit them (`fits_kinds`), is passed over. Every game limit is kept.
     -> {"cards": [(Card, qty)], "steps": [(Card, reason)], "size": n, "short": n}"""
     limits = game.limits
     size = deck_size(limits)
@@ -101,15 +112,21 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     for c in await trial_line(game, [], card):
         rules.setdefault(c.id, await game.rules_for(c))
         add(c, "The card to build around" if c.id == card.id else f"Needed for {card.name}", kept=True)
-    # The deck's resources: what the line's costs name (none: what the first suggestion with a cost names)
+    # The deck's resources: what the line's costs name (none: the card's own kinds; still none: what the first
+    # suggestion with a cost names)
     kinds = set().union(*(cost.resources for cid in deck for cost in rules[cid].costs))
     providers = [c for c in [*pool.values(), *spare] if rules[c.id].provides]
 
+    def own_kinds(c):   # a card's own kinds that some resource card provides
+        return {k for k in game.card_kinds(c) or () if any(k in rules[p.id].provides.resources for p in providers)}
+    if not kinds:
+        kinds = own_kinds(card)
+
     def on_kind(c):
         r = rules[c.id]
-        if r.provides and kinds and not r.provides.resources <= kinds:
-            return False
-        return not kinds or not r.costs or any(cost.resources <= kinds for cost in r.costs)
+        if r.provides:
+            return not kinds or r.provides.resources <= kinds
+        return fits_kinds(game, c, r, kinds)
 
     def seed_resources():   # one of each resource the deck uses, so the checks rank what it can pay for first
         for res in sorted(kinds):
@@ -119,7 +136,39 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
                     if add(c, f"{game.resource_label(res)} for the deck's costs"):
                         break
     seed_resources()
-    # 2. The collection's best suggestions for the deck so far, one copy each
+    # 2. Resource cards first, for the line's costs, most-needed resource first (its own kinds if its costs name none)
+    goal = round(size * (share if share is not None else .25))
+    have = lambda: sum(q for cid, q in deck.items() if rules[cid].provides)
+
+    def add_resources():
+        need = {}
+        for cid in deck:
+            for cost in rules[cid].costs:
+                for res in cost.resources:
+                    if not kinds or res in kinds:   # a card's off-kind costs (it has one the deck pays) need nothing
+                        need[res] = need.get(res, 0) + deck[cid]
+        for res in kinds - set(need):          # the card's own kinds, when its costs name none
+            need[res] = 1
+        weights = sorted(need.items(), key=lambda kv: -kv[1])
+        while have() < goal and weights:
+            grew = False
+            for res, w in weights:
+                if have() >= goal:
+                    break
+                target = goal * w / sum(x for _, x in weights)
+                got = sum(q for cid, q in deck.items() if rules[cid].provides and res in rules[cid].provides.resources)
+                if got >= target:
+                    continue
+                for c in sorted((p for p in providers if res in rules[p.id].provides.resources and on_kind(p)),
+                                key=lambda p: (copy_cap(limits, p) is not None, -avail.get(p.id, 0))):
+                    if add(c, f"{game.resource_label(res)} for the deck's costs"):
+                        grew = True
+                        break
+            if not grew:
+                break
+        return need
+    need = add_resources()
+    # 3. The collection's best suggestions for the deck so far, one copy each
     owned = [(c, rules[c.id]) for c in pool.values()]
 
     def take_suggestions(distinct):
@@ -134,37 +183,13 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
                         add(x, s["reason"])
                     if not kinds:
                         kinds.update(*(cost.resources for x in line for cost in rules[x.id].costs))
+                        kinds.update(*([] if kinds else map(own_kinds, line)))
                         seed_resources()
                     break
             else:
                 return
     take_suggestions(size // 3)
-    # 3. Resource cards for the deck's costs, most-needed resource first
-    need = {}
-    for cid in deck:
-        for cost in rules[cid].costs:
-            for res in cost.resources:
-                if not kinds or res in kinds:   # a card's off-kind costs (it has one the deck pays) need nothing
-                    need[res] = need.get(res, 0) + deck[cid]
-    goal = round(size * (share if share is not None else .25))
-    have = lambda: sum(q for cid, q in deck.items() if rules[cid].provides)
-    weights = sorted(need.items(), key=lambda kv: -kv[1])
-    while have() < goal and weights:
-        grew = False
-        for res, w in weights:
-            if have() >= goal:
-                break
-            target = goal * w / sum(x for _, x in weights)
-            got = sum(q for cid, q in deck.items() if rules[cid].provides and res in rules[cid].provides.resources)
-            if got >= target:
-                continue
-            for c in sorted((p for p in providers if res in rules[p.id].provides.resources and on_kind(p)),
-                            key=lambda p: (copy_cap(limits, p) is not None, -avail.get(p.id, 0))):
-                if add(c, f"{game.resource_label(res)} for the deck's costs"):
-                    grew = True
-                    break
-        if not grew:
-            break
+    need = add_resources()   # a deck whose resources only its suggestions named gets them now
     def meets(c):
         held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
         return all(any(all(sum(1 for x in held if cond.selector.matches(x)) >= cond.min for cond in route.conditions)
@@ -173,7 +198,7 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     favour = favour or {}
     goal_s = round(size * (support if support is not None else 1 / 3))
     held_s = lambda: sum(q for cid, q in deck.items() if is_support(rules[cid]))
-    picks = sorted((c for c in pool.values() if is_support(rules[c.id]) and meets(c)),
+    picks = sorted((c for c in pool.values() if is_support(rules[c.id]) and meets(c) and on_kind(c)),
                    key=lambda c: (-favour.get(c.id, 0), -avail.get(c.id, 0), c.name))
     grew = True
     while held_s() < goal_s and grew:

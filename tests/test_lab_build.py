@@ -31,6 +31,8 @@ CARDS = dict((c.id, (c, r)) for c, r in [
     creature("c5", "Bramblequeen", ("sun",), grows_from="Seedling"),   # nothing owned grows into it
     (Card("p1", "Grow Potion", "spell", tags={"spell"}), CardRules()),
     (Card("p2", "Seed Bag", "spell", tags={"spell"}), CardRules()),   # owned only where a test says so
+    creature("c6", "Puddlehop", ()),   # a Rain creature (KINDS) whose one cost any crystal pays
+    creature("c7", "Pebble", ()),      # fits any deck (KINDS: none)
     crystal("k1", "sun"),
     crystal("k2", "rain"),
 ])
@@ -164,3 +166,28 @@ def test_battle_gaps_lists_what_battles_dont_play_per_card(monkeypatch):
     assert asyncio.run(api.battle_gaps("garden-build", "c1,c2,c2,nope")) == {"c2": [{"text": "Its bloom isn't grown in test battles"}]}
     monkeypatch.setattr(game, "_games", {"garden-build": Garden()})
     assert asyncio.run(api.battle_gaps("garden-build", "c1,c2")) == {}
+
+
+KINDS = {"c1": {"sun"}, "c2": {"sun"}, "c3": {"rain"}, "c4": {"rain"}, "c5": {"sun"}, "c6": {"rain"}, "c7": set()}
+
+
+class KindGarden(Garden):
+    def card_kinds(self, card):
+        return KINDS.get(card.id)
+
+
+def test_build_sets_its_resources_first_and_keeps_to_their_kinds(monkeypatch):
+    """ptcg#52: the resource cards come in right after the card and its line, before any suggestion; a card of
+    another kind whose costs any resource pays stays out, one that fits any deck comes in (Game.card_kinds)."""
+    owned = {**OWNED, "c6": 3, "c7": 2}
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(owned))
+    built = asyncio.run(build_deck(KindGarden(), CARDS["c2"][0], {}, True, True, .25, [CARDS["k1"][0]]))
+    reasons = [why for _, why in built["steps"]]
+    first = next(i for i, why in enumerate(reasons) if not why.startswith(("The card", "Needed for")))
+    assert all("crystal" not in c.section or i >= first for i, (c, _) in enumerate(built["steps"]))
+    assert {c.section for c, _ in built["steps"][first:first + 5]} == {"crystal"}   # 1/4 of 20: 5 crystals first
+    have = counts(built)
+    assert "Puddlehop" not in have and have["Pebble"] == 2
+    assert "Ember" not in have   # a Rain creature: its any-crystal cost no longer brings it into a Sun deck
+    plain = counts(build(monkeypatch, owned=owned))
+    assert plain["Puddlehop"] == 3   # a game that doesn't say a card's kinds: its costs decide, as before
