@@ -535,17 +535,18 @@ async function showBestDeck(game, card) {
 // selection rounds improve it. Each round takes the collection's next best candidate (lab-candidates), trials it in
 // place of each deck card (not the card built around or its line, nor a resource card unless it is one), replays the best swap and the deck as it is on
 // fresh games, and keeps the swap only if it wins by more than luck. A candidate that needs earlier cards (an
-// evolution line) comes in whole, in place of sets of as many cards from the ones the deck misses least. Thoroughness sets how many rounds.
+// evolution line) comes in whole, in place of sets of as many cards from the ones the deck misses least. Rounds: up to one per different card owned (lab-owned), with the time the last build took per round.
 // A wizard: 1 the rounds; 2 a pick between two cards for each round whose best swap was neither better nor worse (the
 // person tailors the deck where the battles can't tell), one pair at a time, with a way back; 3 the whole deck, and
 // Create. Only Create makes the deck a draft; closing the dialog before that deletes it.
 const BUILD_GAMES = 10;   // games per swap in a round
 const BUILD_PAIRS = 6;    // most pairs step 2 asks about
-const buildRounds = (t) => 2 * t;
+const BUILD_ROUND_MS = 15000;   // a round's time before a build has measured one here (labBuildRoundMs)
+const BUILD_WARN_MIN = 60;      // longer than this: the setup warns
 async function showBuildDeck(game, card) {
   const battles = gameOf(game).battles;
   const inUse0 = localStorage.getItem('labBuildInUse') !== '0', fill0 = localStorage.getItem('labBuildFill') !== '0';
-  const t0 = Number(localStorage.getItem('labBuildThorough')) || 4;
+  const r0 = Number(localStorage.getItem('labBuildRounds')) || 8;
   const dlg = document.createElement('dialog');
   dlg.className = 'build-dialog lab-dialog high-risk';
   dlg.innerHTML = `${LAB_TAG}<h2>Build a deck around ${esc(card.name)}</h2>
@@ -553,7 +554,8 @@ async function showBuildDeck(game, card) {
     <div class="wiz-1">
     <div class="build-setup">
       <p class="muted">Builds a deck around ${esc(card.name)} from your collection${battles ? ', then improves it in test-battle rounds' : ''}; it appears as a draft.</p>
-      ${battles ? `<label>Thoroughness <input type="range" id="bThorough" min="1" max="10" value="${t0}"> <b id="bThoroughOut"></b></label>` : ''}
+      ${battles ? `<label>Rounds <input type="range" id="bThorough" min="1" max="${Math.max(r0, 20)}" value="${r0}"> <b id="bThoroughOut"></b></label>
+      <p class="trial-warn build-eta" hidden></p>` : ''}
       <label><input type="checkbox" id="bInUse" ${inUse0 ? 'checked' : ''}> Use cards already in your other decks</label>
       <label><input type="checkbox" id="bFill" ${fill0 ? 'checked' : ''}> Top up a short deck with resource cards that have no copy limit, even ones you don't own</label>
       <div class="dialog-actions"><button type="button" class="primary" id="bRun">Build the deck</button></div>
@@ -649,18 +651,25 @@ async function showBuildDeck(game, card) {
     const t = ev.target.closest('.card[data-id]');
     if (t) showCardFrom(t.closest('.wiz-1, .wiz-3').querySelectorAll('.card[data-id]'), t, (n) => ({ game, id: n.dataset.id }));
   });
+  // Rounds: up to one per different card owned; the time, from the last build's rounds (a guess before one)
   const showT = () => {
-    const r = buildRounds(Number($d('#bThorough').value));
-    $d('#bThoroughOut').textContent = `${r} selection rounds`;
+    const r = Number($d('#bThorough').value), mins = Math.max(1, Math.round(r * (Number(localStorage.getItem('labBuildRoundMs')) || BUILD_ROUND_MS) / 60000));
+    const time = mins < 120 ? `${mins} min` : `${Math.round(mins / 60)} h`;
+    $d('#bThoroughOut').textContent = `${r} · about ${time}`;
+    $d('.build-eta').hidden = mins <= BUILD_WARN_MIN;
+    $d('.build-eta').textContent = '⚠ Over an hour: Stop keeps the deck so far';
   };
-  if (battles) { $d('#bThorough').oninput = showT; showT(); }
+  if (battles) {
+    $d('#bThorough').oninput = showT; showT();
+    api(`/api/games/${encodeURIComponent(game)}/lab-owned`).then((o) => { $d('#bThorough').max = Math.max(1, o.cards); showT(); }).catch(() => {});
+  }
 
   $d('#bRun').onclick = async () => {
     const inUse = $d('#bInUse').checked, fill = $d('#bFill').checked;
-    const thorough = battles ? Number($d('#bThorough').value) : 0, rounds = buildRounds(thorough);
+    const rounds = battles ? Number($d('#bThorough').value) : 0;
     localStorage.setItem('labBuildInUse', inUse ? '1' : '0');
     localStorage.setItem('labBuildFill', fill ? '1' : '0');
-    if (battles) localStorage.setItem('labBuildThorough', thorough);
+    if (battles) localStorage.setItem('labBuildRounds', rounds);
     $d('.build-setup').hidden = true;
     const out = $d('.build-out');
     out.innerHTML = `<p class="muted build-head">Filling a first deck from your collection…</p>
@@ -759,6 +768,7 @@ async function showBuildDeck(game, card) {
     out.querySelector('#bStop')?.parentElement.remove();
     deck0 = await api(`/api/decks/${built.deck_id}`);
     const total = deck0.cards.reduce((t, x) => t + x.quantity, 0), playedRounds = out.querySelectorAll('.best-row:not(.skipped)').length;
+    if (playedRounds) localStorage.setItem('labBuildRoundMs', Math.round((performance.now() - started) / playedRounds));
     head.innerHTML = `<b>${esc(built.name)}</b> · ${total} of ${built.size} cards${rounds ? ` · ${kept.length} of ${playedRounds} round${playedRounds === 1 ? '' : 's'} changed it · ${Math.round((performance.now() - started) / 1000)} s` : ''}`;
     pairs = pairs.sort((a, b) => b.gain - a.gain).slice(0, BUILD_PAIRS);
     out.insertAdjacentHTML('beforeend', `${built.short ? `<p class="trial-warn">⚠ ${built.short} short: your collection has nothing more that fits${inUse ? '' : ' and is free'}.</p>` : ''}

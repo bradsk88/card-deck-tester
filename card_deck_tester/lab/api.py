@@ -168,6 +168,13 @@ async def lab_build(game_key: str, req: BuildRequest):
             "steps": [{"id": c.id, "name": c.name, "image": c.image, "reason": why} for c, why in built["steps"]]}
 
 
+@router.get("/api/games/{game_key}/lab-owned")
+def lab_owned(game_key: str):
+    """How many different cards the collection holds for the game: the most selection rounds Build around can use."""
+    g = core.game_or_404(game_key)
+    return {"cards": sum(1 for q in core.collection.owned_counts(g.key).values() if q > 0)}
+
+
 @router.get("/api/games/{game_key}/battle-gaps")
 async def battle_gaps(game_key: str, ids: str = ""):
     """What of each card (comma-separated `ids`) test battles don't play yet (`Game.battle_gaps`) -> {card id: [gap]};
