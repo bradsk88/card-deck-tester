@@ -540,3 +540,23 @@ button.deck-tag:hover { background: #3b5f8a; }
 .delete-word { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; }
 .delete-word input { font-family: monospace; }
 .row-menu .row-menu-danger { color: var(--error); }
+
+/* A deck's box art (boxArt): a card on the front, its art's colour (--box) on the side and top; no perspective */
+.box-slot { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.box3d { --box: #5a6272; display: inline-block; width: var(--w); height: var(--h); }
+.box3d-in { position: relative; display: block; width: 100%; height: 100%; transform-style: preserve-3d;
+  transform: rotateX(var(--tilt)) rotateY(var(--turn)); }
+.box3d-face { position: absolute; display: block; backface-visibility: hidden; }
+.box3d-front { inset: 0; transform: translateZ(calc(var(--d) / 2)); border-radius: 3px; overflow: hidden; background: var(--box); }
+.box3d-front img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.box3d-front .noimg { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 11px; color: #fff; text-align: center; }
+.box3d-side { top: 0; left: calc((var(--w) - var(--d)) / 2); width: var(--d); height: var(--h);
+  transform: rotateY(90deg) translateZ(calc(var(--w) / 2)); background: linear-gradient(90deg, var(--box), color-mix(in srgb, var(--box) 70%, #000)); }
+.box3d-top { left: 0; top: calc((var(--h) - var(--d)) / 2); width: var(--w); height: var(--d);
+  transform: rotateX(90deg) translateZ(calc(var(--h) / 2)); background: color-mix(in srgb, var(--box) 80%, #fff); }
+.deck-row-box { margin-left: -8px; }
+.deck-shared .shared-row { display: flex; align-items: flex-start; gap: 16px; padding: 0.5rem 0; }
+.deck-shared .shared-row + .shared-row { border-top: 1px solid var(--line); }
+.deck-shared .shared-deck { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--text); text-decoration: none; max-width: 160px; text-align: center; }
+.deck-shared .shared-deck:hover span { text-decoration: underline; }
+.deck-shared .deck-card-grid { flex: 1; }

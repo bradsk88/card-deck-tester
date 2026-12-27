@@ -550,6 +550,67 @@ function analysisCell(a, g) {
   </div>`;
 }
 
+// A deck's box art, drawn here: a box seen from above and to the side (no perspective), a card of the deck on its
+// front (`/api/deck-boxes` picks it) and the card art's main colour on its sides. `boxSlot(deck id, front width)`
+// reserves the box's room; `fillBoxes(root)` draws every slot in it once the picks load.
+const BOX_TURN = 30, BOX_TILT = 20, BOX_DEPTH = 0.3;   // degrees round, degrees down, depth as a share of the width
+function boxSize(w) {
+  const h = w * 88 / 63, d = w * BOX_DEPTH, rad = Math.PI / 180;
+  return [w * Math.cos(BOX_TURN * rad) + d * Math.sin(BOX_TURN * rad),
+    h * Math.cos(BOX_TILT * rad) + (w * Math.sin(BOX_TURN * rad) + d * Math.cos(BOX_TURN * rad)) * Math.sin(BOX_TILT * rad)].map(Math.ceil);
+}
+function boxSlot(deckId, w, cls = '') {
+  const [bw, bh] = boxSize(w);
+  return `<span class="box-slot ${cls}" data-box-deck="${deckId}" data-box-w="${w}" style="width:${bw}px;height:${bh}px"></span>`;
+}
+function boxArt(box, w) {
+  const h = Math.round(w * 88 / 63), d = Math.round(w * BOX_DEPTH);
+  return `<span class="box3d" style="--w:${w}px;--h:${h}px;--d:${d}px;--turn:${-BOX_TURN}deg;--tilt:${-BOX_TILT}deg" title="${esc(box.name)}"><span class="box3d-in">
+    <span class="box3d-face box3d-front">${box.image ? `<img src="${esc(box.image)}" alt="">` : `<span class="noimg">${esc(box.name)}</span>`}</span>
+    <span class="box3d-face box3d-side"></span><span class="box3d-face box3d-top"></span></span></span>`;
+}
+// The main colour of a card's art (its upper middle, not the frame): the busiest of 12 hues, weighted by how vivid
+// each pixel is; null when the image won't let a canvas read it (a photo from a host without CORS)
+const boxColors = JSON.parse(localStorage.getItem('boxColors') || '{}');
+function boxColor(url) {
+  if (boxColors[url]) return Promise.resolve(boxColors[url]);
+  return new Promise((done) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onerror = () => done(null);
+    img.onload = () => {
+      try {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 32;
+        const cx = cv.getContext('2d');
+        cx.drawImage(img, img.width * 0.1, img.height * 0.12, img.width * 0.8, img.height * 0.36, 0, 0, 32, 32);
+        const px = cx.getImageData(0, 0, 32, 32).data, bins = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+        for (let i = 0; i < px.length; i += 4) {
+          const [r, g, b] = [px[i], px[i + 1], px[i + 2]], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+          if (mx === mn) continue;
+          const hue = mx === r ? ((g - b) / (mx - mn) + 6) % 6 : mx === g ? (b - r) / (mx - mn) + 2 : (r - g) / (mx - mn) + 4;
+          const wgt = (mx - mn) / 255 * (mx / 255), bin = bins[Math.floor(hue * 2) % 12];
+          bin[0] += r * wgt; bin[1] += g * wgt; bin[2] += b * wgt; bin[3] += wgt;
+        }
+        const top = bins.reduce((x, y) => (y[3] > x[3] ? y : x));
+        const c = top[3] ? `rgb(${top.slice(0, 3).map((v) => Math.round(v / top[3])).join(',')})` : null;
+        if (c) { boxColors[url] = c; localStorage.setItem('boxColors', JSON.stringify(boxColors)); }
+        done(c);
+      } catch { done(null); }
+    };
+    img.src = url;
+  });
+}
+async function fillBoxes(root) {
+  const slots = [...root.querySelectorAll('[data-box-deck]')];
+  if (!slots.length) return;
+  const boxes = await api('/api/deck-boxes').catch(() => ({}));
+  for (const el of slots) {
+    const box = boxes[el.dataset.boxDeck] || { name: 'Empty deck' };
+    el.innerHTML = boxArt(box, +el.dataset.boxW);
+    if (box.image) boxColor(box.image).then((c) => { if (c) el.querySelector('.box3d')?.style.setProperty('--box', c); });
+  }
+}
+
 // The ⋯ button and the tick box's cell fill their row's height; CSS aspect-ratio doesn't size a stretched flex item, so
 // match the width here: the shortest row's height for all, so names and ⋯ line up down the list (a row with tags or
 // wrapped tall on a narrow screen is taller)
@@ -572,7 +633,7 @@ async function renderDecks() {
     <div class="deck-selbar" hidden><b class="deck-selcount"></b><button class="small primary" data-tags="add">Add tag</button>
       <button class="small" data-tags="remove">Remove tag</button><button class="small" data-tags="clear">Clear</button><button class="small primary danger" data-tags="delete">Delete</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><label class="deck-sel-hit" title="Select"><input type="checkbox" class="deck-sel" aria-label="Select ${esc(d.name)}"></label>
+      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><label class="deck-sel-hit" title="Select"><input type="checkbox" class="deck-sel" aria-label="Select ${esc(d.name)}"></label>${boxSlot(d.id, 24, 'deck-row-box')}
         <div class="deck-row-name"><b>${esc(d.name)}</b>${d.tags.length ? `<span class="deck-tags">${d.tags.map((t) => `<span class="deck-tag">${esc(t)}</span>`).join('')}</span>` : ''}<div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
         .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${analysisCell(d.analysis, gameOf(d.game))}</div>
         <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
@@ -625,6 +686,7 @@ async function renderDecks() {
     if (what) openTagDialog(what, ticked(), decks);
   };
   squareRowMenus();
+  fillBoxes(view);
   // Each row's error and warning counts from its checks, filled in as they come back
   view.querySelectorAll('.deck-list .deck-row').forEach(async (row) => {
     try {
@@ -746,6 +808,7 @@ async function renderDeck(id, openCard) {
     <div class="deck-page">
       <section>
         <div class="deck-header">
+          ${boxSlot(id, 40, 'deck-head-box')}
           <h2 id="deckTitle"></h2>
           <span class="muted" id="deckMeta"></span>
           <select id="deckStatus" title="Only active decks count as using your copies of a card; a draft counts only while you're looking at it">
@@ -774,6 +837,7 @@ async function renderDeck(id, openCard) {
         <div id="suggestions" class="suggestions"></div>
         <input type="search" id="deckFilter" class="deck-filter" placeholder="Filter deck cards" hidden>
         <div id="deckCards"></div>
+        <div id="deckShared"></div>
       </section>
       <aside class="panel deck-rules">
         <div id="tallies" class="deck-tallies"></div>
@@ -783,7 +847,7 @@ async function renderDeck(id, openCard) {
       </aside>
     </div>`;
 
-  let deck, flagged = {}, short = {}, cardIssues = {};
+  let deck, flagged = {}, short = {}, cardIssues = {}, sharedWith = new Map();   // other deck id: {name, cards: [{id, qty}]}
   let suggestions = {}, showAllSuggestions = false;   // suggestions by card id; the panel shows one row unless expanded
   let editing = false;
   let editStart = null;   // {card id: quantity} when Edit deck was clicked, for Discard changes
@@ -869,6 +933,20 @@ async function renderDeck(id, openCard) {
     }).join('') + '<p class="muted deck-filter-none" hidden>No cards in this deck match the filter.</p>';
     if (!deck.cards.length) view.querySelector('#deckCards').innerHTML = '<p class="muted">This deck is empty. Use <b>Edit deck</b> to add cards.</p>';
     filterCards();
+    renderShared();
+  }
+
+  // Shared with: per other active deck that holds copies this one needs too (the "shared" ribbon), its box and those cards
+  function renderShared() {
+    const box = view.querySelector('#deckShared'), w = innerWidth <= 700 ? 90 : 116;   // about the drawn size of the cards beside it
+    box.innerHTML = sharedWith.size ? `<div class="deck-section deck-shared"><h3>Shared with (${sharedWith.size})</h3>
+      ${[...sharedWith].map(([did, o]) => `<div class="shared-row">
+        <a class="shared-deck" href="#/deck/${did}" title="Open ${esc(o.name)}">${boxSlot(did, w)}<span>${esc(o.name)}</span></a>
+        <div class="deck-card-grid">${o.cards.map(({ id: cid, qty }) => { const c = deck.cards.find((x) => x.id === cid); return c ? `
+          <div class="deck-card-thumb" data-shared="${esc(cid)}" title="${esc(`${o.name} uses ${qty} ${c.name}`)}">
+            ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
+            <span class="deck-card-qty">×${qty}</span></div>` : ''; }).join('')}</div></div>`).join('')}</div>` : '';
+    fillBoxes(box);
   }
 
   // The filter hides (rather than re-draws) cards whose name lacks a typed word, so their images stay loaded;
@@ -894,6 +972,7 @@ async function renderDeck(id, openCard) {
     const sec = view.querySelector('#section');
     if (sec.options.length === 1) sec.insertAdjacentHTML('beforeend', gameOf(deck.game).sections.map((x) => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join(''));
     view.querySelector('#deckTitle').textContent = deck.name;
+    fillBoxes(view.querySelector('.deck-header'));   // its card can change with the deck
     view.querySelector('#deckStatus').value = deck.status === 'draft' ? 'draft' : 'active';
     const total = deck.cards.reduce((n, c) => n + c.quantity, 0);
     view.querySelector('#battle').hidden = !gameOf(deck.game).battles;
@@ -929,7 +1008,14 @@ async function renderDeck(id, openCard) {
 
   async function revalidate() {
     const v = await api(`/api/decks/${id}/validate`);
-    flagged = {}; short = {}; cardIssues = {};
+    flagged = {}; short = {}; cardIssues = {}; sharedWith = new Map();
+    for (const i of v.issues) if (i.rule === 'shared_copies') {   // the other decks this one shares copies with
+      for (const u of i.uses || []) {
+        if (!u.deck) continue;
+        if (!sharedWith.has(u.deck.id)) sharedWith.set(u.deck.id, { name: u.deck.name, cards: [] });
+        sharedWith.get(u.deck.id).cards.push({ id: i.cards[0], qty: u.qty });
+      }
+    }
     for (const i of v.issues) {           // outline the cards an error or warning is about
       if (i.level === 'info' || i.cards.length >= deck.cards.length) continue;   // whole-deck checks (e.g. size) outline nothing
       for (const cid of i.cards) (cardIssues[cid] ||= []).push(i);              // and list it in the card's popup
@@ -1020,7 +1106,7 @@ async function renderDeck(id, openCard) {
   }
 
   view.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],.card img,.card .noimg');
+    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],[data-shared],.card img,.card .noimg');
     if (!t) return;
     if (t.dataset.action === 'add') setQty(t.dataset.id, qtyOf(t.dataset.id) + 1);
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
@@ -1030,6 +1116,8 @@ async function renderDeck(id, openCard) {
       { inDeck: qtyOf, issuesFor: suggestionBar, onAdd: async (cid) => { await addEach(suggestions[cid]?.line.map((c) => c.card_id) || [cid]); return qtyOf(cid); } });
     else if (t.id === 'suggestToggle') { showAllSuggestions = !showAllSuggestions; fitSuggestions(); }
     else if (t.dataset.card) showDeckCard(t);
+    else if (t.dataset.shared) showCardFrom(t.closest('.shared-row').querySelectorAll('[data-shared]'), t, (x) => ({ game: deck.game, id: x.dataset.shared }),
+      { issuesFor: (cid) => cardIssues[cid] });
     else if (t.matches('.card img, .card .noimg')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }),
       { inDeck: qtyOf, issuesFor: resultIssues, onAdd: async (cid) => { await setQty(cid, qtyOf(cid) + 1); return qtyOf(cid); } });
   });

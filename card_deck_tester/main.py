@@ -13,7 +13,7 @@ from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import backups, battle, build, collection, db, game as games, versions
+from . import backups, battle, boxart, build, collection, db, game as games, versions
 from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text, parse_text
 from .hand import draw_opening_hand
@@ -312,6 +312,27 @@ def list_decks():
         for r in conn.execute("SELECT deck_id, tag FROM deck_tags ORDER BY tag COLLATE NOCASE"):
             tags.setdefault(r["deck_id"], []).append(r["tag"])
     return [{**d, "analysis": latest_analysis(d["id"]), "tags": tags.get(d["id"], [])} for d in rows]
+
+
+@app.get("/api/deck-boxes")
+async def deck_boxes():
+    """{deck id: {id, name, image}}: the card on the front of each deck's box art (`boxart.box_card`)."""
+    with db.connect() as conn:
+        decks = [dict(r) for r in conn.execute("SELECT id, game, notes FROM decks WHERE status IS NOT 'lab'")]
+        entries = {}
+        for r in conn.execute("SELECT deck_id, card_id, quantity FROM deck_cards"):
+            entries.setdefault(r["deck_id"], []).append((r["card_id"], r["quantity"]))
+    out = {}
+    for d in decks:
+        g = games.games().get(d["game"])
+        if not g or not entries.get(d["id"]):
+            continue
+        cards = await g.get_cards([cid for cid, _ in entries[d["id"]]])
+        rows = [(cards[cid], q, await g.rules_for(cards[cid])) for cid, q in entries[d["id"]] if cid in cards]
+        c = boxart.box_card(d["notes"], rows)
+        if c:
+            out[d["id"]] = {"id": c.id, "name": c.name, "image": c.image}
+    return out
 
 
 class DeckTagIn(BaseModel):
