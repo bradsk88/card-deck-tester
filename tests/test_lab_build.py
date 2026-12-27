@@ -58,10 +58,10 @@ class Garden(game.Game):
 OWNED = {"c5": 2, "c1": 3, "c2": 2, "c3": 3, "c4": 2, "p1": 3, "k1": 2, "k2": 4}
 
 
-def build(monkeypatch, others=None, include_in_use=True, seen=(), owned=OWNED, support=None, favour=None):
+def build(monkeypatch, others=None, include_in_use=True, owned=OWNED, support=None, favour=None):
     monkeypatch.setattr(collection, "owned_counts", lambda key: dict(owned))
     g = Garden()
-    return asyncio.run(build_deck(g, CARDS["c2"][0], others or {}, include_in_use, True, .25, seen, support, favour))
+    return asyncio.run(build_deck(g, CARDS["c2"][0], others or {}, include_in_use, .25, support, favour))
 
 
 def counts(built):
@@ -69,7 +69,7 @@ def counts(built):
 
 
 def test_build_keeps_the_card_its_line_and_its_resource(monkeypatch):
-    built = build(monkeypatch, seen=[CARDS["k1"][0]])
+    built = build(monkeypatch)
     have = counts(built)
     assert [c.name for c, _ in built["cards"][:2]] == ["Sproutling", "Thornback"]   # the line, prerequisite first
     assert "Rain Crystal" not in have and "Rainling" not in have   # the deck keeps to the line's Sun
@@ -78,10 +78,20 @@ def test_build_keeps_the_card_its_line_and_its_resource(monkeypatch):
     assert have["Sproutling"] == 3 and have["Thornback"] == 2 and have["Grow Potion"] == 3   # owned copies, cap 3
 
 
-def test_build_caps_resource_cards_at_twice_the_share(monkeypatch):
-    built = build(monkeypatch, seen=[CARDS["k1"][0]])
-    assert counts(built)["Sun Crystal"] == 10   # 2 owned, topped up (no copy limit) to twice 1/4 of 20
-    assert built["short"] == 0
+def test_build_takes_only_owned_cards(monkeypatch):
+    """dev, 2026-12-27: the Lab never puts in a card you don't own; too few owned leaves the deck short."""
+    built = build(monkeypatch)
+    assert counts(built)["Sun Crystal"] == 2    # the 2 owned, though it has no copy limit
+    assert built["short"] == 20 - sum(q for _, q in built["cards"]) > 0
+    owned = {k: v for k, v in OWNED.items() if k != "c1"}           # no Sproutling: Thornback's line can't be owned
+    monkeypatch.setitem(CARDS, "sx", (Card("sx", "Sproutling", "creature", tags={"creature"}), CardRules()))
+    monkeypatch.setattr(Garden, "search", lambda self, q: _found(q))
+    have = counts(build(monkeypatch, owned=owned))
+    assert "Sproutling" not in have and have["Thornback"] == 1   # the card itself still comes in
+
+
+async def _found(q):
+    return [c for c, _ in CARDS.values() if c.name == q]
 
 
 def test_build_without_cards_in_use_takes_only_free_copies(monkeypatch):
@@ -103,7 +113,7 @@ def test_build_takes_a_suggested_line_whole(monkeypatch):
     queen = creature("c8", "Thornqueen", ("sun",), grows_from="Thornback")
     monkeypatch.setitem(CARDS, "c8", queen)
     monkeypatch.setattr(collection, "owned_counts", lambda key: {"c1": 3, "c2": 2, "c8": 1, "k1": 2})
-    built = asyncio.run(build_deck(Garden(), CARDS["c1"][0], {}, True, True, .25, [CARDS["k1"][0]]))
+    built = asyncio.run(build_deck(Garden(), CARDS["c1"][0], {}, True, .25))
     have = counts(built)
     assert have["Thornqueen"] == 1 and have["Thornback"] == 2 and have["Sproutling"] == 3
     names = [c.name for c, _ in built["steps"]]
@@ -198,9 +208,9 @@ class KindGarden(Garden):
 def test_build_sets_its_resources_first_and_keeps_to_their_kinds(monkeypatch):
     """ptcg#52: the resource cards come in right after the card and its line, before any suggestion; a card of
     another kind whose costs any resource pays stays out, one that fits any deck comes in (Game.card_kinds)."""
-    owned = {**OWNED, "c6": 3, "c7": 2}
+    owned = {**OWNED, "c6": 3, "c7": 2, "k1": 6}
     monkeypatch.setattr(collection, "owned_counts", lambda key: dict(owned))
-    built = asyncio.run(build_deck(KindGarden(), CARDS["c2"][0], {}, True, True, .25, [CARDS["k1"][0]]))
+    built = asyncio.run(build_deck(KindGarden(), CARDS["c2"][0], {}, True, .25))
     reasons = [why for _, why in built["steps"]]
     first = next(i for i, why in enumerate(reasons) if not why.startswith(("The card", "Needed for")))
     assert all("crystal" not in c.section or i >= first for i, (c, _) in enumerate(built["steps"]))

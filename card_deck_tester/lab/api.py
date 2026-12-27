@@ -118,7 +118,6 @@ async def trial_opponents(deck_id, game):
 class BuildRequest(BaseModel):
     card_id: str
     include_in_use: bool = True   # use copies other active decks already hold
-    fill_uncapped: bool = True    # top a short deck up with resource cards that have no copy limit, owned or not
 
 
 @router.post("/api/games/{game_key}/lab-build")
@@ -135,10 +134,6 @@ async def lab_build(game_key: str, req: BuildRequest):
     with db.connect() as conn:
         conn.execute("DELETE FROM decks WHERE status = 'lab' AND updated_at < datetime('now', '-1 day')")
         mine = [r["id"] for r in conn.execute("SELECT id FROM decks WHERE game = ? AND status IS NULL", (g.key,))]
-    with db.connect() as conn:
-        held = [r["card_id"] for r in conn.execute(
-            "SELECT DISTINCT dc.card_id FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id WHERE d.game = ?", (g.key,))]
-    seen = list((await g.get_cards(held)).values())
     decks = []
     for i in mine:
         rows = (await core.deck_rows(i))[1]
@@ -148,8 +143,7 @@ async def lab_build(game_key: str, req: BuildRequest):
     for d in decks:
         for c, _, _ in d:
             favour[c.id] = favour.get(c.id, 0) + 1
-    built = await build_deck(g, card, others, req.include_in_use, req.fill_uncapped, resource_share(decks), seen,
-                             support_share(decks), favour)
+    built = await build_deck(g, card, others, req.include_in_use, resource_share(decks), support_share(decks), favour)
     name = card.name
     with db.connect() as conn:
         deck_id = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'lab')",

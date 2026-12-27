@@ -545,7 +545,7 @@ const BUILD_ROUND_MS = 15000;   // a round's time before a build has measured on
 const BUILD_WARN_MIN = 60;      // longer than this: the setup warns
 async function showBuildDeck(game, card) {
   const battles = gameOf(game).battles;
-  const inUse0 = localStorage.getItem('labBuildInUse') !== '0', fill0 = localStorage.getItem('labBuildFill') !== '0';
+  const inUse0 = localStorage.getItem('labBuildInUse') !== '0';
   const r0 = Number(localStorage.getItem('labBuildRounds')) || 8;
   const dlg = document.createElement('dialog');
   dlg.className = 'build-dialog lab-dialog high-risk';
@@ -557,7 +557,6 @@ async function showBuildDeck(game, card) {
       ${battles ? `<label>Rounds <input type="range" id="bThorough" min="1" max="${Math.max(r0, 20)}" value="${r0}"> <b id="bThoroughOut"></b></label>
       <p class="trial-warn build-eta" hidden></p>` : ''}
       <label><input type="checkbox" id="bInUse" ${inUse0 ? 'checked' : ''}> Use cards already in your other decks</label>
-      <label><input type="checkbox" id="bFill" ${fill0 ? 'checked' : ''}> Top up a short deck with resource cards that have no copy limit, even ones you don't own</label>
       <div class="dialog-actions"><button type="button" class="primary" id="bRun">Build the deck</button></div>
     </div>
     <div class="build-out"></div>
@@ -631,7 +630,7 @@ async function showBuildDeck(game, card) {
     const mine = new Map();
     for (const i of swapped) for (const x of pairs[i].ins) mine.set(x.id, `Your pick, in place of ${pairs[i].outs.map((o) => `one ${o.name}`).join(' and ')}`);
     $d('.wiz-3').innerHTML = `<p class="muted"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards${swapped.length ? ` · ${swapped.length} of your picks in it` : ''}</p>
-      ${total < built.size ? `<p class="trial-warn">⚠ ${built.size - total} short: your collection has nothing more that fits${localStorage.getItem('labBuildInUse') !== '0' ? '' : ' and is free'}. Create makes it as it is${localStorage.getItem('labBuildFill') !== '0' ? '' : '; "Top up a short deck" in step 1 fills it with resource cards'}.</p>` : ''}
+      ${total < built.size ? `<p class="trial-warn">⚠ ${built.size - total} short: your collection has nothing more that fits${localStorage.getItem('labBuildInUse') !== '0' ? '' : ' and is free'}. Create makes it as it is.</p>` : ''}
       ${built.issues.map((i) => `<p class="trial-warn">⚠ ${esc(i.message)}</p>`).join('')}
       <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile" data-gap-card="${esc(x.id)}">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div>${wantMark(x)}</div>`).join('')}</div>
       <div class="wiz-foot"><button type="button" data-go="2">‹ Back</button><button type="button" class="primary" id="bCreate">Create</button></div>`;
@@ -678,10 +677,9 @@ async function showBuildDeck(game, card) {
   }
 
   $d('#bRun').onclick = async () => {
-    const inUse = $d('#bInUse').checked, fill = $d('#bFill').checked;
+    const inUse = $d('#bInUse').checked;
     const rounds = battles ? Number($d('#bThorough').value) : 0;
     localStorage.setItem('labBuildInUse', inUse ? '1' : '0');
-    localStorage.setItem('labBuildFill', fill ? '1' : '0');
     if (battles) localStorage.setItem('labBuildRounds', rounds);
     $d('.build-setup').hidden = true;
     const out = $d('.build-out');
@@ -690,7 +688,7 @@ async function showBuildDeck(game, card) {
         <span class="best-what muted">Waiting</span><span class="best-gain"></span><div class="tr-progress"><i></i></div></li>`).join('')}</ol>
       ${rounds ? '<div class="wiz-foot wiz-foot-one"><button type="button" id="bStop">Stop and keep the deck so far</button></div>' : ''}`;
     try {
-      built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { card_id: card.id, include_in_use: inUse, fill_uncapped: fill } });
+      built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { card_id: card.id, include_in_use: inUse } });
     } catch (err) { out.innerHTML = `<p class="trial-warn">⚠ ${esc(err.message)}</p>`; return; }
     if (stop) return;
     const head = out.querySelector('.build-head');
