@@ -853,10 +853,10 @@ async function renderBattle(deckId) {
       // a card face up in a pile (e.g. played, now in the discard): the game's link to say it didn't do what it says
       const info = b.cards[b.pieces[u].card], pz = states[at].z[b.pieces[u].owner];
       if (info.report && b.zones.some((z) => z.kind === 'pile' && (pz[z.key] || []).map(String).includes(u))) out.push({ link: true, report: info.report, report_label: info.report_label });
-      // a card whose moves the game says only ending the turn gets past (e.g. no attacking yet), or your front card with
-      // moves but no attack it can use now (e.g. only moving it off the front): a red End turn first
+      // a card whose moves the game says only ending the turn gets past (e.g. no attacking yet), or your front card
+      // with no attack it can use now (only moving it off the front, or no move at all): a red End turn first
       const front = b.zones.some((z) => z.main && (states[at].z[seat][z.key] || []).map(String).includes(u));
-      const stuck = front && moves.length && !moves.some((o) => o.id.startsWith('attack:') && !o.off);
+      const stuck = front && !moves.some((o) => o.id.startsWith('attack:') && !o.off);
       const end = (stuck || moves.some((o) => o.end)) && optionsNow().find((o) => o.id === 'end');
       if (end) out.unshift({ id: end.id, label: end.label, primary: true, danger: true });
       return out;
