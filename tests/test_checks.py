@@ -296,6 +296,28 @@ def test_shared_copies_across_decks():
     assert shared_copies([(thorn, 3)], {"s-2": 2}, others) == []      # short on its own: the ownership warning says so
 
 
+def test_shared_with_pairs_decks_and_crowded_cards():
+    from card_deck_tester.checks import shared_with
+    sprout, thorn, queen = SPROUT[0], THORN[0], QUEEN[0]
+    # own 2 Sproutling, 2 Thornback, 1 Bramblequeen. Main uses 2 Thornback + 1 Bramblequeen: clashes with this deck.
+    # Sproutling: 1 here, 1 in Main, 1 in Side: any one pair fits, all three don't (crowded, not a clash)
+    others = {"s-1": [("Main", 1, 5), ("Side", 1, 6)], "s-2": [("Main", 2, 5)], "s-3": [("Main", 1, 5)]}
+    s = shared_with([(sprout, 1), (thorn, 1), (queen, 3)], {"s-1": 2, "s-2": 2, "s-3": 1}, others)
+    [main] = s["decks"]
+    assert (main["id"], main["name"], main["short"]) == (5, "Main", 2)
+    # Bramblequeen: 3 here but only 1 owned, so this deck can have 1 at most; Main holding it costs that 1
+    assert [(c["card_id"], c["here"], c["there"], c["owned"], c["short"]) for c in main["cards"]] == [
+        ("s-3", 3, 1, 1, 1), ("s-2", 1, 2, 2, 1)]                 # equally short: by name
+    [crowded] = s["crowded"]
+    assert (crowded["card_id"], crowded["short"], [d["name"] for d in crowded["decks"]]) == ("s-1", 1, ["Main", "Side"])
+    assert s["alongside"] == [{"id": 6, "name": "Side"}]          # Main clashes, so it isn't listed as fitting alongside
+
+    assert shared_with([(thorn, 1)], {"s-2": 3}, others) == {"decks": [], "crowded": [], "alongside": []}   # enough for both
+    # Main uses 5 Thornback of the 2 owned: only the 1 this deck uses has to move; the rest is Main's own shortfall
+    [main] = shared_with([(thorn, 1)], {"s-2": 2}, {"s-2": [("Main", 5, 5)]})["decks"]
+    assert main["short"] == 1
+
+
 def test_tallies_count_copies_per_selector():
     from card_deck_tester.checks import tallies
     from card_deck_tester.model import Card, Selector, Tally

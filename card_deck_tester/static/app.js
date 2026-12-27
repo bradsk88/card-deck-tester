@@ -847,7 +847,7 @@ async function renderDeck(id, openCard) {
       </aside>
     </div>`;
 
-  let deck, flagged = {}, short = {}, cardIssues = {}, sharedWith = new Map();   // other deck id: {name, cards: [{id, qty}]}
+  let deck, flagged = {}, short = {}, cardIssues = {}, shared = null;   // shared: the validate result's `shared` (checks.shared_with)
   let suggestions = {}, showAllSuggestions = false;   // suggestions by card id; the panel shows one row unless expanded
   let editing = false;
   let editStart = null;   // {card id: quantity} when Edit deck was clicked, for Discard changes
@@ -936,16 +936,31 @@ async function renderDeck(id, openCard) {
     renderShared();
   }
 
-  // Shared with: per other active deck that holds copies this one needs too (the "shared" ribbon), its box and those cards
+  // Shared with, pair by pair: each other active deck this one can't be built alongside (it holds copies this one
+  // needs), worst first, with the cards and how many copies short; then the cards short only with several decks
+  // built at once, beside the decks that build alongside this one on their own
   function renderShared() {
     const box = view.querySelector('#deckShared'), w = innerWidth <= 700 ? 90 : 116;   // about the drawn size of the cards beside it
-    box.innerHTML = sharedWith.size ? `<div class="deck-section deck-shared"><h3>Shared with (${sharedWith.size})</h3>
-      ${[...sharedWith].map(([did, o]) => `<div class="shared-row">
-        <a class="shared-deck" href="#/deck/${did}" title="Open ${esc(o.name)}">${boxSlot(did, w)}<span>${esc(o.name)}</span></a>
-        <div class="deck-card-grid">${o.cards.map(({ id: cid, qty }) => { const c = deck.cards.find((x) => x.id === cid); return c ? `
-          <div class="deck-card-thumb" data-shared="${esc(cid)}" title="${esc(`${o.name} uses ${qty} ${c.name}`)}">
-            ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
-            <span class="deck-card-qty">×${qty}</span></div>` : ''; }).join('')}</div></div>`).join('')}</div>` : '';
+    const s = shared || { decks: [], crowded: [], alongside: [] };
+    if (!s.decks.length && !s.crowded.length) { box.innerHTML = ''; return; }
+    const copies = (n) => `${n} cop${n === 1 ? 'y' : 'ies'}`;
+    const thumb = (c, cap, tip) => `
+      <div class="deck-card-thumb" data-shared="${esc(c.card_id)}" title="${esc(tip)}">
+        ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
+        <span class="deck-card-qty shared-short">−${c.short}</span><div class="shared-cap">${esc(cap)}</div></div>`;
+    const deckLink = (d, bw) => `<a class="shared-deck" href="#/deck/${d.id}" title="Open ${esc(d.name)}">${boxSlot(d.id, bw)}<span>${esc(d.name)}</span></a>`;
+    const rows = s.decks.map((o) => `<div class="shared-row">${deckLink(o, w)}<div class="shared-body">
+        <div class="shared-verdict"><b>Can't both be built</b> · ${copies(o.short)} short: build one, then move these to build the other</div>
+        <div class="deck-card-grid">${o.cards.map((c) => thumb(c, `${c.here} here · ${c.there} there · own ${c.owned}`,
+          `${deck.name} uses ${c.here} and ${o.name} uses ${c.there}, but you own ${c.owned}: ${c.short} short`)).join('')}</div></div></div>`);
+    if (s.crowded.length) {
+      const fits = s.alongside.map((d) => `<a href="#/deck/${d.id}">${esc(d.name)}</a>`);
+      rows.push(`<div class="shared-row">${s.alongside.length ? `<div class="shared-decks">${s.alongside.map((d) => deckLink(d, s.alongside.length > 1 ? Math.round(w * 0.6) : w)).join('')}</div>` : ''}
+        <div class="shared-body"><div class="shared-verdict">${fits.length ? `<b>Builds alongside</b> ${fits.join(', ')} · ` : ''}these run short only with three or more of your decks built at once:</div>
+        <div class="deck-card-grid">${s.crowded.map((c) => { const there = c.decks.reduce((n, d) => n + d.qty, 0); return thumb(c, `own ${c.owned} · all use ${c.here + there}`,
+          [`You own ${c.owned} ${c.name}; ${deck.name} uses ${c.here}, and with every deck built it can have ${c.here - c.short}:`, ...c.decks.map((d) => `• ${d.qty} in ${d.name}`)].join('\n')); }).join('')}</div></div></div>`);
+    }
+    box.innerHTML = `<div class="deck-section deck-shared"><h3>Shared with${s.decks.length ? ` · can't be built alongside ${s.decks.length} deck${s.decks.length > 1 ? 's' : ''}` : ''}</h3>${rows.join('')}</div>`;
     fillBoxes(box);
   }
 
@@ -1008,14 +1023,7 @@ async function renderDeck(id, openCard) {
 
   async function revalidate() {
     const v = await api(`/api/decks/${id}/validate`);
-    flagged = {}; short = {}; cardIssues = {}; sharedWith = new Map();
-    for (const i of v.issues) if (i.rule === 'shared_copies') {   // the other decks this one shares copies with
-      for (const u of i.uses || []) {
-        if (!u.deck) continue;
-        if (!sharedWith.has(u.deck.id)) sharedWith.set(u.deck.id, { name: u.deck.name, cards: [] });
-        sharedWith.get(u.deck.id).cards.push({ id: i.cards[0], qty: u.qty });
-      }
-    }
+    flagged = {}; short = {}; cardIssues = {}; shared = v.shared;
     for (const i of v.issues) {           // outline the cards an error or warning is about
       if (i.level === 'info' || i.cards.length >= deck.cards.length) continue;   // whole-deck checks (e.g. size) outline nothing
       for (const cid of i.cards) (cardIssues[cid] ||= []).push(i);              // and list it in the card's popup
@@ -1034,7 +1042,11 @@ async function renderDeck(id, openCard) {
     const status = view.querySelector('#status');
     status.textContent = v.ok ? '✓ legal' : '✗ not legal yet';
     status.className = `status ${v.ok ? 'ok' : 'bad'}`;
-    view.querySelector('#issues').innerHTML = v.issues.map((i) => `<li class="${i.level} rule-${esc(i.rule)}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}${usesList(i)}</li>`).join('')
+    // The shared-copies warnings, one per card, fold into one line here: Shared with lays them out by deck
+    const sharedIssues = v.issues.filter((i) => i.rule === 'shared_copies');
+    view.querySelector('#issues').innerHTML = v.issues.map((i) => (i.rule !== 'shared_copies'
+      ? `<li class="${i.level} rule-${esc(i.rule)}" data-cards="${esc(i.cards.join(' '))}">${esc(i.message)}${usesList(i)}</li>`
+      : i === sharedIssues[0] ? `<li class="warning rule-shared_copies" data-cards="${esc(sharedIssues.flatMap((x) => x.cards).join(' '))}">${sharedIssues.length} card${sharedIssues.length > 1 ? 's are' : ' is'} in your other decks too, and you don't own enough for all of them. <a href="#" data-goto-shared>See Shared with</a></li>` : '')).join('')
       || '<li class="info">No problems found.</li>';
     suggestions = Object.fromEntries(v.suggestions.map((x) => [x.card_id, x]));
     renderSuggestions(v.suggestions);
@@ -1106,8 +1118,9 @@ async function renderDeck(id, openCard) {
   }
 
   view.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],[data-shared],.card img,.card .noimg');
+    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],[data-shared],[data-goto-shared],.card img,.card .noimg');
     if (!t) return;
+    if (t.matches('[data-goto-shared]')) { e.preventDefault(); view.querySelector('#deckShared').scrollIntoView({ behavior: 'smooth' }); return; }
     if (t.dataset.action === 'add') setQty(t.dataset.id, qtyOf(t.dataset.id) + 1);
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
     else if (t.dataset.dec) setQty(t.dataset.dec, qtyOf(t.dataset.dec) - 1);

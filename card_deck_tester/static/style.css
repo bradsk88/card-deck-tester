@@ -559,4 +559,11 @@ button.deck-tag:hover { background: #3b5f8a; }
 .deck-shared .shared-row + .shared-row { border-top: 1px solid var(--line); }
 .deck-shared .shared-deck { display: flex; flex-direction: column; align-items: center; gap: 6px; color: var(--text); text-decoration: none; max-width: 160px; text-align: center; }
 .deck-shared .shared-deck:hover span { text-decoration: underline; }
-.deck-shared .deck-card-grid { flex: 1; }
+.deck-shared .shared-body { flex: 1; min-width: 0; }
+.deck-shared .shared-verdict { font-size: 0.9rem; padding-top: 0.25rem; }
+.deck-shared .shared-verdict b { color: var(--shared); }
+.deck-shared .shared-decks { display: flex; flex-wrap: wrap; gap: 8px; max-width: 160px; justify-content: center; }
+.deck-shared .shared-decks .shared-deck { font-size: 0.8rem; }
+/* copies short with that deck (top right), and the counts behind it under the card */
+.deck-shared .shared-short { background: var(--shared); color: #fff; }
+.deck-shared .shared-cap { font-size: 0.7rem; color: var(--muted); text-align: center; padding: 3px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
