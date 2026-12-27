@@ -631,7 +631,7 @@ async function fillBoxes(root) {
 function squareRowMenus() {
   const buttons = [...document.querySelectorAll('.deck-row-more, .deck-sel-hit')];
   buttons.forEach((b) => { b.style.width = ''; });
-  const w = Math.min(64, ...buttons.map((b) => b.offsetHeight));
+  const w = Math.min(matchMedia('(max-width: 640px)').matches ? 44 : 64, ...buttons.map((b) => b.offsetHeight));   // narrower on a phone
   buttons.forEach((b) => { b.style.width = `${w}px`; });
 }
 window.addEventListener('resize', squareRowMenus);
@@ -1571,7 +1571,7 @@ async function renderSettings(focusGame) {
   </div>
   <div class="panel" style="max-width:560px">
     <h2>card-hub connection</h2>
-    <p class="muted">Token: card-hub → Settings → Personal API Token. URL: how this container reaches card-hub, e.g. <code>http://card-hub:8080</code>.</p>
+    <p class="muted">Token: card-hub → Settings → Personal API Token. URL: an address both this server and your browser reach (card-hub photos load from it), e.g. <code>http://192.168.1.20:8480</code>, not a container name.</p>
     <p><label>card-hub URL<br><input id="url" size="40" value="${esc(s.cardhub_url)}"></label></p>
     <p><label>API token<br><input id="token" size="40" type="password" placeholder="${s.cardhub_token_set ? 'Saved (hidden)' : 'Not set'}"></label></p>
     <div class="row"><button class="primary" id="save">Save</button><button id="test">Test connection</button></div>

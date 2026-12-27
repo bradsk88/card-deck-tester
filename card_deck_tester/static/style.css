@@ -530,7 +530,7 @@ dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: 
   background: var(--panel, #1e2430); border: 1px solid var(--accent); border-radius: 8px; }
 .deck-selbar[hidden] { display: none; }
 .deck-tags { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 10px; vertical-align: middle; }
-.deck-tag { display: inline-block; font-size: 12px; line-height: 1; padding: 4px 9px; border-radius: 999px; background: #2f4b6e; color: #dfe9f6; border: 1px solid #4a6c94; }
+.deck-tag { display: inline-block; white-space: nowrap; font-size: 12px; line-height: 1; padding: 4px 9px; border-radius: 999px; background: #2f4b6e; color: #dfe9f6; border: 1px solid #4a6c94; }
 button.deck-tag { cursor: pointer; font-size: 14px; padding: 6px 12px; }
 button.deck-tag:hover { background: #3b5f8a; }
 .tag-dialog { min-width: 360px; max-width: min(640px, 92vw); }
@@ -567,3 +567,32 @@ button.deck-tag:hover { background: #3b5f8a; }
 /* copies short with that deck (top right), and the counts behind it under the card */
 .deck-shared .shared-short { background: var(--shared); color: #fff; }
 .deck-shared .shared-cap { font-size: 0.7rem; color: var(--muted); text-align: center; padding: 3px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Phones: the header on two lines (name, then the pages), each deck row as a small grid (name, its checks and its
+   chart stacked beside its box, ⋯ at the edge), the battle board over its side panel, tiles three across, and no
+   field wider than the screen */
+input, select, textarea { max-width: 100%; }
+@media (max-width: 640px) {
+  header { flex-wrap: wrap; gap: 2px 16px; padding: 8px 12px; }
+  header h1 { white-space: nowrap; font-size: 17px; }
+  nav { flex-basis: 100%; display: flex; align-items: center; gap: 16px; overflow-x: auto; white-space: nowrap; }
+  nav a { margin-right: 0; padding: 4px 0; }
+  main { padding: 12px; }
+  .deck-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; column-gap: 10px; row-gap: 4px; padding: 10px 12px;
+    grid-template-areas: "sel box name more" "sel box checks more" "sel box cell more"; }
+  .deck-sel-hit { grid-area: sel; margin: -10px 0 -10px -12px; }
+  .deck-row-box { grid-area: box; margin-left: 0; }
+  .deck-row-name { grid-area: name; }
+  .deck-tags { display: flex; margin: 3px 0 0; }
+  .deck-row-checks { grid-area: checks; width: auto; }
+  .deck-row-checks:empty { display: none; }
+  .deck-row-cell { grid-area: cell; width: auto; }
+  .deck-row-analysis .spark { width: 110px; height: 28px; }
+  .deck-row-analysis .muted { width: auto; }
+  .deck-row-more { grid-area: more; margin: -10px -12px -10px 0; }
+  .results { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+  .bt-main { flex-direction: column; align-items: stretch; }
+  .bt-side-panel { width: 100%; }
+  .bt-move { order: -1; }   /* your move's choices right under the board, not under the log */
+  .bt-log { min-height: 200px; max-height: 50vh; }
+}

@@ -149,7 +149,8 @@ async function renderBattle(deckId) {
   function fit() {
     if (!b) return;
     const main = view.querySelector('.bt-main'), panel = view.querySelector('.bt-side-panel');
-    const width = Math.max(720, main.clientWidth - panel.offsetWidth - 16);
+    const narrow = matchMedia('(max-width: 640px)').matches;     // a phone: the panel goes under the board, which takes the width
+    const width = narrow ? main.clientWidth : Math.max(720, main.clientWidth - panel.offsetWidth - 16);
     const availH = innerHeight - board.getBoundingClientRect().top - 16;
     board.style.width = `${width}px`;
     const centre = Math.max(...[0, 1, 2].map((n) => b.zones.filter((z) => z.area === 'center' && z.line === n && !z.tall)     // the widest line of the middle column
@@ -164,7 +165,7 @@ async function renderBattle(deckId) {
       if (h <= availH || k <= 0.6) break;
       k = Math.max(0.6, k * availH / h * 0.98);
     }
-    panel.style.height = `${board.offsetHeight}px`;     // the log fills what the panel has left, however tall the move box grows
+    panel.style.height = narrow ? '' : `${board.offsetHeight}px`;     // the log fills what the panel has left, however tall the move box grows
   }
   const dur = () => Math.round(450 / speed);
 
@@ -298,11 +299,16 @@ async function renderBattle(deckId) {
       const top = zel.querySelector('.bt-slots').getBoundingClientRect().top, mine = Number(key.split('/')[0]) === seat;
       // yours: from just under the middle line down to where its tucked strip ended; theirs: from its top to just over it
       const room = mine ? top + h + Math.round(h * 0.3) - (midY + 4) : midY - 4 - top;
-      return { key, slot, w, h, mine, room };
+      // on a phone, no wider than its column has room for on its outer side: there the column beside it is narrow
+      // enough that the card would cover its piles and run off the board (wider boards have room to spare)
+      const sb = slot.getBoundingClientRect(), rb = zel.closest('.bt-tallrow').getBoundingClientRect();
+      const spare = !matchMedia('(max-width: 640px)').matches ? Infinity
+        : Math.max(0, Math.floor(tallSide === 'right' ? rb.right - sb.right : sb.left - rb.left));
+      return { key, slot, w, h, mine, room, spare };
     });
     const bigH = Math.min(...talls.map((t) => t.room / (1 + BULGE_TUCK)));
     for (const t of talls) {
-      const W = Math.max(t.w, Math.floor(bigH * 63 / 88)), H = btHeight(W);
+      const W = Math.max(t.w, Math.min(Math.floor(bigH * 63 / 88), t.w + t.spare)), H = btHeight(W);
       if (W === t.w) continue;
       tallW[t.key] = W;
       const mt = t.mine ? t.h + Math.round(t.h * 0.3) - Math.round(H * (1 + BULGE_TUCK)) : 0;
