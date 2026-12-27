@@ -175,3 +175,36 @@ async def card_hub_photo(conn, monkeypatch):
     collection.set_mapping(row, "g-2")
     assert (await g.get_card("g-1")).image == "http://art/g-1.png"
     assert (await g.get_card("g-2")).image == "http://hub/images/sprout.jpg"
+
+
+def test_a_sync_writes_only_rows_that_changed(conn, monkeypatch):
+    asyncio.run(sync_writes_only_changes(conn, monkeypatch))
+
+
+async def sync_writes_only_changes(conn, monkeypatch):
+    """A card sync runs at every open: rows card-hub didn't change aren't written (each written row held the server),
+    so the deck checks kept with db.data_version stay kept; changed, new and gone rows are, past 50 at a time too."""
+    gardens_game()
+    many = [{"id": 100 + i, "player_or_character": "Bramble", "sport_or_game": "Gardens", "quantity": 1} for i in range(120)]
+    Hub(monkeypatch, HUB_CARDS + many, [])
+    await collection.sync_cardhub(decks=False)
+    with conn() as c:
+        assert c.execute("SELECT COUNT(*) FROM collection").fetchone()[0] == 122
+    before = db.data_version()
+    opened, connect = [], db.connect
+    monkeypatch.setattr(db, "connect", lambda: opened.append(1) or connect())
+    await collection.sync_cardhub(decks=False)
+    monkeypatch.setattr(db, "connect", connect)
+    assert db.data_version() == before
+    assert len(opened) < 10   # not a connection and commit per row (122)
+
+    many[5]["quantity"], many[99]["image"] = 3, "/images/bramble.jpg"
+    Hub(monkeypatch, HUB_CARDS[1:] + many + [{"id": 300, "player_or_character": "Sproutling", "sport_or_game": "Gardens"}], [])
+    r = await collection.sync_cardhub(decks=False)
+    assert (r["added"], r["updated"], r["removed"]) == (1, 121, 1)
+    assert db.data_version() > before
+    with conn() as c:
+        got = {r["source_id"]: (r["card_id"], r["quantity"], r["image"]) for r in c.execute("SELECT * FROM collection")}
+    assert len(got) == 122 and "10" not in got
+    assert got["105"] == ("g-2", 3, None) and got["199"] == ("g-2", 1, "http://hub/images/bramble.jpg")
+    assert got["300"] == ("g-1", 1, None)

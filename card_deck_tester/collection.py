@@ -2,6 +2,7 @@
 goes to the game plugin that claims its `sport_or_game` value. card-hub's wanted rows are kept too
 (decks pushed from here use them for cards you don't own) but never count as owned."""
 
+import asyncio
 import os
 import re
 import unicodedata
@@ -162,27 +163,61 @@ async def sync_cards(url, token, claims, progress):
     with db.connect() as conn:
         existing = {r["source_id"]: dict(r) for r in conn.execute("SELECT * FROM collection WHERE source = 'cardhub'")}
 
+    # Rows are written together, and only those that changed: a connection and a commit each held the server for
+    # 5.4 s on Tower at every open (this sync runs then), and nothing else was answered meanwhile
     added = updated = 0
+    changed = []
+
+    def write():
+        with db.connect() as conn:
+            conn.executemany(UPSERT, changed)
+        changed.clear()
+
     for i, (g, c) in enumerate(remote):
         progress(phase="Matching cards", done=i, total=len(remote))
         prev = existing.pop(str(c["id"]), None)
-        await store_cardhub_row(url, g, c, prev)
+        values = await cardhub_values(url, g, c, prev)
+        if not prev or tuple(prev[k] for k in STORED) != values[:1] + values[2:]:
+            changed.append(values)
+        if len(changed) >= 50:   # a long first sync keeps what it has matched so far
+            write()
         if prev:
             updated += 1
         else:
             added += 1
+        await asyncio.sleep(0)   # requests are answered between rows
 
     # Anything left in `existing` was sold, archived or deleted in card-hub
     with db.connect() as conn:
+        conn.executemany(UPSERT, changed)
+        conn.execute("UPDATE collection SET synced_at = datetime('now') WHERE source = 'cardhub'")
         conn.executemany("DELETE FROM collection WHERE source = 'cardhub' AND source_id = ?", [(s,) for s in existing])
     games.clear_photos()
     return {"added": added, "updated": updated, "removed": len(existing), "skipped": skipped,
             "unresolved": unresolved_count()}
 
 
+# A card-hub row's columns as cardhub_values gives them (source_id second), and how they are written
+STORED = ("game", "source_game", "card_id", "name", "set_name", "card_number", "quantity", "status", "image")
+UPSERT = """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
+              status, image, synced_at)
+            VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+            ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
+              card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
+              card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
+              image = excluded.image, synced_at = excluded.synced_at"""
+
+
 async def store_cardhub_row(url, g, c, prev):
     """Write one card-hub card row (as GET /api/v1/cards gives it) into the collection. g: the plugin that claims its
     game, or None (kept unmatched); prev: this row as stored before, or None."""
+    values = await cardhub_values(url, g, c, prev)
+    with db.connect() as conn:
+        conn.execute(UPSERT, values)
+
+
+async def cardhub_values(url, g, c, prev):
+    """The collection row for a card-hub card, as UPSERT takes it (matching it to a card id if it must)."""
     name, set_name, number = c.get("player_or_character"), c.get("set_name") or c.get("team_or_set"), c.get("card_number")
     image = c.get("image")   # card-hub's photo of the card: a path on card-hub (since v1.0.8), or None
     if image and image.startswith("/"):
@@ -198,18 +233,8 @@ async def store_cardhub_row(url, g, c, prev):
         card_id = prev["card_id"]
     else:
         card_id = await g.resolve(name, set_name, number)
-    with db.connect() as conn:
-        conn.execute(
-            """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
-                 status, image, synced_at)
-               VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
-               ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
-                 card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
-                 card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
-                 image = excluded.image, synced_at = excluded.synced_at""",
-            (key, str(c["id"]), c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1,
-             c.get("status", "owned"), image),
-        )
+    return (key, str(c["id"]), c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1,
+            c.get("status", "owned"), image)
 
 
 class CardhubDown(Exception):

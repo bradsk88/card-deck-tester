@@ -60,6 +60,7 @@ function btStates(b) {
 // `deckId`: a deck to play as You (from a deck page or row). The opponent starts on Random: Same Tag: each new game draws
 // one of the game's other decks that shares a tag with yours (none: any of them).
 async function renderBattle(deckId) {
+  const view = pageView();
   const games = GAMES.filter((g) => g.battles);
   if (!games.length) { view.innerHTML = '<p class="muted">No game here has test battles yet.</p>'; return; }
   const decks = (await api('/api/decks')).filter((d) => games.some((g) => g.key === d.game));

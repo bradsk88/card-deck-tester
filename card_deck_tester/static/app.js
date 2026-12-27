@@ -1,4 +1,7 @@
 let view = document.getElementById('view');
+// Each page draws into the element it started with (route() makes a new one per page), so a page still loading when
+// another opens can't draw over it: it was the decks list drawing over a deck opened right after it
+const pageView = () => view;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -634,6 +637,7 @@ function squareRowMenus() {
 window.addEventListener('resize', squareRowMenus);
 
 async function renderDecks() {
+  const view = pageView();
   const decks = await api('/api/decks');
   // its alternates group, in the row's meta: "Alternate of <main>", or on a main "Main of N alternates"
   const named = Object.fromEntries(decks.map((d) => [d.id, d.name]));
@@ -823,6 +827,7 @@ async function openTagDialog(what, ids, decks) {
 
 // `openCard`: a card id whose popup opens once the deck is shown (a "See it in" link from another deck)
 async function renderDeck(id, openCard) {
+  const view = pageView();
   view.innerHTML = `
     <div class="deck-page">
       <section>
@@ -1244,6 +1249,7 @@ async function renderDeck(id, openCard) {
 // Collection page: Browse (#/collection) shows the owned cards as a grid to pick a card to build a
 // deck around; Rows (#/collection/rows) is the card-hub rows table, for matching rows to cards.
 async function renderCollection() {
+  const view = pageView();
   view.innerHTML = '<p class="muted">Loading collection…</p>';
   const rows = await api('/api/collection');
   const unresolved = rows.filter((r) => !r.card_id && r.game);
@@ -1340,6 +1346,7 @@ async function renderBrowse(rows, unresolved, tabs) {
 // Sync page: sync the card-hub cards (collection) or the decks, each on its own. A deck's own Sync dialog is openSyncDialog.
 const SYNC_LABELS = { cards: 'Sync cards', decks: 'Sync decks' };
 async function renderSync() {
+  const view = pageView();
   view.innerHTML = `<div class="panel sync-page">
     <p class="muted">Brings in your card-hub cards or decks; decks already here are kept. URL and token: <a href="#/settings">Settings</a>.</p>
     <div class="row sync-bar">${Object.entries(SYNC_LABELS).map(([what, label]) =>
@@ -1546,6 +1553,7 @@ async function pickMapping(rowId, name, game) {
 // --- Settings ------------------------------------------------------------------------
 
 async function renderSettings(focusGame) {
+  const view = pageView();
   const [s, { plugins, unclaimed }, bk] = await Promise.all([api('/api/settings'), api('/api/plugins'), api('/api/backups').catch(() => [])]);
   view.innerHTML = `<div class="panel" style="max-width:560px;margin-bottom:12px">
     <h2>Games</h2>
