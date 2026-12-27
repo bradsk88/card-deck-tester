@@ -422,10 +422,47 @@ def set_deck_status(deck_id: int, s: DeckStatus):
     return {"ok": True}
 
 
+class DeckAlternate(BaseModel):
+    of: int | None
+
+
+def promote_alternate(conn, main_id):
+    """A main deck leaving its group (or deleted): its first alternate by name becomes the main of the rest."""
+    first = conn.execute("SELECT id FROM decks WHERE alternate_of = ? ORDER BY name LIMIT 1", (main_id,)).fetchone()
+    if first:
+        conn.execute("UPDATE decks SET alternate_of = ? WHERE alternate_of = ? AND id != ?", (first["id"], main_id, first["id"]))
+        conn.execute("UPDATE decks SET alternate_of = NULL WHERE id = ?", (first["id"],))
+
+
+@app.put("/api/decks/{deck_id}/alternate")
+def set_deck_alternate(deck_id: int, a: DeckAlternate):
+    """Alternates: decks you build one at a time, moving cards between them, so they don't count as using each
+    other's copies. `of`: a deck to join (its group's main becomes this deck's; a main brings its alternates along).
+    One of this deck's own alternates swaps roles with it, becoming the main. null: out of its group."""
+    d, _ = deck_row(deck_id)
+    with db.connect() as conn:
+        if a.of is None:
+            if d["alternate_of"] is None:
+                promote_alternate(conn, deck_id)
+            conn.execute("UPDATE decks SET alternate_of = NULL WHERE id = ?", (deck_id,))
+            return {"ok": True}
+    t, _ = deck_row(a.of)
+    if t["id"] == deck_id or t["game"] != d["game"] or "lab" in (t["status"], d["status"]):
+        raise HTTPException(400, "an alternate is another finished deck of the same game")
+    with db.connect() as conn:
+        if t["alternate_of"] == deck_id:            # one of its own alternates: that one becomes the main
+            conn.execute("UPDATE decks SET alternate_of = ? WHERE alternate_of = ? OR id = ?", (t["id"], deck_id, deck_id))
+            conn.execute("UPDATE decks SET alternate_of = NULL WHERE id = ?", (t["id"],))
+        elif (t["alternate_of"] or t["id"]) != (d["alternate_of"] or d["id"]):
+            conn.execute("UPDATE decks SET alternate_of = ? WHERE id = ? OR alternate_of = ?", (t["alternate_of"] or t["id"], deck_id, deck_id))
+    return {"ok": True}
+
+
 @app.delete("/api/decks/{deck_id}")
 def delete_deck(deck_id: int):
     d, _ = deck_row(deck_id)
     with db.connect() as conn:
+        promote_alternate(conn, deck_id)
         if d["source"] and d["source_id"]:     # the source keeps its deck; just stop importing it
             conn.execute("INSERT OR IGNORE INTO dropped_decks (source, source_id, name) VALUES (?, ?, ?)",
                          (d["source"], d["source_id"], d["name"]))
@@ -522,17 +559,46 @@ async def want_missing(deck_id: int):
 @app.get("/api/decks/{deck_id}/validate")
 async def validate(deck_id: int):
     d, entries = deck_row(deck_id)
-    return await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]))
+    return await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]), alternates(deck_id))
 
 
 def other_decks_cards(deck_id, game):
-    """{card id: [(deck name, qty, deck id)]} over the game's other active decks (drafts don't use up copies)."""
+    """{card id: [(deck name, qty, deck id)]} over the game's other active decks (drafts don't use up copies).
+    This deck's alternates are left out (only one of them is built at a time), and another alternates group counts
+    once per card: its member using the most copies."""
     others = {}
     with db.connect() as conn:
-        for r in conn.execute("""SELECT dc.card_id, dc.quantity, d.name, d.id FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
-                                 WHERE d.game = ? AND d.id != ? AND d.status IS NULL ORDER BY d.name""", (game, deck_id)):
+        me = conn.execute("SELECT id, alternate_of FROM decks WHERE id = ?", (deck_id,)).fetchone()
+        mine = me and (me["alternate_of"] or me["id"])
+        rows = [r for r in conn.execute(
+            """SELECT dc.card_id, dc.quantity, d.name, d.id, COALESCE(d.alternate_of, d.id) AS grp FROM deck_cards dc
+               JOIN decks d ON d.id = dc.deck_id WHERE d.game = ? AND d.id != ? AND d.status IS NULL ORDER BY d.name""",
+            (game, deck_id)) if r["grp"] != mine]
+    most = {}
+    for r in rows:
+        k = (r["card_id"], r["grp"])
+        if k not in most or r["quantity"] > most[k]["quantity"]:
+            most[k] = r
+    for r in rows:
+        if most[(r["card_id"], r["grp"])] is r:
             others.setdefault(r["card_id"], []).append((r["name"], r["quantity"], r["id"]))
     return others
+
+
+def alternates(deck_id):
+    """(group, cards): the other decks in this deck's alternates group, [{id, name, main}] main first, and their
+    cards, {card id: [(deck name, qty, deck id)]}. Drafts too: an alternate is a swap list whether or not it is built."""
+    with db.connect() as conn:
+        me = conn.execute("SELECT id, alternate_of FROM decks WHERE id = ?", (deck_id,)).fetchone()
+        main_id = me["alternate_of"] or me["id"]
+        group = [{"id": r["id"], "name": r["name"], "main": r["id"] == main_id} for r in conn.execute(
+            "SELECT id, name FROM decks WHERE (id = ? OR alternate_of = ?) AND id != ? ORDER BY alternate_of IS NOT NULL, name",
+            (main_id, main_id, deck_id))]
+        cards = {}
+        for r in group and conn.execute(f"""SELECT dc.card_id, dc.quantity, d.name, d.id FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id
+                                  WHERE d.id IN ({",".join("?" * len(group))}) ORDER BY d.name""", [g["id"] for g in group]):
+            cards.setdefault(r["card_id"], []).append((r["name"], r["quantity"], r["id"]))
+    return group, cards
 
 
 @app.get("/api/decks/{deck_id}/hand")

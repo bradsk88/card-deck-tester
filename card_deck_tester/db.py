@@ -122,6 +122,9 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
     ("deck_analyses", "method", "TEXT"),     # solo = solo games by the Battle rules; NULL = older per-hand estimate
     ("decks", "publish", "INTEGER NOT NULL DEFAULT 0"),  # 1 = a read-only copy is kept in card-hub, re-pushed on each edit
     ("decks", "publish_note", "TEXT"),       # why the last publish failed (NULL = it worked)
+    # the main deck of the alternates group this deck is in (decks built one at a time, cards moved between them);
+    # NULL = a main, or in no group
+    ("decks", "alternate_of", "INTEGER REFERENCES decks(id) ON DELETE SET NULL"),
 ]
 
 

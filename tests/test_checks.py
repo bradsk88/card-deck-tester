@@ -312,7 +312,12 @@ def test_shared_with_pairs_decks_and_crowded_cards():
     assert (crowded["card_id"], crowded["short"], [d["name"] for d in crowded["decks"]]) == ("s-1", 1, ["Main", "Side"])
     assert s["alongside"] == [{"id": 6, "name": "Side"}]          # Main clashes, so it isn't listed as fitting alongside
 
-    assert shared_with([(thorn, 1)], {"s-2": 3}, others) == {"decks": [], "crowded": [], "alongside": []}   # enough for both
+    assert s["alternates"] == []
+    assert shared_with([(thorn, 1)], {"s-2": 3}, others) == {"decks": [], "alternates": [], "crowded": [], "alongside": []}   # enough for both
+    # Main as an alternate (out of `others`): its clash is the swap list instead, listed even with nothing to move
+    group = [{"id": 5, "name": "Main", "main": True}, {"id": 8, "name": "Spare", "main": False}]
+    s = shared_with([(thorn, 1)], {"s-2": 2}, {}, group, {"s-2": [("Main", 2, 5)]})
+    assert s["decks"] == [] and [(a["name"], a["main"], a["short"]) for a in s["alternates"]] == [("Main", True, 1), ("Spare", False, 0)]
     # Main uses 5 Thornback of the 2 owned: only the 1 this deck uses has to move; the rest is Main's own shortfall
     [main] = shared_with([(thorn, 1)], {"s-2": 2}, {"s-2": [("Main", 5, 5)]})["decks"]
     assert main["short"] == 1

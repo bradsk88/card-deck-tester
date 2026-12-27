@@ -624,6 +624,13 @@ window.addEventListener('resize', squareRowMenus);
 
 async function renderDecks() {
   const decks = await api('/api/decks');
+  // its alternates group, in the row's meta: "Alternate of <main>", or on a main "Main of N alternates"
+  const named = Object.fromEntries(decks.map((d) => [d.id, d.name]));
+  const altNote = (d) => {
+    if (d.alternate_of) return [`Alternate of ${named[d.alternate_of] || 'a deleted deck'}`];
+    const n = decks.filter((x) => x.alternate_of === d.id).length;
+    return n ? [`Main of ${n} alternate${n > 1 ? 's' : ''}`] : [];
+  };
   view.innerHTML = `
     ${GAMES.length ? '' : '<p class="unresolved">No game plugins are installed. See the README for how to add one.</p>'}
     <div class="row"><input id="newName" placeholder="New deck name">
@@ -634,7 +641,7 @@ async function renderDecks() {
       <button class="small" data-tags="remove">Remove tag</button><button class="small" data-tags="clear">Clear</button><button class="small primary danger" data-tags="delete">Delete</button></div>
     <div class="deck-list">${decks.map((d) => `
       <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><label class="deck-sel-hit" title="Select"><input type="checkbox" class="deck-sel" aria-label="Select ${esc(d.name)}"></label>${boxSlot(d.id, 24, 'deck-row-box')}
-        <div class="deck-row-name"><b>${esc(d.name)}</b>${d.tags.length ? `<span class="deck-tags">${d.tags.map((t) => `<span class="deck-tag">${esc(t)}</span>`).join('')}</span>` : ''}<div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
+        <div class="deck-row-name"><b>${esc(d.name)}</b>${d.tags.length ? `<span class="deck-tags">${d.tags.map((t) => `<span class="deck-tag">${esc(t)}</span>`).join('')}</span>` : ''}<div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : []), ...altNote(d)]
         .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${analysisCell(d.analysis, gameOf(d.game))}</div>
         <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
     || '<p class="muted">No decks yet.</p>'}</div>`;
@@ -936,23 +943,32 @@ async function renderDeck(id, openCard) {
     renderShared();
   }
 
-  // Shared with, pair by pair: each other active deck this one can't be built alongside (it holds copies this one
-  // needs), worst first, with the cards and how many copies short; then the cards short only with several decks
-  // built at once, beside the decks that build alongside this one on their own
+  // Shared with, pair by pair. First this deck's alternates (built one at a time: they don't count against each
+  // other), each with the copies to move to switch; then each other active deck this one can't be built alongside
+  // (it holds copies this one needs), worst first, with the cards and how many copies short; then the cards short
+  // only with several decks built at once, beside the decks that build alongside this one on their own
   function renderShared() {
     const box = view.querySelector('#deckShared'), w = innerWidth <= 700 ? 90 : 116;   // about the drawn size of the cards beside it
-    const s = shared || { decks: [], crowded: [], alongside: [] };
-    if (!s.decks.length && !s.crowded.length) { box.innerHTML = ''; return; }
+    const s = shared || { decks: [], alternates: [], crowded: [], alongside: [] };
+    if (!s.decks.length && !s.crowded.length && !s.alternates.length) { box.innerHTML = ''; return; }
     const copies = (n) => `${n} cop${n === 1 ? 'y' : 'ies'}`;
-    const thumb = (c, cap, tip) => `
+    const thumb = (c, cap, tip, badge = `−${c.short}`) => `
       <div class="deck-card-thumb" data-shared="${esc(c.card_id)}" title="${esc(tip)}">
         ${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}" loading="lazy">` : `<div class="noimg">${esc(c.name)}</div>`}
-        <span class="deck-card-qty shared-short">−${c.short}</span><div class="shared-cap">${esc(cap)}</div></div>`;
+        <span class="deck-card-qty shared-short">${badge}</span><div class="shared-cap">${esc(cap)}</div></div>`;
     const deckLink = (d, bw) => `<a class="shared-deck" href="#/deck/${d.id}" title="Open ${esc(d.name)}">${boxSlot(d.id, bw)}<span>${esc(d.name)}</span></a>`;
-    const rows = s.decks.map((o) => `<div class="shared-row">${deckLink(o, w)}<div class="shared-body">
-        <div class="shared-verdict"><b>Can't both be built</b> · ${copies(o.short)} short: build one, then move these to build the other</div>
+    const grouped = s.alternates.length > 0;   // already in a group: a clashing deck joins it, rather than this one leaving
+    const rows = s.alternates.map((o) => `<div class="shared-row shared-alt">${deckLink(o, w)}<div class="shared-body">
+        <div class="shared-verdict"><b>Alternates</b>${o.main ? ' · the main deck' : ''} · ${o.short ? `to switch, move ${o.cards.length > 1 ? 'these' : 'this'} ${copies(o.short)}` : 'nothing to move: both can be built'}
+          ${o.main ? `<button class="small" data-alt="main" data-alt-deck="${o.id}" title="Make ${esc(deck.name)} the main deck of these alternates">Make this the main deck</button>` : ''}
+          <button class="small" data-alt="off" data-alt-deck="${o.main ? id : o.id}" title="${esc(o.main ? `Take ${deck.name} out of ${o.name}'s alternates` : `Take ${o.name} out of these alternates`)}: their copies count against each other again">Not alternates</button></div>
+        ${o.cards.length ? `<div class="deck-card-grid">${o.cards.map((c) => thumb(c, `${c.here} here · ${c.there} there · own ${c.owned}`,
+          `${deck.name} uses ${c.here} and ${o.name} uses ${c.there}, and you own ${c.owned}: move ${c.short} to switch between them`, `⇄${c.short}`)).join('')}</div>` : ''}</div></div>`);
+    rows.push(...s.decks.map((o) => `<div class="shared-row">${deckLink(o, w)}<div class="shared-body">
+        <div class="shared-verdict"><b>Can't both be built</b> · ${copies(o.short)} short: build one, then move these to build the other
+          <button class="small" data-alt="${grouped ? 'join' : 'on'}" data-alt-deck="${o.id}" title="${esc(`You build one of ${deck.name} and ${o.name} at a time, moving these cards between them: their copies stop counting against each other`)}">Alternates</button></div>
         <div class="deck-card-grid">${o.cards.map((c) => thumb(c, `${c.here} here · ${c.there} there · own ${c.owned}`,
-          `${deck.name} uses ${c.here} and ${o.name} uses ${c.there}, but you own ${c.owned}: ${c.short} short`)).join('')}</div></div></div>`);
+          `${deck.name} uses ${c.here} and ${o.name} uses ${c.there}, but you own ${c.owned}: ${c.short} short`)).join('')}</div></div></div>`));
     if (s.crowded.length) {
       const fits = s.alongside.map((d) => `<a href="#/deck/${d.id}">${esc(d.name)}</a>`);
       rows.push(`<div class="shared-row">${s.alongside.length ? `<div class="shared-decks">${s.alongside.map((d) => deckLink(d, s.alongside.length > 1 ? Math.round(w * 0.6) : w)).join('')}</div>` : ''}
@@ -1118,8 +1134,9 @@ async function renderDeck(id, openCard) {
   }
 
   view.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],[data-shared],[data-goto-shared],.card img,.card .noimg');
+    const t = e.target.closest('[data-action],[data-inc],[data-dec],[data-suggest],#suggestToggle,[data-card],[data-shared],[data-goto-shared],[data-alt],.card img,.card .noimg');
     if (!t) return;
+    if (t.dataset.alt) { setAlternate(t); return; }
     if (t.matches('[data-goto-shared]')) { e.preventDefault(); view.querySelector('#deckShared').scrollIntoView({ behavior: 'smooth' }); return; }
     if (t.dataset.action === 'add') setQty(t.dataset.id, qtyOf(t.dataset.id) + 1);
     else if (t.dataset.inc) addEach(t.dataset.inc.split(' '));
@@ -1134,6 +1151,17 @@ async function renderDeck(id, openCard) {
     else if (t.matches('.card img, .card .noimg')) showCardFrom(view.querySelectorAll('#results .card'), t.closest('.card'), (x) => ({ game: deck.game, id: x.dataset.id }),
       { inDeck: qtyOf, issuesFor: resultIssues, onAdd: async (cid) => { await setQty(cid, qtyOf(cid) + 1); return qtyOf(cid); } });
   });
+  // Alternates (Shared with's buttons): on, this deck joins that one (and its group); join, that deck joins this
+  // one's group; main, that deck (this group's main) becomes an alternate of this one, so this one is the main;
+  // off, that deck (this one or an alternate) leaves
+  async function setAlternate(btn) {
+    const other = +btn.dataset.altDeck;
+    const [deckId, of] = { on: [id, other], join: [other, id], main: [other, id], off: [other, null] }[btn.dataset.alt];
+    btn.disabled = true;
+    try { await api(`/api/decks/${deckId}/alternate`, { method: 'PUT', body: JSON.stringify({ of }) }); await revalidate(); }
+    catch (err) { toast(err.message); btn.disabled = false; }
+  }
+
   // Hovering a check highlights the cards it is about
   const issues = view.querySelector('#issues');
   issues.addEventListener('mouseover', (e) => {

@@ -358,37 +358,48 @@ def shared_copies(deck, owned_qty, others):
     return out
 
 
-def shared_with(deck, owned_qty, others):
+def shared_with(deck, owned_qty, others, group=(), group_cards=None):
     """How the deck stands with the other decks it shares copies with, pair by pair (can the two be built at once?).
     deck: [(Card, qty)]. others: {card id: [(other deck name, qty, other deck id)]}.
     -> {"decks": [{id, name, short, cards: [{card_id, name, image, here, there, owned, short}]}],
         "crowded": [{card_id, name, image, here, owned, short, decks: [{id, name, qty}]}],
-        "alongside": [{id, name}]}
+        "alongside": [{id, name}], "alternates": [{id, name, main, short, cards}]}
     A card's `short` with one deck: the copies one of the two would have to give up so this deck has all it can of
     its own (no more than owned): min(here, owned) + there - owned, at most min(here, owned). "decks" holds the decks it is short with,
     most copies short first; "crowded", cards short only with several of them built at once (short: how many copies
-    this deck can't have then); "alongside", the decks sharing those that build alongside this one alone."""
+    this deck can't have then); "alongside", the decks sharing those that build alongside this one alone.
+    group: this deck's alternates ([{id, name, main}], built one at a time so left out of `others`), with their cards
+    in group_cards (shaped like `others`); "alternates" holds each with the copies to move to switch, short or not."""
+    def clashes(c, q, owned, elsewhere, into):
+        mine, hit = min(q, owned), False
+        for name, n, did in elsewhere:
+            short = min(mine, mine + n - owned)     # n > owned: the rest is the other deck's own shortfall
+            if short > 0 and did in into:
+                hit = True
+                into[did]["short"] += short
+                into[did]["cards"].append({"card_id": c.id, "name": c.name, "image": c.image, "here": q, "there": n, "owned": owned, "short": short})
+        return hit
+
     pairs, crowded, sharing = {}, [], {}
+    alts = {g["id"]: {**g, "short": 0, "cards": []} for g in group}
     for c, q in deck:
         elsewhere, owned = others.get(c.id, []), owned_qty.get(c.id, 0)
         mine = min(q, owned)
-        clash = False
-        for name, n, did in elsewhere:
-            short = min(mine, mine + n - owned)     # n > owned: the rest is the other deck's own shortfall
-            if short > 0:
-                clash = True
-                p = pairs.setdefault(did, {"id": did, "name": name, "short": 0, "cards": []})
-                p["short"] += short
-                p["cards"].append({"card_id": c.id, "name": c.name, "image": c.image, "here": q, "there": n, "owned": owned, "short": short})
+        clashes(c, q, owned, (group_cards or {}).get(c.id, []), alts)
+        for name, _, did in elsewhere:
+            pairs.setdefault(did, {"id": did, "name": name, "short": 0, "cards": []})
+        clash = clashes(c, q, owned, elsewhere, pairs)
         short_all = mine - max(0, owned - sum(n for _, n, _ in elsewhere))
         if short_all > 0 and not clash:
             crowded.append({"card_id": c.id, "name": c.name, "image": c.image, "here": q, "owned": owned, "short": short_all,
                             "decks": [{"id": did, "name": name, "qty": n} for name, n, did in elsewhere]})
             for name, _, did in elsewhere:
                 sharing[did] = name
-    for p in pairs.values():
+    pairs = {did: p for did, p in pairs.items() if p["short"]}
+    for p in [*pairs.values(), *alts.values()]:
         p["cards"].sort(key=lambda x: (-x["short"], x["name"]))
     return {"decks": sorted(pairs.values(), key=lambda p: (-p["short"], p["name"])),
+            "alternates": list(alts.values()),
             "crowded": sorted(crowded, key=lambda x: (-x["short"], x["name"])),
             "alongside": [{"id": did, "name": name} for did, name in sorted(sharing.items(), key=lambda kv: kv[1]) if did not in pairs]}
 
@@ -408,9 +419,9 @@ def mark_in_use(suggestions, others):
     suggestions.sort(key=lambda s: (not s["needed"], 2 * bool(s["unpaid"]) + s["in_use"]))
 
 
-async def check_deck(game, entries, others=None):
+async def check_deck(game, entries, others=None, alternates=((), None)):
     """entries: [(card id, qty)]. others: {card id: [(other deck name, qty)]}, the game's other decks, for
-    cards shared beyond what is owned."""
+    cards shared beyond what is owned. alternates: (group, cards), this deck's alternates (`shared_with`)."""
     cards = await game.get_cards([cid for cid, _ in entries])
     deck = [(cards[cid], q, await game.rules_for(cards[cid])) for cid, q in entries if cid in cards]
     owned_qty = collection.owned_counts(game.key)
@@ -419,7 +430,7 @@ async def check_deck(game, entries, others=None):
     result = check(deck, game.limits, owned_qty, owned, game.resource_label, game.sections, game.any_resource,
                    game.variant_word)
     result["issues"] += shared_copies([(c, q) for c, q, _ in deck], owned_qty, others or {})
-    result["shared"] = shared_with([(c, q) for c, q, _ in deck], owned_qty, others or {})
+    result["shared"] = shared_with([(c, q) for c, q, _ in deck], owned_qty, others or {}, *alternates)
     mark_in_use(result["suggestions"], others or {})
     result["tallies"] = tallies([(c, q) for c, q, _ in deck], game.tallies)
     order = {"error": 0, "warning": 1, "info": 2}
