@@ -309,13 +309,14 @@ async function renderBattle(deckId) {
     const place = {};
     const at_ = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - bb.left, y: r.top - bb.top }; };
     // `show`: how much of a tucked card shows below the card it is under, as a share of that card's height
-    const putTree = (uid, x, y, w, z, hidden, show = 0.225) => {
+    // `root`: the card in play the tree hangs from (its own uid for that card)
+    const putTree = (uid, x, y, w, z, hidden, show = 0.225, root = uid) => {
       const h = btHeight(w);
-      place[uid] = { x, y, w, z, hidden };
-      (s.und[uid] || []).slice().reverse().forEach((u, k) => putTree(u, x - 4 * (k + 1), y - 4 * (k + 1), w, z - 2 - k, hidden, show));
+      place[uid] = { x, y, w, z, hidden, root };
+      (s.und[uid] || []).slice().reverse().forEach((u, k) => putTree(u, x - 4 * (k + 1), y - 4 * (k + 1), w, z - 2 - k, hidden, show, root));
       // tucked under its bottom edge, side by side; many overlap, each showing its left edge
       const att = s.att[uid] || [], aw = Math.round(w * 0.5), gap = Math.min(aw + 2, Math.max(22, (w * 1.4) / att.length));
-      att.forEach((u, i) => putTree(u, x + 2 + Math.round(i * gap), y + h + Math.round(h * show) - btHeight(aw), aw, z - 1 - i, hidden));
+      att.forEach((u, i) => putTree(u, x + 2 + Math.round(i * gap), y + h + Math.round(h * show) - btHeight(aw), aw, z - 1 - i, hidden, undefined, root));
     };
     for (const [key, zel] of Object.entries(zoneEls)) {
       const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = zoneW(key, p, z.kind);
@@ -346,14 +347,24 @@ async function renderBattle(deckId) {
         rest.forEach((uid, i) => putTree(uid, Math.round(x1 + i * (w + gap)), Math.round(y1), w, 100 + i * 10, false));
       }
     }
+    // A card that moves glides over everything; a card attached to (or under) one it was already with rises only
+    // with that card, so Energy re-spaced under an Active that stays put never flashes in front of it
+    const movedNow = {}, lifted = [];
+    for (const [uid, el] of Object.entries(els)) if (place[uid]) movedNow[uid] = el.style.left !== `${place[uid].x}px` || el.style.top !== `${place[uid].y}px`;
     for (const [uid, el] of Object.entries(els)) {
       const pl = place[uid];
-      if (!pl) { el.hidden = true; continue; }
+      if (!pl) { el.hidden = true; delete el.dataset.root; continue; }
       el.hidden = false;
-      const moved = el.style.left !== `${pl.x}px` || el.style.top !== `${pl.y}px`;
+      const stays = String(pl.root) !== uid && el.dataset.root === String(pl.root);
+      const moved = stays ? movedNow[pl.root] : movedNow[uid];
+      el.dataset.root = pl.root;
       Object.assign(el.style, { left: `${pl.x}px`, top: `${pl.y}px`, width: `${pl.w}px`, height: `${btHeight(pl.w)}px` });
+      // after the glide it drops to where it sits then (a later step may have moved it again), with every card lifted
+      // in this draw at once: one by one, a card could drop a frame before the Energy attached to it
+      el.dataset.z = pl.z;
       el.style.zIndex = animate && moved ? pl.z + 5000 : pl.z;
-      if (animate && moved) setTimeout(() => { el.style.zIndex = pl.z; }, dur());
+      el.lift = (el.lift || 0) + 1;
+      if (animate && moved) lifted.push([el, el.lift]);
       el.classList.toggle('down', pl.hidden);
       const m = s.marks[uid] || 0, badge = el.querySelector('.bt-marks');
       badge.dataset.base = raisedBase(s, uid);
@@ -367,6 +378,7 @@ async function renderBattle(deckId) {
       lim.innerHTML = `${more ? `${base} <span class="bt-lim-more">${more > 0 ? '+' : '−'} ${Math.abs(more)}</span>` : n || ''}${b.limit_label ? ` ${esc(b.limit_label)}` : ''}`;
       paintTags(el, front ? s.tags[uid] || [] : []);
     }
+    if (lifted.length) setTimeout(() => { for (const [el, lift] of lifted) if (el.lift === lift) el.style.zIndex = el.dataset.z; }, dur());
     board.querySelectorAll('.bt-player').forEach((side) => side.classList.toggle('current', Number(side.dataset.p) === s.p));
     board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';
     const banner = board.querySelector('.bt-banner');
