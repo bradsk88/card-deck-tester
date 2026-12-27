@@ -356,8 +356,8 @@ async function renderBattle(deckId) {
       if (animate && moved) setTimeout(() => { el.style.zIndex = pl.z; }, dur());
       el.classList.toggle('down', pl.hidden);
       const m = s.marks[uid] || 0, badge = el.querySelector('.bt-marks');
-      badge.hidden = !m;
-      badge.textContent = m;
+      badge.dataset.base = raisedBase(s, uid);
+      paintMarks(badge, m);
       // the front card: its marks sit at its upper right, with the most it can take (e.g. its HP) beside them
       const front = !pl.hidden && [0, 1].some((p) => mainKeys.some((k) => s.z[p][k]?.includes(Number(uid)))), lim = el.querySelector('.bt-lim');
       el.classList.toggle('bt-front', front);
@@ -386,6 +386,15 @@ async function renderBattle(deckId) {
   const later = (ms, f) => shows.push(setTimeout(f, ms));
   // `badge` counts from `from` to `to`, one at a time, over `ms`: fast at first, slowing to the end (ease-out), but
   // the last one comes 2x the gap before it (on the bare curve it waits ~4x: half the count for a hit of 10)
+  // A card whose limit is raised ("110 + 50 HP"): its damage counter counts as one number up to what the card says
+  // (110), then shows that and the rest in blue ("110+30"), as the limit does. The number itself: badge.dataset.n
+  function raisedBase(st, uid) { return st.limBase[uid] && st.lim[uid] > st.limBase[uid] ? st.limBase[uid] : ''; }
+  function marksHtml(n, base) { return base && n > base ? `${base}<span class="bt-marks-more">+${n - base}</span>` : `${n}`; }
+  function paintMarks(badge, n) {
+    badge.dataset.n = n;
+    badge.innerHTML = marksHtml(n, Number(badge.dataset.base) || 0);
+    badge.hidden = !n;
+  }
   function countUp(badge, from, to, ms) {
     const k = to - from, at = [];       // at[i]: when the count reaches from + i + 1, on the curve 1 - (1 - x)^3
     for (let i = 1; i < k; i++) at.push(1 - Math.cbrt(1 - i / k));
@@ -395,11 +404,11 @@ async function renderBattle(deckId) {
     const tick = (t) => {
       const x = Math.min(1, (t - t0) / ms) * end;
       const n = from + at.filter((a) => a <= x + 1e-9).length;
-      Object.assign(badge, { textContent: n, hidden: !n });
+      paintMarks(badge, n);
       if (n < to) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    shows.push({ cancel: () => { cancelAnimationFrame(frame); Object.assign(badge, { textContent: to, hidden: !to }); } });
+    shows.push({ cancel: () => { cancelAnimationFrame(frame); paintMarks(badge, to); } });
   }
   // Coins spin one after another in the middle of the table and land heads or tails; then the count. `on`: the
   // spotlight box they flip over (an attack's coins), low on its card, clear of the name written across it
@@ -597,7 +606,7 @@ async function renderBattle(deckId) {
     clearShows();
     endClose();
     const before = Object.fromEntries(Object.entries(els).map(([u, e]) => [u, { x: parseFloat(e.style.left), y: parseFloat(e.style.top), hidden: e.hidden,
-      marks: e.querySelector('.bt-marks').textContent, tags: e.querySelector('.bt-tags').dataset.now || '' }]));
+      marks: e.querySelector('.bt-marks').dataset.n || 0, tags: e.querySelector('.bt-tags').dataset.now || '' }]));
     draw(states[at], true);
     let need = play && at > 0 ? effects(b.steps[at - 1], before) : 0;
     // a card's tags (Poisoned, Paralyzed) change once its coins have landed and the attack shown up close has gone,
@@ -617,9 +626,9 @@ async function renderBattle(deckId) {
     const wentTo = (owner) => [b.steps[at - 1], b.steps[at - 2]].flatMap((st) => st?.ops || [])
       .find((o) => o.op === 'move' && piles.has(o.zone) && b.pieces[o.uid].owner === owner && els[o.uid] && !els[o.uid].hidden)?.uid;
     if (play) for (const [uid, el] of Object.entries(els)) {
-      const badge = el.querySelector('.bt-marks'), was = Number(before[uid].marks), now = Number(badge.textContent);
+      const badge = el.querySelector('.bt-marks'), was = Number(before[uid].marks), now = Number(badge.dataset.n || 0);
       if (was === now) continue;
-      Object.assign(badge, { textContent: was, hidden: !was });
+      paintMarks(badge, was);
       const to = now < was && !el.hidden && wentTo(b.pieces[uid].owner);
       if (to) {
         const away = Math.round(700 / speed);
@@ -631,12 +640,12 @@ async function renderBattle(deckId) {
           board.appendChild(c);
           fly(c, els[to].querySelector('.bt-marks'), away);
           c.remove();
-          Object.assign(badge, { textContent: now, hidden: !now });
+          paintMarks(badge, now);
         });
         count = Math.max(count, away);
         continue;
       }
-      if (!el.classList.contains('bt-front') || now < was) { later(need, () => Object.assign(badge, { textContent: now, hidden: !now })); continue; }
+      if (!el.classList.contains('bt-front') || now < was) { later(need, () => paintMarks(badge, now)); continue; }
       // put there by one of its tags (a state that hurts it, e.g. between turns): the count flies from that tag's coin
       // to the badge first, which then counts up
       const by = at > 0 && b.steps[at - 1].ops.find((o) => o.op === 'marks' && String(o.uid) === uid && o.by)?.by;
@@ -798,7 +807,7 @@ async function renderBattle(deckId) {
     const card = (o) => { const c = b.cards[b.pieces[o.uids[0]].card], m = states[at].marks[o.uids[0]] || 0;
       // the card's top 4/5 takes it, its bottom 1/5 shows it up close; a card in play keeps its damage counters
       // and is named by its move ("Bring in X"), a card from the deck by "Take"
-      return `<div class="bt-pickcell"><div class="bt-pickface"><button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="${esc(o.short ? o.label : `Take ${c.name}`)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}${m ? `<span class="bt-marks">${m}</span>` : ''}</button>`
+      return `<div class="bt-pickcell"><div class="bt-pickface"><button type="button" class="bt-pickcard" data-choice="${esc(o.id)}" title="${esc(o.short ? o.label : `Take ${c.name}`)}"${o.off ? ' disabled' : ''}>${c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<span>${esc(c.name)}</span>`}${m ? `<span class="bt-marks">${marksHtml(m, raisedBase(states[at], o.uids[0]))}</span>` : ''}</button>`
         + `<button type="button" class="bt-pickinfo" data-info="${esc(String(o.uids[0]))}" title="See ${esc(c.name)} up close">Details</button></div>${o.off ? `<small>${esc(o.off)}</small>` : ''}</div>`; };
     pickDlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button><h3>${esc(pending.prompt)}</h3>
       <div class="bt-pickgrid">${pending.options.filter((o) => o.pick).map(card).join('')}</div>
