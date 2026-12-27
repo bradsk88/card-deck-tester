@@ -657,6 +657,24 @@ async function renderBattle(deckId) {
         count = Math.max(count, away);
         continue;
       }
+      // put there by another card, not by attacking (e.g. as that card comes into play): the count flies from that card
+      // to the badge, which then counts up (or, on a card not in front, shows it)
+      const src = now > was && at > 0 ? b.steps[at - 1].ops.find((o) => o.op === 'marks' && String(o.uid) === uid && o.from != null)?.from : null;
+      if (src != null && els[src] && !els[src].hidden) {
+        const away = Math.round(700 / speed), front = el.classList.contains('bt-front'), up = front ? Math.round(2000 / speed) : 0;
+        later(need, () => {
+          const br = board.getBoundingClientRect(), r = els[src].getBoundingClientRect(), c = document.createElement('i');
+          c.className = 'bt-show-n';
+          c.textContent = now - was;
+          Object.assign(c.style, { left: `${r.left - br.left + r.width / 2 - 29}px`, top: `${r.top - br.top + r.height / 2 - 29}px`, right: 'auto' });
+          board.appendChild(c);
+          fly(c, badge, away);
+          c.remove();
+          later(away, () => (front ? countUp(badge, was, now, up) : paintMarks(badge, now)));
+        });
+        count = Math.max(count, away + up);
+        continue;
+      }
       if (!el.classList.contains('bt-front') || now < was) { later(need, () => paintMarks(badge, now)); continue; }
       // put there by one of its tags (a state that hurts it, e.g. between turns): the count flies from that tag's coin
       // to the badge first, which then counts up
