@@ -5,7 +5,7 @@ import asyncio
 
 from card_deck_tester import main  # noqa: F401  (main first: lab imports it)
 from card_deck_tester import collection, game
-from card_deck_tester.lab.build import build_deck, copy_cap, resource_share, support_share
+from card_deck_tester.lab.build import MIN_RESOURCE_SHARE, build_deck, copy_cap, resource_share, support_share
 from card_deck_tester.model import (Card, CardRules, Condition, Cost, Limit, Provides, Requirement, Route, Section,
                                     Selector)
 
@@ -96,12 +96,30 @@ def test_build_never_puts_more_of_a_card_than_what_it_grows_from(monkeypatch):
     assert have["Sproutling"] == 1 and have["Thornback"] == 1   # was 3 Thornback over 1 Sproutling
 
 
+def test_build_takes_a_suggested_line_whole(monkeypatch):
+    """A suggestion two steps long (Thornback -> Thornqueen, over the deck's Sproutling) comes in whole: its top card's
+    ratio counts the Thornback put in just before it. Each piece was checked against the deck before any came in, so
+    Thornqueen (no more than the Thornbacks: none yet) never fit and no such line was ever built."""
+    queen = creature("c8", "Thornqueen", ("sun",), grows_from="Thornback")
+    monkeypatch.setitem(CARDS, "c8", queen)
+    monkeypatch.setattr(collection, "owned_counts", lambda key: {"c1": 3, "c2": 2, "c8": 1, "k1": 2})
+    built = asyncio.run(build_deck(Garden(), CARDS["c1"][0], {}, True, True, .25, [CARDS["k1"][0]]))
+    have = counts(built)
+    assert have["Thornqueen"] == 1 and have["Thornback"] == 2 and have["Sproutling"] == 3
+    names = [c.name for c, _ in built["steps"]]
+    assert names.index("Thornback") < names.index("Thornqueen")
+    # with the suggestions, before more copies (it came in only as a deck still short was filled)
+    assert dict((c.name, why) for c, why in reversed(built["steps"]))["Thornqueen"].startswith("Full line")
+    assert names.index("Thornqueen") < next(i for i, (_, why) in enumerate(built["steps"]) if why == "Another copy")
+
+
 def test_copy_cap_and_resource_share():
     assert copy_cap(Garden.limits, CARDS["k1"][0]) is None and copy_cap(Garden.limits, CARDS["c1"][0]) == 3
     sun, rules = CARDS["k1"]
     sprout, srules = CARDS["c1"]
-    assert resource_share([[(sun, 1, rules), (sprout, 3, srules)]]) == .25
-    assert resource_share([]) == .25
+    assert resource_share([[(sun, 2, rules), (sprout, 2, srules)]]) == .5
+    assert resource_share([[(sun, 1, rules), (sprout, 3, srules)]]) == MIN_RESOURCE_SHARE   # 1/4, raised to a third
+    assert resource_share([]) == MIN_RESOURCE_SHARE
 
 
 def test_build_takes_support_cards_before_more_copies(monkeypatch):

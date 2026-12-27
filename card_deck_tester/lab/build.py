@@ -4,6 +4,15 @@ from .. import collection
 from ..checks import check
 from .lines import trial_line
 
+# A built deck's resource cards are at least this share of it (`resource_share`), even when the user's decks average
+# fewer: one from a collection has little to fetch resources with. Test battles (10 decks built from one collection, each 400 games
+# against 4 of its decks) won most at a third: 0.588 at 16 of 60, 0.610 at 20, 0.588 at 24.
+MIN_RESOURCE_SHARE = 1 / 3
+# The checks' suggestions bring in about this share of the deck as different cards (one copy each) before support
+# cards: fewer one-ofs and more copies won more (0.572 at a third, 0.588 at a quarter; a fifth left decks with too
+# few cards to start with).
+SUGGESTED_SHARE = 1 / 4
+
 
 def deck_size(limits):
     """The size a deck must reach: the smallest total a whole-deck limit allows (40 if the game sets none)."""
@@ -19,9 +28,10 @@ def copy_cap(limits, card):
 
 
 def resource_share(decks):
-    """The share of a deck that is resource cards, from the user's decks ([[(Card, qty, CardRules)]]); 1/4 if none."""
+    """The share of a deck that is resource cards, from the user's decks ([[(Card, qty, CardRules)]]), never under
+    MIN_RESOURCE_SHARE (that, if none)."""
     shares = [sum(q for _, q, r in d if r.provides) / total for d in decks if (total := sum(q for _, q, _ in d))]
-    return sum(shares) / len(shares) if shares else .25
+    return max(sum(shares) / len(shares) if shares else 0, MIN_RESOURCE_SHARE)
 
 
 def is_support(rules):
@@ -49,13 +59,13 @@ def fits_kinds(game, card, rules, kinds):
 async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True, share=None, seen=(),
                      support=None, favour=None):
     """A first deck around `card` from the collection: the card and its line, then resource cards for what the line's
-    costs need (`share` of the deck, default 1/4; a line whose costs any resource pays: the card's own kinds,
-    `Game.card_kinds`), then the collection's best suggestions (the deck checks' ranking) one copy each until about a
-    third of the deck is different cards, then support cards (`is_support`: `support` of
+    costs need (`share` of the deck, default MIN_RESOURCE_SHARE; a line whose costs any resource pays:
+    the card's own kinds, `Game.card_kinds`), then the collection's best suggestions (the deck checks' ranking) one
+    copy each, a line whole or not at all, until SUGGESTED_SHARE of the deck is different cards, then support cards (`is_support`: `support` of
     the deck, default 1/3; the ones more of the user's decks hold first, `favour` {card id: decks}, then the most
     owned, one copy of each in turn), then more copies of its cards, in the order they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
     [(deck name, qty, ...)]}, the other active decks) use. With `fill_uncapped`, a deck still short is topped up
-    with resource cards that have no copy limit, owned or not, up to twice `share` (from the collection or `seen`, cards the user's decks
+    with resource cards that have no copy limit, owned or not, up to twice that share (from the collection or `seen`, cards the user's decks
     hold). A card whose requirement has a `ratio` never has more copies than what that requirement's first route
     names (no 4 of a card over 1 of what it grows from). The deck keeps to the resources the card and its line use: a suggestion that provides others, or
     that doesn't suit them (`fits_kinds`), is passed over. Every game limit is kept.
@@ -108,6 +118,18 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
         steps.append((c, reason))
         return True
 
+    def add_line(line, reason):
+        """One copy of each card of a line, prerequisites first, so each piece's ratio counts the ones before it
+        (a Stage 2 fits once its Stage 1 is in); all of it or, if a piece doesn't fit, none."""
+        if not all(on_kind(x) for x in line):
+            return False
+        saved = dict(deck), list(order), len(steps)
+        for x in line:
+            if not add(x, reason(x) if callable(reason) else reason):
+                deck.clear(); deck.update(saved[0]); order[:] = saved[1]; del steps[saved[2]:]
+                return False
+        return True
+
     # 1. The card, and what it needs to be played first
     for c in await trial_line(game, [], card):
         rules.setdefault(c.id, await game.rules_for(c))
@@ -137,7 +159,7 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
                         break
     seed_resources()
     # 2. Resource cards first, for the line's costs, most-needed resource first (its own kinds if its costs name none)
-    goal = round(size * (share if share is not None else .25))
+    goal = round(size * (share if share is not None else MIN_RESOURCE_SHARE))
     have = lambda: sum(q for cid, q in deck.items() if rules[cid].provides)
 
     def add_resources():
@@ -178,9 +200,7 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
                          game.variant_word)["suggestions"]
             for s in sugg:
                 line = [pool[x["card_id"]] for x in s["line"] if x["card_id"] in pool]
-                if line and all(x.id not in deck for x in line) and all(fits(x) and on_kind(x) for x in line):
-                    for x in line:
-                        add(x, s["reason"])
+                if line and all(x.id not in deck for x in line) and add_line(line, s["reason"]):
                     if not kinds:
                         kinds.update(*(cost.resources for x in line for cost in rules[x.id].costs))
                         kinds.update(*([] if kinds else map(own_kinds, line)))
@@ -188,7 +208,7 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
                     break
             else:
                 return
-    take_suggestions(size // 3)
+    take_suggestions(round(size * SUGGESTED_SHARE))
     need = add_resources()   # a deck whose resources only its suggestions named gets them now
     def meets(c):
         held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
@@ -225,15 +245,11 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
         if c.id in deck:   # came in with another card's line
             continue
         line = await trial_line(game, [cards[cid] for cid, q in deck.items() for _ in range(q)], c)
-        if any(x.id not in pool for x in line) or not all(fits(x) and on_kind(x) for x in line):
+        if any(x.id not in pool for x in line) or not add_line(
+                line, lambda x: "Fits the deck's resources" if x.id == c.id else f"Needed for {c.name}"):
             continue
-        for x in line[:-1]:
-            add(x, f"Needed for {c.name}")
-        if not meets(c):
-            continue
-        while add(c, "Fits the deck's resources"):   # each further copy with another of what it needs, if owned
-            for x in line[:-1]:
-                add(x, f"Needed for {c.name}")
+        while add_line(line, lambda x: "Fits the deck's resources" if x.id == c.id else f"Needed for {c.name}"):
+            pass   # each further copy with another of what it needs, while owned
     # 5. Still short: resource cards with no copy limit, owned or not, one printing at a time (the deck's own first)
     if fill_uncapped:
         uncapped = sorted((c for c in providers if copy_cap(limits, c) is None
