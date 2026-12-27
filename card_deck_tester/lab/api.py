@@ -124,7 +124,7 @@ class BuildRequest(BaseModel):
 @router.post("/api/games/{game_key}/lab-build")
 async def lab_build(game_key: str, req: BuildRequest):
     """Build a first deck around a card from the collection (`build.build_deck`) and save it, hidden (status 'lab',
-    in no list), as "<card> (Deck Lab)", for the browser's selection rounds (`lab-candidates`, the trial) to improve;
+    in no list), named for the card and tagged db.LAB_TAG, for the browser's selection rounds (`lab-candidates`, the trial) to improve;
     `lab-finish` then makes it a draft. Lab decks a day old are left from closed tabs and are deleted here. The
     resource share is the user's active decks' average. -> {deck_id, name, size, short, kept: [card ids of the card
     and its line], steps: [{id, name, image, reason}], ok, issues} (the new deck's checks)."""
@@ -150,10 +150,11 @@ async def lab_build(game_key: str, req: BuildRequest):
             favour[c.id] = favour.get(c.id, 0) + 1
     built = await build_deck(g, card, others, req.include_in_use, req.fill_uncapped, resource_share(decks), seen,
                              support_share(decks), favour)
-    name = f"{card.name} (Deck Lab)"
+    name = card.name
     with db.connect() as conn:
         deck_id = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'lab')",
                                (g.key, name, f"Built around {card.name} ({card.id}) by Deck Lab")).lastrowid
+        conn.execute("INSERT INTO deck_tags (deck_id, tag) VALUES (?, ?)", (deck_id, db.LAB_TAG))
         conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
                          [(deck_id, c.id, q) for c, q in built["cards"]])
     checked = await core.validate(deck_id)

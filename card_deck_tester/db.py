@@ -125,12 +125,19 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
 ]
 
 
+LAB_TAG = "Deck Lab"   # the tag on every deck Deck Lab builds
+
+
 def init():
     with connect() as conn:
         conn.executescript(SCHEMA)
         for table, column, definition in MIGRATIONS:
             if column not in {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+        # Deck Lab decks were named "<card> (Deck Lab)" before they had a tag
+        old = [r["id"] for r in conn.execute("SELECT id FROM decks WHERE name LIKE '% (Deck Lab)'")]
+        conn.executemany("INSERT OR IGNORE INTO deck_tags (deck_id, tag) VALUES (?, ?)", [(i, LAB_TAG) for i in old])
+        conn.executemany("UPDATE decks SET name = substr(name, 1, length(name) - 11) WHERE id = ?", [(i,) for i in old])
 
 
 def get_setting(key, default=None):

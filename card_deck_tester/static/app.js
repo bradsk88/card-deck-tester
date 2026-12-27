@@ -551,11 +551,13 @@ function analysisCell(a, g) {
 }
 
 // The ⋯ button and the tick box's cell fill their row's height; CSS aspect-ratio doesn't size a stretched flex item, so
-// match the width here (capped, so a row wrapped tall on a narrow screen doesn't give up its width to them)
+// match the width here: the shortest row's height for all, so names and ⋯ line up down the list (a row with tags or
+// wrapped tall on a narrow screen is taller)
 function squareRowMenus() {
   const buttons = [...document.querySelectorAll('.deck-row-more, .deck-sel-hit')];
   buttons.forEach((b) => { b.style.width = ''; });
-  buttons.map((b) => [b, Math.min(b.offsetHeight, 64)]).forEach(([b, w]) => { b.style.width = `${w}px`; });
+  const w = Math.min(64, ...buttons.map((b) => b.offsetHeight));
+  buttons.forEach((b) => { b.style.width = `${w}px`; });
 }
 window.addEventListener('resize', squareRowMenus);
 

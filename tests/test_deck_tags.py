@@ -37,3 +37,19 @@ def test_a_tag_needs_a_name_and_goes_with_its_deck(decks):
     with db.connect() as c:
         c.execute("DELETE FROM decks WHERE id = ?", (decks["Plums"],))
     assert main.list_deck_tags() == []
+
+
+def test_lab_decks_named_in_parens_get_the_lab_tag_instead(tmp_path, monkeypatch):
+    """Deck Lab decks were named "<card> (Deck Lab)" before tags: starting up drops the suffix and tags them, once."""
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    with db.connect() as conn:
+        old = conn.execute("INSERT INTO decks (game, name) VALUES ('g', 'Doublade (Deck Lab)')").lastrowid
+        mine = conn.execute("INSERT INTO decks (game, name) VALUES ('g', 'Deck Lab notes')").lastrowid
+    db.init()
+    db.init()
+    with db.connect() as conn:
+        names = {r["id"]: r["name"] for r in conn.execute("SELECT id, name FROM decks")}
+        tags = [(r["deck_id"], r["tag"]) for r in conn.execute("SELECT deck_id, tag FROM deck_tags")]
+    assert names == {old: "Doublade", mine: "Deck Lab notes"}
+    assert tags == [(old, db.LAB_TAG)]
