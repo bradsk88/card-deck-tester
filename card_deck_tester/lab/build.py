@@ -63,7 +63,7 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     the card's own kinds, `Game.card_kinds`), then the collection's best suggestions (the deck checks' ranking) one
     copy each, a line whole or not at all, until SUGGESTED_SHARE of the deck is different cards, then support cards (`is_support`: `support` of
     the deck, default 1/3; the ones more of the user's decks hold first, `favour` {card id: decks}, then the most
-    owned, one copy of each in turn), then more copies of its cards, in the order they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
+    owned, every copy of one before the next), then more copies of its cards, in the order they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
     [(deck name, qty, ...)]}, the other active decks) use. With `fill_uncapped`, a deck still short is topped up
     with resource cards that have no copy limit, owned or not, up to twice that share (from the collection or `seen`, cards the user's decks
     hold). A card whose requirement has a `ratio` never has more copies than what that requirement's first route
@@ -220,12 +220,9 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     held_s = lambda: sum(q for cid, q in deck.items() if is_support(rules[cid]))
     picks = sorted((c for c in pool.values() if is_support(rules[c.id]) and meets(c) and on_kind(c)),
                    key=lambda c: (-favour.get(c.id, 0), -avail.get(c.id, 0), c.name))
-    grew = True
-    while held_s() < goal_s and grew:
-        grew = False
-        for c in picks:
-            if held_s() < goal_s and add(c, f"{game.support_label} for the deck"):
-                grew = True
+    for c in picks:   # every copy of one before the next: 3 of a draw card win more than 1 each of 3 cards
+        while held_s() < goal_s and add(c, f"{game.support_label} for the deck"):
+            pass
     # 4. More copies of the deck's cards, in the order they came in; still short, more suggestions and copies
     def more_copies():
         grew = True

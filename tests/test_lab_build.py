@@ -124,9 +124,10 @@ def test_copy_cap_and_resource_share():
 
 def test_build_takes_support_cards_before_more_copies(monkeypatch):
     # Spells have no cost, so no check suggests them; the fill gives them their share before the extra copies
-    built = build(monkeypatch, owned={**OWNED, "c1": 4, "p2": 3}, support=.1, favour={"p2": 2, "p1": 1})
+    built = build(monkeypatch, owned={**OWNED, "c1": 4, "p2": 3}, support=.2, favour={"p2": 2, "p1": 1})
     support = [c.name for c, why in built["steps"] if why == "A card with no cost for the deck"]
-    assert support == ["Seed Bag", "Grow Potion"]   # 2 of 20; the one more of the user's decks hold first
+    # 4 of 20; the one more of the user's decks hold first, every owned copy of it before the next
+    assert support == ["Seed Bag", "Seed Bag", "Seed Bag", "Grow Potion"]
     first_copy = next(i for i, (_, why) in enumerate(built["steps"]) if why == "Another copy")
     assert max(i for i, (_, why) in enumerate(built["steps"]) if why == "A card with no cost for the deck") < first_copy
 
