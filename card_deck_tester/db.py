@@ -90,7 +90,30 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT
 );
+
+CREATE TABLE IF NOT EXISTS data_version (    -- one row: n goes up on every change to what a deck's checks read
+  n INTEGER NOT NULL
+);
+INSERT INTO data_version (n) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM data_version);
 """
+
+# The tables a deck's checks read (its cards, the other decks, the collection, changes waiting for card-hub): triggers
+# count every change to them, whatever made it (a request, a card-hub sync, Deck Lab), so a saved check answer stands
+# only while data_version is what it was. An update counts only if a value changed, other than these columns no check
+# reads: the card sync on each open rewrites every collection row with a new synced_at
+CHECKED_TABLES = {"decks": {"updated_at", "source_updated_at", "publish_note", "import_note"},
+                  "deck_cards": set(), "collection": {"synced_at"}, "outbox": set()}
+
+
+def make_triggers(conn):
+    """(Re)made at each start, so a column a migration adds is compared too."""
+    for table, unread in CHECKED_TABLES.items():
+        cols = [r["name"] for r in conn.execute(f"PRAGMA table_info({table})") if r["name"] not in unread]
+        changed = " OR ".join(f"OLD.{c} IS NOT NEW.{c}" for c in cols)
+        for op, when in (("INSERT", ""), ("UPDATE", f" WHEN {changed}"), ("DELETE", "")):
+            name = f"{table}_{op.lower()}_counts"
+            conn.execute(f"DROP TRIGGER IF EXISTS {name}")
+            conn.execute(f"CREATE TRIGGER {name} AFTER {op} ON {table}{when} BEGIN UPDATE data_version SET n = n + 1; END")
 
 
 def db_path():
@@ -141,6 +164,13 @@ def init():
         old = [r["id"] for r in conn.execute("SELECT id FROM decks WHERE name LIKE '% (Deck Lab)'")]
         conn.executemany("INSERT OR IGNORE INTO deck_tags (deck_id, tag) VALUES (?, ?)", [(i, LAB_TAG) for i in old])
         conn.executemany("UPDATE decks SET name = substr(name, 1, length(name) - 11) WHERE id = ?", [(i,) for i in old])
+        make_triggers(conn)
+
+
+def data_version():
+    """A number that changes whenever anything a deck's checks read changes (see make_triggers)."""
+    with connect() as conn:
+        return conn.execute("SELECT n FROM data_version").fetchone()["n"]
 
 
 def get_setting(key, default=None):

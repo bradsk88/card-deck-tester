@@ -1,6 +1,7 @@
 import asyncio
 import dataclasses
 import json
+import logging
 import os
 import random
 from urllib.parse import quote
@@ -9,7 +10,7 @@ from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -21,15 +22,46 @@ from .model import TurnNotes
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
+log = logging.getLogger(__name__)
 app = FastAPI(title="Card Deck Tester")
 db.init()
-_backup_task = None   # kept so the task isn't garbage-collected
+_backup_task = _warm_task = None   # kept so the tasks aren't garbage-collected
 
 
 @app.on_event("startup")
 async def start_backups():
-    global _backup_task
+    global _backup_task, _warm_task
     _backup_task = asyncio.create_task(backups.run_daily())
+    _warm_task = asyncio.create_task(warm_up())
+
+
+async def warm_up():
+    """Right after a start, build the cards the Decks page needs (every deck's and every owned one) and check each
+    deck, so the first visit after a restart or update doesn't wait for it (12.8 s on Tower). A card or deck at a
+    time, letting requests in between."""
+    await asyncio.sleep(1)
+    try:
+        with db.connect() as conn:
+            decks = [r["id"] for r in conn.execute("SELECT id FROM decks WHERE status IS NOT 'lab' ORDER BY updated_at DESC")]
+            ids = {}
+            for r in conn.execute("SELECT DISTINCT d.game, dc.card_id FROM deck_cards dc JOIN decks d ON d.id = dc.deck_id "
+                                  f"UNION SELECT game, card_id FROM collection WHERE card_id IS NOT NULL AND {collection.OWNED}"):
+                ids.setdefault(r["game"], []).append(r["card_id"])
+        for key, cids in ids.items():
+            g = games.get(key)
+            for cid in cids if g else ():
+                if (c := await g.get_card(cid)) is not None:
+                    await g.rules_for(c)
+                await asyncio.sleep(0)
+        await deck_boxes()
+        for deck_id in decks:
+            try:
+                await validate(deck_id)
+            except HTTPException:
+                pass   # its game plugin is gone
+            await asyncio.sleep(0)
+    except Exception:
+        log.exception("Warming up the deck checks failed (they are worked out on the first visit instead)")
 
 
 @app.get("/api/backups")
@@ -311,7 +343,8 @@ def list_decks():
         tags = {}
         for r in conn.execute("SELECT deck_id, tag FROM deck_tags ORDER BY tag COLLATE NOCASE"):
             tags.setdefault(r["deck_id"], []).append(r["tag"])
-    return [{**d, "analysis": latest_analysis(d["id"]), "tags": tags.get(d["id"], [])} for d in rows]
+    analyses = latest_analyses()
+    return [{**d, "analysis": analyses.get(d["id"]), "tags": tags.get(d["id"], [])} for d in rows]
 
 
 _boxes = {}   # deck id: ((notes, cards), box), so a deck that hasn't changed answers without loading its cards
@@ -566,10 +599,19 @@ async def want_missing(deck_id: int):
 
 @app.get("/api/decks/{deck_id}/validate")
 async def validate(deck_id: int):
+    """The deck's checks. Kept until anything they read changes (db.data_version), as the Decks page asks for every
+    deck's on each visit; plain JSON already, so sent as it is (FastAPI's encoder took a third of the time)."""
+    version = db.data_version()   # read first: a change made while this works it out leaves the answer stale
+    if (kept := _checks.get(deck_id)) and kept[0] == version:
+        return Response(kept[1], media_type="application/json")
     d, entries = deck_row(deck_id)
-    # plain JSON already: sent as it is, as FastAPI's encoder walking it object by object took a third of the time
-    return JSONResponse(await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]),
-                                         alternates(deck_id)))
+    answer = JSONResponse(await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]),
+                                           alternates(deck_id)))
+    _checks[deck_id] = (version, answer.body)
+    return answer
+
+
+_checks = {}   # deck id: (db.data_version() it was worked out at, its JSON)
 
 
 def other_decks_cards(deck_id, game):
@@ -762,6 +804,22 @@ def latest_analysis(deck_id):
         if not a:
             return None
         now = versions.entries(conn, deck_id)
+    return analysis_json(a, now)
+
+
+def latest_analyses():
+    """{deck id: latest_analysis(deck id)} for every deck with one, in two queries (the decks list asked per deck)."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT a.* FROM deck_analyses a JOIN (SELECT MAX(id) AS id FROM deck_analyses GROUP BY deck_id) "
+                            "latest ON latest.id = a.id").fetchall()
+        now = {}
+        for r in conn.execute("SELECT deck_id, card_id, quantity FROM deck_cards ORDER BY card_id"):
+            now.setdefault(r["deck_id"], []).append((r["card_id"], r["quantity"]))
+    return {a["deck_id"]: analysis_json(a, now.get(a["deck_id"], [])) for a in rows}
+
+
+def analysis_json(a, now):
+    """A deck_analyses row for the UI; `now`, the deck's cards as versions.entries gives them, says if it changed since."""
     return {"n": a["n"], "measure": a["measure"], "average": json.loads(a["average"]), "note": a["note"] or "", "method": a["method"],
             "created_at": a["created_at"].replace(" ", "T") + "Z", "changed": [list(e) for e in now] != json.loads(a["cards"])}
 
