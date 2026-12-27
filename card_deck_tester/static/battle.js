@@ -57,8 +57,8 @@ function btStates(b) {
   return states;
 }
 
-// `deckId`: a deck to play as You (from a deck page or row). The opponent starts on Random: each new game draws one of
-// the game's other decks.
+// `deckId`: a deck to play as You (from a deck page or row). The opponent starts on Random: Same Tag: each new game draws
+// one of the game's other decks that shares a tag with yours (none: any of them).
 async function renderBattle(deckId) {
   const games = GAMES.filter((g) => g.battles);
   if (!games.length) { view.innerHTML = '<p class="muted">No game here has test battles yet.</p>'; return; }
@@ -76,7 +76,7 @@ async function renderBattle(deckId) {
     <div class="bt-page">
       <div class="row bt-setup">
         <label>You <select id="btA">${options(pick(0))}${tagOptions()}</select></label>
-        <label>Opponent <select id="btB"><option value="random" selected>Random</option>${tagOptions()}${options(null)}</select></label>
+        <label>Opponent <select id="btB"><option value="random">Random</option><option value="sametag" selected>Random: Same Tag</option>${tagOptions()}${options(null)}</select></label>
         <label>Seed <input id="btSeed" type="number" placeholder="random" style="width:110px"></label>
         <button class="primary" id="btLive" title="You play your deck against the AI">Play</button>
         <button class="primary" id="btPlay" title="Watch the AI play both decks">Simulate</button>
@@ -111,8 +111,11 @@ async function renderBattle(deckId) {
   const chosen = () => {
     const av = $('btA').value, a = av.startsWith('tag:') ? any(withTag(av)).id : Number(av), game = decks.find((d) => d.id === a)?.game;
     const bv = $('btB').value;
-    if (bv !== 'random' && !bv.startsWith('tag:')) return [a, Number(bv)];
-    const same = (bv === 'random' ? decks : withTag(bv)).filter((d) => d.game === game), others = same.filter((d) => d.id !== a);
+    if (bv !== 'random' && bv !== 'sametag' && !bv.startsWith('tag:')) return [a, Number(bv)];
+    const mine = decks.find((d) => d.id === a)?.tags || [];
+    const kin = decks.filter((d) => d.game === game && d.id !== a && (d.tags || []).some((t) => mine.includes(t)));
+    if (bv === 'sametag' && kin.length) return [a, any(kin).id];   // Random: Same Tag (no deck shares one: Random)
+    const same = (bv.startsWith('tag:') ? withTag(bv) : decks).filter((d) => d.game === game), others = same.filter((d) => d.id !== a);
     const from = others.length ? others : same.length ? same : [decks.find((d) => d.id === a)];
     return [a, any(from).id];
   };
