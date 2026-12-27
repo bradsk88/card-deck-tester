@@ -314,6 +314,9 @@ def list_decks():
     return [{**d, "analysis": latest_analysis(d["id"]), "tags": tags.get(d["id"], [])} for d in rows]
 
 
+_boxes = {}   # deck id: ((notes, cards), box), so a deck that hasn't changed answers without loading its cards
+
+
 @app.get("/api/deck-boxes")
 async def deck_boxes():
     """{deck id: {id, name, image}}: the card on the front of each deck's box art (`boxart.box_card`)."""
@@ -327,11 +330,16 @@ async def deck_boxes():
         g = games.games().get(d["game"])
         if not g or not entries.get(d["id"]):
             continue
+        sig = (d["notes"], tuple(sorted(entries[d["id"]])))
+        if d["id"] in _boxes and _boxes[d["id"]][0] == sig:
+            out[d["id"]] = _boxes[d["id"]][1]
+            continue
         cards = await g.get_cards([cid for cid, _ in entries[d["id"]]])
         rows = [(cards[cid], q, await g.rules_for(cards[cid])) for cid, q in entries[d["id"]] if cid in cards]
         c = boxart.box_card(d["notes"], rows)
         if c:
             out[d["id"]] = {"id": c.id, "name": c.name, "image": c.image}
+            _boxes[d["id"]] = (sig, out[d["id"]])
     return out
 
 

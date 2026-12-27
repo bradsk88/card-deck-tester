@@ -565,8 +565,9 @@ function boxSlot(deckId, w, cls = '') {
 }
 function boxArt(box, w) {
   const h = Math.round(w * 88 / 63), d = Math.round(w * BOX_DEPTH);
-  return `<span class="box3d" style="--w:${w}px;--h:${h}px;--d:${d}px;--turn:${-BOX_TURN}deg;--tilt:${-BOX_TILT}deg" title="${esc(box.name)}"><span class="box3d-in">
-    <span class="box3d-face box3d-front">${box.image ? `<img src="${esc(box.image)}" alt="">` : `<span class="noimg">${esc(box.name)}</span>`}</span>
+  const known = box.image && boxColors[box.image];   // sampled before: no grey first
+  return `<span class="box3d" style="--w:${w}px;--h:${h}px;--d:${d}px;--turn:${-BOX_TURN}deg;--tilt:${-BOX_TILT}deg${known ? `;--box:${known}` : ''}" title="${esc(box.name)}"><span class="box3d-in">
+    <span class="box3d-face box3d-front">${box.image ? `<img src="${esc(box.image)}" alt="" crossorigin="anonymous">` : `<span class="noimg">${esc(box.name)}</span>`}</span>
     <span class="box3d-face box3d-side"></span><span class="box3d-face box3d-top"></span></span></span>`;
 }
 // The main colour of a card's art (its upper middle, not the frame): the busiest of 12 hues, weighted by how vivid
@@ -600,15 +601,25 @@ function boxColor(url) {
     img.src = url;
   });
 }
+// The last picks are kept here, so boxes draw at once and only a deck whose card changed redraws when they come back
+// (their img loads with CORS, the same download the colour sampling reads)
 async function fillBoxes(root) {
   const slots = [...root.querySelectorAll('[data-box-deck]')];
   if (!slots.length) return;
-  const boxes = await api('/api/deck-boxes').catch(() => ({}));
-  for (const el of slots) {
-    const box = boxes[el.dataset.boxDeck] || { name: 'Empty deck' };
-    el.innerHTML = boxArt(box, +el.dataset.boxW);
-    if (box.image) boxColor(box.image).then((c) => { if (c) el.querySelector('.box3d')?.style.setProperty('--box', c); });
-  }
+  const draw = (boxes, all) => {
+    for (const el of slots) {
+      const box = boxes[el.dataset.boxDeck] || (all ? { name: 'Empty deck' } : null);
+      if (!box || el.dataset.boxImg === (box.image || '') && el.firstChild) continue;
+      el.dataset.boxImg = box.image || '';
+      el.innerHTML = boxArt(box, +el.dataset.boxW);
+      if (box.image && !boxColors[box.image]) boxColor(box.image).then((c) => { if (c) el.querySelector('.box3d')?.style.setProperty('--box', c); });
+    }
+  };
+  draw(JSON.parse(localStorage.getItem('deckBoxes') || '{}'), false);
+  const boxes = await api('/api/deck-boxes').catch(() => null);
+  if (!boxes) return;
+  localStorage.setItem('deckBoxes', JSON.stringify(boxes));
+  draw(boxes, true);
 }
 
 // The ⋯ button and the tick box's cell fill their row's height; CSS aspect-ratio doesn't size a stretched flex item, so
@@ -693,9 +704,10 @@ async function renderDecks() {
     if (what) openTagDialog(what, ticked(), decks);
   };
   squareRowMenus();
-  fillBoxes(view);
+  const boxed = fillBoxes(view);   // the checks wait for it: sent together, they would hold up its answer
   // Each row's error and warning counts from its checks, filled in as they come back
   view.querySelectorAll('.deck-list .deck-row').forEach(async (row) => {
+    await boxed;
     try {
       const v = await api(`/api/decks/${row.dataset.id}/validate`);
       const n = (level) => v.issues.filter((i) => i.level === level).length, errors = n('error'), warnings = n('warning');
