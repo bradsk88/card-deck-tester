@@ -92,3 +92,32 @@ def test_games_list_carries_the_collections_sort_and_group_choices(monkeypatch):
     assert gardens["sorts"] == [] and gardens["groups"] == []
     assert grove["sorts"] == [{"attr": "height", "label": "Height", "high_first": True}]
     assert grove["groups"] == [{"attr": "season", "label": "Season", "order": ["spring", "summer"], "names": {"spring": "Spring"}}]
+
+
+def test_cards_are_built_once_and_photos_still_apply(monkeypatch):
+    """A plugin builds each card once (checking a deck looks at every card owned); a card it doesn't find is asked
+    for again, and a photo added to the collection later still shows."""
+    import asyncio
+    from card_deck_tester.model import Card
+
+    asked = []
+
+    class Pond(game.Game):
+        key, label = "pond", "Pond"
+
+        async def get_card(self, card_id):
+            asked.append(card_id)
+            return Card(id=card_id, name=card_id.title(), section="s", image="plugin.png") if card_id != "gone" else None
+
+    monkeypatch.setitem(game._photos, "pond", {})
+    g = game._use_photos(Pond())
+
+    async def run():
+        assert set(await g.get_cards(["frog", "newt"])) == {"frog", "newt"}
+        assert (await g.get_card("frog")).image == "plugin.png"
+        assert await g.get_card("gone") is None and await g.get_card("gone") is None
+        game._photos["pond"]["frog"] = "photo.webp"
+        assert (await g.get_card("frog")).image == "photo.webp"
+
+    asyncio.run(run())
+    assert sorted(asked) == ["frog", "gone", "gone", "newt"]

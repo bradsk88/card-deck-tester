@@ -36,6 +36,14 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         have = set().union(*(p.resources for _, p in providers if p.only_for is None or p.only_for.matches(card)))
         return set().union(*(c.resources for c in rules.costs if c.resources and c.resources <= have))
 
+    matching_owned = {}   # id(selector): the owned cards it matches, most copies first (lines ask the same few)
+
+    def owned_matching(selector):
+        if id(selector) not in matching_owned:
+            matching_owned[id(selector)] = (selector, sorted((oc for oc, _ in owned if selector.matches(oc)),
+                                                             key=lambda oc: -owned_qty.get(oc.id, 0)))
+        return matching_owned[id(selector)][1]
+
     def line(card, rules, seen=()):
         """Owned cards that get `card` into the deck, prerequisites first and `card` last. None if
         neither the deck nor the collection can meet one of its requirements."""
@@ -46,9 +54,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
                 for cond in route.conditions:
                     if count(cond.selector) + sum(1 for x in out + extra if cond.selector.matches(x)) >= cond.min:
                         continue
-                    picks = sorted((oc for oc, _ in owned if cond.selector.matches(oc)
-                                    and oc.id not in seen and oc.id != card.id),
-                                   key=lambda oc: -owned_qty.get(oc.id, 0))
+                    picks = [oc for oc in owned_matching(cond.selector) if oc.id not in seen and oc.id != card.id]
                     sub = next((sub for oc in picks if (sub := line(oc, owned_rules[oc.id], (*seen, card.id)))), None)
                     if sub is None:
                         extra = None

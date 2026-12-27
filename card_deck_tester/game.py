@@ -166,11 +166,20 @@ def _with_photo(card, game_key):
 
 def _use_photos(game):
     """A card with a photo in the collection shows that photo instead of the plugin's image, everywhere: wraps
-    the game's card getters and search (copying the Card, so the plugin's own cache keeps its image)."""
+    the game's card getters and search (copying the Card, so the plugin's own cache keeps its image).
+    Each card the plugin builds is kept in memory too (as `rules_for` keeps its rules): checking one deck looks at
+    every card owned, and a plugin builds each from its own cache's rows, two database reads and a JSON parse a card
+    (36 decks' checks: 10,751 cards built, 9.7 s)."""
     get_card, get_cards, search = game.get_card, game.get_cards, game.search
+    built = {}   # card id: Card; a card not found isn't kept, so it is asked for again
 
     async def photo_card(card_id):
-        return _with_photo(await get_card(card_id), game.key)
+        if card_id not in built:
+            card = await get_card(card_id)
+            if card is None:
+                return None
+            built[card_id] = card
+        return _with_photo(built[card_id], game.key)
 
     async def photo_cards(card_ids):
         return {i: _with_photo(c, game.key) for i, c in (await get_cards(card_ids)).items()}
