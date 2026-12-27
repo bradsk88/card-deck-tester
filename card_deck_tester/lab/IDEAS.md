@@ -25,3 +25,18 @@ cards to buy.
 
 Cost: each step tries every candidate card, so the candidate pool (the collection, filtered by the game's checks for
 the kept card) sets the price; like the first idea it is a background job with a saved result.
+
+## Selection rounds that can find something
+
+Measured on decks built from the dev collection (a port of Build around's rounds against the API, 2026-12-26): 8
+rounds kept no swap on 4 of 4 decks. Two reasons. One card changed moves a deck's win rate by about 1-3 points, and
+200 games against 200 have a spread of about 10 wins, so a gain over LAB_BAND (20 wins, 2 spreads) is rare even when
+real. And the 10 games per swap that pick the swap to recheck can't tell one deck card from another (a card out for
+a basic Energy, 400 games each: every card read between -0.002 and +0.071, a Trainer battles never play +0.028), so
+the card taken out is close to random, often a draw Supporter. The candidates are also the build's own leftovers,
+ranked below what it already holds.
+
+Ideas: try changes that move more, several cards at once (Energy +-3, support +-3, a whole line in for the deck's
+weakest Pokémon), which 800 games can tell apart; take the outs from the build's last fill (its "Another copy" and
+"Fits the deck's resources" cards) rather than every deck card; recheck with more games while a swap stays ahead
+(a sequential test); or run it as the background job "Build the best deck from one kept card" describes.
