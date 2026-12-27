@@ -688,7 +688,7 @@ async function showBuildDeck(game, card) {
     out.innerHTML = `<p class="muted build-head">Filling a first deck from your collection…</p>
       <ol class="best-rows build-rounds">${Array.from({ length: rounds }, (_, i) => `<li class="best-row stencil" data-round="${i + 1}"><span class="best-name">Round ${i + 1}</span>
         <span class="best-what muted">Waiting</span><span class="best-gain"></span><div class="tr-progress"><i></i></div></li>`).join('')}</ol>
-      ${rounds ? '<div class="dialog-actions"><button type="button" id="bStop">Stop and keep the deck so far</button></div>' : ''}`;
+      ${rounds ? '<div class="wiz-foot wiz-foot-one"><button type="button" id="bStop">Stop and keep the deck so far</button></div>' : ''}`;
     try {
       built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { card_id: card.id, include_in_use: inUse, fill_uncapped: fill } });
     } catch (err) { out.innerHTML = `<p class="trial-warn">⚠ ${esc(err.message)}</p>`; return; }
