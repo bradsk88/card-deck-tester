@@ -9,7 +9,7 @@ from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -567,7 +567,9 @@ async def want_missing(deck_id: int):
 @app.get("/api/decks/{deck_id}/validate")
 async def validate(deck_id: int):
     d, entries = deck_row(deck_id)
-    return await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]), alternates(deck_id))
+    # plain JSON already: sent as it is, as FastAPI's encoder walking it object by object took a third of the time
+    return JSONResponse(await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]),
+                                         alternates(deck_id)))
 
 
 def other_decks_cards(deck_id, game):

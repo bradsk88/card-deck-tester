@@ -18,7 +18,7 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
     owned_qty = owned_qty or {}
     entries = [(c, q, r) for c, q, r in entries if q > 0]
     deck_ids = {c.id for c, _, _ in entries}
-    issues, suggestions = [], []
+    issues, suggestions, suggested = [], [], set()   # suggested: the ids in suggestions
 
     def count(selector):
         return sum(q for c, q, _ in entries if selector is None or selector.matches(c))
@@ -37,10 +37,15 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         return set().union(*(c.resources for c in rules.costs if c.resources and c.resources <= have))
 
     matching_owned = {}   # id(selector): the owned cards it matches, most copies first (lines ask the same few)
+    owned_named = defaultdict(list)   # name: owned cards, for a selector naming one ("evolves from X")
+    for oc, _ in owned:
+        owned_named[oc.name].append(oc)
 
     def owned_matching(selector):
         if id(selector) not in matching_owned:
-            matching_owned[id(selector)] = (selector, sorted((oc for oc, _ in owned if selector.matches(oc)),
+            name = getattr(selector, "name", None)
+            pool = owned_named.get(name, ()) if name is not None else (oc for oc, _ in owned)
+            matching_owned[id(selector)] = (selector, sorted((oc for oc in pool if selector.matches(oc)),
                                                              key=lambda oc: -owned_qty.get(oc.id, 0)))
         return matching_owned[id(selector)][1]
 
@@ -71,12 +76,13 @@ def check(entries, limits=(), owned_qty=None, owned=(), resource_label=str, sect
         """`needed`: the deck can't be played without it, so it is suggested whatever it costs.
         `any_cost`: suggested whatever it costs, but not needed (more of a piece a line already has).
         `about`: the deck card the reason names ("Fits with X"), so the reason can link to it."""
-        if card.id in deck_ids or any(s["card_id"] == card.id for s in suggestions):
+        if card.id in deck_ids or card.id in suggested:
             return
         rules = owned_rules.get(card.id, CardRules())
         cards = line(card, rules)
         if cards is None or (not needed and not any_cost and not payable(card, rules)):
             return
+        suggested.add(card.id)
         suggestions.append({"card_id": card.id, "name": " → ".join(c.name for c in cards), "reason": reason,
                             "owned": owned_qty.get(card.id, 0), "needed": needed, "image": card.image,
                             "about": {"card_id": about.id, "name": about.name} if about else None,

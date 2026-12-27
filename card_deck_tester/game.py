@@ -159,9 +159,18 @@ def clear_photos():
     _photos.clear()
 
 
+_shown = {}   # (game key, card id): (the plugin's Card, photo URL, its copy with the photo), so the copy is made once
+
+
 def _with_photo(card, game_key):
     url = card and photos(game_key).get(card.id)
-    return dataclasses.replace(card, image=url, image_large=url) if url else card
+    if not url or card.image == card.image_large == url:   # get_cards goes through get_card: already copied
+        return card
+    was, url_then, copy = _shown.get((game_key, card.id), (None, None, None))
+    if was is not card or url_then != url:   # search's brief cards are new each time, and copied each time
+        copy = dataclasses.replace(card, image=url, image_large=url)
+        _shown[(game_key, card.id)] = (card, url, copy)
+    return copy
 
 
 def _use_photos(game):
