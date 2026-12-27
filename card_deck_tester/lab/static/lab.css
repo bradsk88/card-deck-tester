@@ -136,6 +136,9 @@
 .pair-cards { display: flex; gap: 8px; }
 .pair-cards img, .pair-cards .noimg { width: min(240px, calc((60vh - 60px) / 1.4), calc((100cqi - 130px - var(--n, 2) * 8px) / var(--n, 2))); display: block; border-radius: 8px; }
 .pair-or { color: var(--muted); font-size: 18px; }
+/* A pair's card your other active decks already hold: the deck page's amber "in use" ribbon, and which decks */
+.pair-card { position: relative; overflow: hidden; border-radius: 8px; }
+.pair-in-use { font-size: 12px; color: var(--shared); text-align: center; line-height: 1.4; }
 .wiz-nav { justify-content: flex-start; }
 .wiz-3 .build-tiles { max-height: none; overflow: visible; }
 .wiz-foot { position: sticky; bottom: -18px; display: flex; justify-content: space-between; gap: 10px; margin: 12px -22px -18px;

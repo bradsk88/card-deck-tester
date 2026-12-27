@@ -178,6 +178,17 @@ def lab_owned(game_key: str):
     return {"cards": sum(1 for q in core.collection.owned_counts(g.key).values() if q > 0)}
 
 
+@router.get("/api/decks/{deck_id}/in-use")
+def in_use(deck_id: int, ids: str = ""):
+    """Which of the cards (comma-separated `ids`) the game's other active decks already hold, for Build around's
+    Choose step -> {card id: {owned, decks: [{id, name, qty}]}}; a card no other active deck holds is left out."""
+    d, _ = core.deck_row(deck_id)
+    others = core.other_decks_cards(deck_id, d["game"])
+    owned = core.collection.owned_counts(d["game"])
+    return {cid: {"owned": owned.get(cid, 0), "decks": [{"id": i, "name": name, "qty": q} for name, q, i in others[cid]]}
+            for cid in dict.fromkeys(ids.split(",")) if cid in others}
+
+
 @router.get("/api/games/{game_key}/battle-gaps")
 async def battle_gaps(game_key: str, ids: str = ""):
     """What of each card (comma-separated `ids`) test battles don't play yet (`Game.battle_gaps`) -> {card id: [gap]};

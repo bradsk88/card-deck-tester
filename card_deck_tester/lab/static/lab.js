@@ -595,6 +595,13 @@ async function showBuildDeck(game, card) {
   };
   const fits = (cards, pr) => pr.outs.every((o) => (cards.get(o.id)?.qty || 0) >= pr.outs.filter((x) => x.id === o.id).length);
   const pic = (c) => c.image ? `<img src="${esc(c.image)}" alt="${esc(c.name)}">` : `<div class="noimg">${esc(c.name)}</div>`;
+  // Cards of the pairs your other active decks already hold (in-use): {card id: {owned, decks: [{id, name, qty}]}}
+  let usedBy = {};
+  const usedText = (c) => { const u = usedBy[c.id], n = u.decks.reduce((t, d) => t + d.qty, 0);
+    return `${esc(c.name)}: ${u.decks.map((d) => `${d.qty} in “${esc(d.name)}”`).join(', ')}${n >= u.owned ? ` · every copy you own (${u.owned})` : ` · you own ${u.owned}`}`; };
+  const pairPic = (c) => `<span class="pair-card">${pic(c)}${usedBy[c.id] ? `<span class="deck-card-short rule-shared_copies">in use</span>` : ''}</span>`;
+  const usedLines = (cs) => { const u = [...new Map(cs.filter((c) => usedBy[c.id]).map((c) => [c.id, c])).values()];
+    return u.length ? `<span class="pair-in-use">In use in your other decks:<br>${u.map(usedText).join('<br>')}</span>` : ''; };
   function showPair() {
     const box = $d('.wiz-2');
     while (at < pairs.length && !fits(deckWith(at).cards, pairs[at])) { picks[at] = 'gone'; at++; }
@@ -605,12 +612,12 @@ async function showBuildDeck(game, card) {
     box.innerHTML = `<p class="muted">Pair ${k} of ${n} · Our analysis found these cards have similar outcomes. Pick your favourite.</p>
       <div class="pair" style="--n: ${pr.outs.length + 1}">
         <button type="button" class="pair-side${picks[at] === 'keep' ? ' chosen' : ''}" data-pick="keep">
-          <span class="pair-cards">${pr.outs.map((o) => pic(deck0.cards.find((x) => x.id === o.id) || o)).join('')}</span>
-          <b>${pr.outs.map((o) => esc(o.name)).join(' and ')}</b><span class="muted">In the deck now</span></button>
+          <span class="pair-cards">${pr.outs.map((o) => pairPic(deck0.cards.find((x) => x.id === o.id) || o)).join('')}</span>
+          <b>${pr.outs.map((o) => esc(o.name)).join(' and ')}</b><span class="muted">In the deck now</span>${usedLines(pr.outs)}</button>
         <span class="pair-or">or</span>
         <button type="button" class="pair-side${picks[at] === 'swap' ? ' chosen' : ''}" data-pick="swap">
-          <span class="pair-cards">${pic(pr.c)}</span>
-          <b>${esc(pr.c.name)}</b><span class="muted">${rest.length ? `With ${rest.map(esc).join(' and ')}, i` : 'I'}n its place</span></button>
+          <span class="pair-cards">${pairPic(pr.c)}</span>
+          <b>${esc(pr.c.name)}</b><span class="muted">${rest.length ? `With ${rest.map(esc).join(' and ')}, i` : 'I'}n its place</span>${usedLines(pr.ins)}</button>
       </div>
       <div class="dialog-actions wiz-nav">${k > 1 ? '<button type="button" data-prev>‹ Previous pair</button>' : '<button type="button" data-go="1">‹ Back to the analysis</button>'}</div>`;
   }
@@ -777,6 +784,8 @@ async function showBuildDeck(game, card) {
     if (playedRounds) localStorage.setItem('labBuildRoundMs', Math.round((performance.now() - started) / playedRounds));
     head.innerHTML = `<b>${esc(built.name)}</b> · ${total} of ${built.size} cards${rounds ? ` · ${kept.length} of ${playedRounds} round${playedRounds === 1 ? '' : 's'} changed it · ${Math.round((performance.now() - started) / 1000)} s` : ''}`;
     pairs = pairs.sort((a, b) => b.gain - a.gain).slice(0, BUILD_PAIRS);
+    const pairIds = [...new Set(pairs.flatMap((pr) => [...pr.outs, ...pr.ins].map((x) => x.id)))];
+    if (pairIds.length) usedBy = await api(`/api/decks/${built.deck_id}/in-use?ids=${pairIds.map(encodeURIComponent).join(',')}`).catch(() => ({}));
     out.insertAdjacentHTML('beforeend', `${built.short ? `<p class="trial-warn">⚠ ${built.short} short: your collection has nothing more that fits${inUse ? '' : ' and is free'}.</p>` : ''}
       ${built.issues.length ? `<p class="trial-warn">⚠ ${built.issues.map((i) => esc(i.message)).join(' · ')}</p>` : ''}
       <div class="dialog-actions"><button type="button" class="primary" data-go="${pairs.length ? 2 : 3}">Next ›</button></div>`);

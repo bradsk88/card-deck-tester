@@ -226,3 +226,24 @@ def test_build_adds_what_the_card_needs_more_of_than_its_line(monkeypatch):
     monkeypatch.setitem(CARDS, "c2", (thorn, CardRules(costs=rules.costs, requirements=rules.requirements,
                         wants=[Want(Selector.of(names=["Sproutling"]), "{card} likes them.", min=3, level=None)])))
     assert [why for _, why in build(monkeypatch)["steps"][:3]][2] != "Needed for Thornback"   # an opportunity only
+
+
+def test_in_use_names_the_other_active_decks_holding_a_card(tmp_path, monkeypatch):
+    # Build around's Choose step marks a pair's cards that other active decks hold (drafts and Lab decks don't count)
+    from card_deck_tester import db
+    from card_deck_tester.lab import api
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(OWNED))
+    with db.connect() as conn:
+        def deck(name, status, cards):
+            i = conn.execute("INSERT INTO decks (game, name, status) VALUES ('garden-build', ?, ?)", (name, status)).lastrowid
+            conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
+                             [(i, cid, q) for cid, q in cards])
+            return i
+        lab = deck("Lab", "lab", [("c1", 1), ("c3", 1)])
+        active = deck("Mine", None, [("c1", 2), ("c4", 1)])
+        deck("Draft", "draft", [("c3", 3)])
+    assert api.in_use(lab, "c1,c3,c4,c4,nope") == {
+        "c1": {"owned": 3, "decks": [{"id": active, "name": "Mine", "qty": 2}]},
+        "c4": {"owned": 2, "decks": [{"id": active, "name": "Mine", "qty": 1}]}}
