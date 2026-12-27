@@ -550,10 +550,10 @@ function analysisCell(a, g) {
   </div>`;
 }
 
-// The ⋯ button fills its row's height; CSS aspect-ratio doesn't size a stretched flex item, so match the width here
-// (capped, so a row wrapped tall on a narrow screen doesn't give up its width to the button)
+// The ⋯ button and the tick box's cell fill their row's height; CSS aspect-ratio doesn't size a stretched flex item, so
+// match the width here (capped, so a row wrapped tall on a narrow screen doesn't give up its width to them)
 function squareRowMenus() {
-  const buttons = [...document.querySelectorAll('.deck-row-more')];
+  const buttons = [...document.querySelectorAll('.deck-row-more, .deck-sel-hit')];
   buttons.forEach((b) => { b.style.width = ''; });
   buttons.map((b) => [b, Math.min(b.offsetHeight, 64)]).forEach(([b, w]) => { b.style.width = `${w}px`; });
 }
@@ -570,7 +570,7 @@ async function renderDecks() {
     <div class="deck-selbar" hidden><b class="deck-selcount"></b><button class="small primary" data-tags="add">Add tag</button>
       <button class="small" data-tags="remove">Remove tag</button><button class="small" data-tags="clear">Clear</button><button class="small primary danger" data-tags="delete">Delete</button></div>
     <div class="deck-list">${decks.map((d) => `
-      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><input type="checkbox" class="deck-sel" title="Select" aria-label="Select ${esc(d.name)}">
+      <div class="deck-row${d.status === 'draft' ? ' draft' : ''}" data-id="${d.id}" data-game="${esc(d.game)}"><label class="deck-sel-hit" title="Select"><input type="checkbox" class="deck-sel" aria-label="Select ${esc(d.name)}"></label>
         <div class="deck-row-name"><b>${esc(d.name)}</b>${d.tags.length ? `<span class="deck-tags">${d.tags.map((t) => `<span class="deck-tag">${esc(t)}</span>`).join('')}</span>` : ''}<div class="muted deck-meta">${[gameOf(d.game).label, `${d.card_count} card${d.card_count === 1 ? '' : 's'}`, ...(d.source === 'cardhub' ? ['from card-hub'] : []), ...(d.status === 'draft' ? ['Draft'] : [])]
         .map((t) => `<span>${esc(t)}</span>`).join(' · ')}</div></div><div class="deck-row-checks"></div><div class="deck-row-cell">${analysisCell(d.analysis, gameOf(d.game))}</div>
         <button class="deck-row-more" title="More" aria-label="More">⋯</button></div>`).join('')
@@ -581,8 +581,10 @@ async function renderDecks() {
     location.hash = `#/deck/${id}`;
   };
   view.querySelector('#importDeck').onclick = () => openImportDialog();
+  // shift-clicks pick a block of decks, so they don't select the rows' text too
+  view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onmousedown = (e) => { if (e.shiftKey) e.preventDefault(); }; });
   view.querySelectorAll('.deck-list .deck-row').forEach((p) => { p.onclick = (e) => {
-    if (e.target.closest('.deck-row-more, .row-menu, .deck-sel') || document.querySelector('.row-menu')) return;
+    if (e.target.closest('.deck-row-more, .row-menu, .deck-sel-hit') || document.querySelector('.row-menu')) return;
     if (e.shiftKey) { const x = p.querySelector('.deck-sel'); x.checked = !x.checked; return tick(x, true); }     // shift: a block, not the deck
     location.hash = `#/deck/${p.dataset.id}`;
   }; });
@@ -606,6 +608,14 @@ async function renderDecks() {
     showBar();
   };
   boxes.forEach((x) => { x.onclick = (e) => tick(x, e.shiftKey); });
+  // the box's whole cell ticks it; done here, as the label's own click on the box drops a held shift
+  view.querySelectorAll('.deck-sel-hit').forEach((cell) => { cell.onclick = (e) => {
+    if (e.target !== cell) return;
+    e.preventDefault();
+    const x = cell.querySelector('.deck-sel');
+    x.checked = !x.checked;
+    tick(x, e.shiftKey);
+  }; });
   bar.onclick = (e) => {
     const what = e.target.dataset.tags;
     if (what === 'clear') { view.querySelectorAll('.deck-sel').forEach((x) => { x.checked = false; }); return showBar(); }

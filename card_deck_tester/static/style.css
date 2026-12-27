@@ -522,6 +522,10 @@ dialog.bt-pickdlg { max-width: min(1200px, 92vw); padding: 18px 22px; position: 
 .bt-ended .bt-banner { visibility: hidden; }
 /* deck tags (Decks page): ticked decks get a bar to tag them together; a tag shows as a chip by the deck's name */
 .deck-sel { width: 18px; height: 18px; flex: none; margin: 0; cursor: pointer; }
+/* the tick box's cell fills the row's full height out to its left edge, like ⋯; squareRowMenus() makes it square */
+.deck-sel-hit { align-self: stretch; margin: -10px 0 -10px -14px; min-width: 40px; flex: none; display: flex; align-items: center;
+  justify-content: center; cursor: pointer; border-right: 1px solid transparent; }
+.deck-sel-hit:hover { background: rgba(255, 255, 255, 0.06); border-right-color: var(--line); }
 .deck-selbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 8px 14px; margin: 8px 0;
   background: var(--panel, #1e2430); border: 1px solid var(--accent); border-radius: 8px; }
 .deck-selbar[hidden] { display: none; }
