@@ -164,7 +164,9 @@ async def lab_build(game_key: str, req: BuildRequest):
     kept = [c.id for c, why in built["steps"] if why == "The card to build around" or why.startswith("Needed for ")]
     return {"deck_id": deck_id, "name": name, "size": built["size"], "short": built["short"], "ok": checked["ok"],
             "kept": list(dict.fromkeys(kept)),
-            "issues": [i for i in checked["issues"] if i["level"] == "error" and i["message"] not in sized],
+            # errors, and what the card built around still wants (e.g. cards its attack counts, none owned)
+            "issues": [i for i in checked["issues"] if (i["level"] == "error" and i["message"] not in sized)
+                       or (i["rule"] == "want" and card.id in i["cards"])],
             "steps": [{"id": c.id, "name": c.name, "image": c.image, "reason": why} for c, why in built["steps"]]}
 
 

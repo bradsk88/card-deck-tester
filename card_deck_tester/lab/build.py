@@ -134,6 +134,15 @@ async def build_deck(game, card, others, include_in_use=True, fill_uncapped=True
     for c in await trial_line(game, [], card):
         rules.setdefault(c.id, await game.rules_for(c))
         add(c, "The card to build around" if c.id == card.id else f"Needed for {card.name}", kept=True)
+    # ... and owned cards for what it wants as a problem (an attack that counts cards by name does nothing without
+    # more of them than its own line uses), most owned first
+    for want in rules[card.id].wants:
+        if not want.level:
+            continue
+        for c in sorted((p for p in pool.values() if want.selector.matches(p)), key=lambda p: -avail.get(p.id, 0)):
+            while sum(q for cid, q in deck.items() if want.selector.matches(cards[cid])) < want.min:
+                if not add(c, f"Needed for {card.name}"):
+                    break
     # The deck's resources: what the line's costs name (none: the card's own kinds; still none: what the first
     # suggestion with a cost names)
     kinds = set().union(*(cost.resources for cid in deck for cost in rules[cid].costs))

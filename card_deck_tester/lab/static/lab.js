@@ -614,20 +614,26 @@ async function showBuildDeck(game, card) {
       </div>
       <div class="dialog-actions wiz-nav">${k > 1 ? '<button type="button" data-prev>‹ Previous pair</button>' : '<button type="button" data-go="1">‹ Back to the analysis</button>'}</div>`;
   }
+  // The card built around, when the collection can't give what it wants (Weaponized Swords with one Honedge)
+  const wantMark = (x) => {
+    const ws = built.issues.filter((i) => i.rule === 'want' && i.cards.includes(x.id));
+    return ws.length ? `<div class="build-gap build-want" title="${esc(ws.map((i) => i.message).join('\n'))}">⚠ ${ws.some((i) => i.message.endsWith('does no damage.')) ? 'Does no damage' : 'Needs more cards'}</div>` : '';
+  };
   function showDeck() {
     const { cards, swapped } = deckWith(pairs.length), total = [...cards.values()].reduce((t, x) => t + x.qty, 0);
     const mine = new Map();
     for (const i of swapped) for (const x of pairs[i].ins) mine.set(x.id, `Your pick, in place of ${pairs[i].outs.map((o) => `one ${o.name}`).join(' and ')}`);
     $d('.wiz-3').innerHTML = `<p class="muted"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards${swapped.length ? ` · ${swapped.length} of your picks in it` : ''}</p>
       ${total < built.size ? `<p class="trial-warn">⚠ ${built.size - total} short: your collection has nothing more that fits${localStorage.getItem('labBuildInUse') !== '0' ? '' : ' and is free'}. Create makes it as it is${localStorage.getItem('labBuildFill') !== '0' ? '' : '; "Top up a short deck" in step 1 fills it with resource cards'}.</p>` : ''}
-      <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile" data-gap-card="${esc(x.id)}">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div></div>`).join('')}</div>
+      ${built.issues.map((i) => `<p class="trial-warn">⚠ ${esc(i.message)}</p>`).join('')}
+      <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile" data-gap-card="${esc(x.id)}">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div>${wantMark(x)}</div>`).join('')}</div>
       <div class="wiz-foot"><button type="button" data-go="2">‹ Back</button><button type="button" class="primary" id="bCreate">Create</button></div>`;
     // A card whose effects test battles don't all play: the rounds may have undersold it
     const shown = [...cards.values()].map(({ card: x }) => x);
     battleGaps(game, shown).then((gaps) => {
       for (const el of $d('.wiz-3').querySelectorAll('[data-gap-card]')) {
         const gs = gaps[el.dataset.gapCard];
-        if (gs && !el.querySelector('.build-gap')) el.insertAdjacentHTML('beforeend', `<div class="build-gap" title="${esc(gs.map((g) => g.text).join('\n'))}">⚠ Not all played in test battles</div>`);
+        if (gs && !el.querySelector('.build-gap:not(.build-want)')) el.insertAdjacentHTML('beforeend', `<div class="build-gap" title="${esc(gs.map((g) => g.text).join('\n'))}">⚠ Not all played in test battles</div>`);
       }
     });
   }

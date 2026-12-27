@@ -7,7 +7,7 @@ from card_deck_tester import main  # noqa: F401  (main first: lab imports it)
 from card_deck_tester import collection, game
 from card_deck_tester.lab.build import MIN_RESOURCE_SHARE, build_deck, copy_cap, resource_share, support_share
 from card_deck_tester.model import (Card, CardRules, Condition, Cost, Limit, Provides, Requirement, Route, Section,
-                                    Selector)
+                                    Selector, Want)
 
 
 def creature(id, name, *costs, grows_from=None):
@@ -210,3 +210,19 @@ def test_build_sets_its_resources_first_and_keeps_to_their_kinds(monkeypatch):
     assert "Ember" not in have   # a Rain creature: its any-crystal cost no longer brings it into a Sun deck
     plain = counts(build(monkeypatch, owned=owned))
     assert plain["Puddlehop"] == 3   # a game that doesn't say a card's kinds: its costs decide, as before
+
+
+def test_build_adds_what_the_card_needs_more_of_than_its_line(monkeypatch):
+    """Thornback's attack counts Sproutlings and Thornbacks in the hand and does nothing without one: its line's
+    Sproutling and itself are not enough, so another owned Sproutling comes in as needed, before anything else."""
+    thorn, rules = CARDS["c2"]
+    counter = CardRules(costs=rules.costs, requirements=rules.requirements,
+                        wants=[Want(Selector.of(names=["Sproutling", "Thornback"]), "{card} counts them: {have}.", min=3)])
+    monkeypatch.setitem(CARDS, "c2", (thorn, counter))
+    built = build(monkeypatch)
+    first = [(c.name, why) for c, why in built["steps"][:3]]
+    assert first == [("Sproutling", "Needed for Thornback"), ("Thornback", "The card to build around"),
+                     ("Sproutling", "Needed for Thornback")]
+    monkeypatch.setitem(CARDS, "c2", (thorn, CardRules(costs=rules.costs, requirements=rules.requirements,
+                        wants=[Want(Selector.of(names=["Sproutling"]), "{card} likes them.", min=3, level=None)])))
+    assert [why for _, why in build(monkeypatch)["steps"][:3]][2] != "Needed for Thornback"   # an opportunity only

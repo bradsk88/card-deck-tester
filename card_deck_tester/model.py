@@ -9,19 +9,22 @@ from dataclasses import asdict, dataclass, field
 
 @dataclass(frozen=True)
 class Selector:
-    """Matches cards. Every given field must match: an exact name, all of `tags`, none of
+    """Matches cards. Every given field must match: an exact name, one of `names`, all of `tags`, none of
     `not_tags`, and each attr (a card attr that is a collection matches if it contains the value)."""
     name: str | None = None
     tags: frozenset = frozenset()
     not_tags: frozenset = frozenset()
     attrs: tuple = ()  # ((key, value), ...)
+    names: frozenset = frozenset()
 
     @staticmethod
-    def of(name=None, tags=(), not_tags=(), **attrs):
-        return Selector(name, frozenset(tags), frozenset(not_tags), tuple(sorted(attrs.items())))
+    def of(name=None, tags=(), not_tags=(), names=(), **attrs):
+        return Selector(name, frozenset(tags), frozenset(not_tags), tuple(sorted(attrs.items())), frozenset(names))
 
     def matches(self, card):
         if self.name is not None and card.name != self.name:
+            return False
+        if self.names and card.name not in self.names:
             return False
         if not self.tags <= card.tags or self.not_tags & card.tags:
             return False
