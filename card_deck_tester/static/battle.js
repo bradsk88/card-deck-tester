@@ -231,7 +231,9 @@ async function renderBattle(deckId) {
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
     const one = single();
-    const peekBtn = one ? `<button type="button" class="small bt-peek" title="Show the other side of the table">${peek ? `Back to ${esc(b.names[1 - seat])}` : `See ${esc(b.names[1 - seat])}`}</button>` : '';
+    // the other side's front card, small, on it: what you'd attack (or what attacks you), its damage and its most (HP)
+    const peekBtn = one ? `<button type="button" class="small bt-peek" title="Show the other side of the table"><span class="bt-peek-card"><i hidden></i></span>`
+      + `<span class="bt-peek-txt">${peek ? `Back to ${esc(b.names[1 - seat])}` : `See ${esc(b.names[1 - seat])}`}<small class="bt-peek-hp"></small></span></button>` : '';
     board.innerHTML = `${one ? '' : side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span>${peekBtn}</div>${side(seat)}
       <div class="bt-dim" hidden></div><div class="bt-banner" hidden></div><div class="bt-end" hidden></div><div class="bt-flips" hidden></div><div class="bt-show" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
     zoneEls = {};
@@ -312,7 +314,8 @@ async function renderBattle(deckId) {
       const w = zoneW(key, p, z.kind), h = btHeight(w);
       const slots = zel.querySelector('.bt-slots');
       // a card's height, plus room below for what is tucked under cards in a slot or row
-      const tuck = ['slot', 'row'].includes(z.kind) ? Math.round(h * 0.3) : 0;
+      // (a tall card stacked over its lines: only the strip its tucked cards show, BULGE_TUCK, and a little)
+      const tuck = z.tall && board.classList.contains('bt-stack') ? Math.round(h * (BULGE_TUCK + 0.04)) : ['slot', 'row'].includes(z.kind) ? Math.round(h * 0.3) : 0;
       Object.assign(slots.style, { minHeight: `${h + tuck}px`, paddingBottom: `${tuck}px` });
       if (z.kind === 'spread') slots.style.gridTemplateColumns = `repeat(2, ${w}px)`;
       if (z.size) slots.style.minWidth = `${z.size * (w + 6) - 6}px`;     // room for a full row, so what sits beside it stays put
@@ -441,6 +444,16 @@ async function renderBattle(deckId) {
     }
     if (lifted.length) setTimeout(() => { for (const [el, lift] of lifted) if (el.lift === lift) el.style.zIndex = el.dataset.z; }, dur());
     board.querySelectorAll('.bt-player').forEach((side) => side.classList.toggle('current', Number(side.dataset.p) === s.p));
+    const peekEl = board.querySelector('.bt-peek');
+    if (peekEl) {     // one side only: the other side's front card on its button
+      const o = 1 - seat, uid = mainKeys.map((k) => s.z[o][k]?.[0]).find((u) => u != null), c = uid != null ? b.cards[b.pieces[uid].card] : null;
+      const thumb = peekEl.querySelector('.bt-peek-card'), dmg = thumb.querySelector('i'), m = uid != null ? s.marks[uid] || 0 : 0;
+      thumb.style.backgroundImage = c?.image ? `url(${JSON.stringify(c.image)})` : '';
+      thumb.classList.toggle('empty', !c);
+      thumb.title = c ? c.name : '';
+      dmg.textContent = m; dmg.hidden = !m;
+      peekEl.querySelector('.bt-peek-hp').textContent = c && s.lim[uid] ? `${c.name} · ${s.lim[uid]}${b.limit_label ? ` ${b.limit_label}` : ''}` : c ? c.name : '';
+    }
     board.querySelector('.bt-turn').textContent = s.turn ? `Turn ${s.turn}` : '';
     const banner = board.querySelector('.bt-banner');
     banner.hidden = s.winner === undefined;
