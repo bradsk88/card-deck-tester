@@ -420,6 +420,7 @@ button.link:hover { text-decoration: underline; }
 
 /* What the table waits for: on the line between the sides, and inside your empty spot */
 .bt-ask { color: var(--accent); font-weight: 600; }
+.bt-peek { font-size: 12px; padding: 2px 10px; }     /* one side only: the other side, and back */
 .bt-hint { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px; box-sizing: border-box;
   text-align: center; font-size: calc(12px * var(--k)); font-weight: 600; color: var(--accent); border: 2px dashed var(--accent); border-radius: 5px; animation: bt-hint 1.6s ease-in-out infinite; }
 .bt-hint small { font-size: calc(10px * var(--k)); font-weight: 400; color: var(--muted); }
@@ -599,6 +600,17 @@ input, select, textarea { max-width: 100%; }
      right corner, in a row, not beside it off the screen */
   .bt-show > img { height: min(70vh, 560px, calc((100vw - 56px) * 88 / 63)); }
   .bt-show-others { left: auto; right: 4px; top: auto; bottom: 14%; flex-direction: row-reverse; gap: 22px; }
+  /* one side only: stacked down the screen, its big card over its lines (Bench, hand) across the width, the side
+     columns (prizes, piles) side by side under them */
+  .bt-stack .bt-grid { grid-template-columns: 1fr 1fr; grid-template-areas: "center center" "left right"; row-gap: 10px; }
+  .bt-stack .bt-center { grid-area: center; }
+  .bt-stack .bt-left { grid-area: left; }
+  .bt-stack .bt-right { grid-area: right; }
+  .bt-stack .bt-left, .bt-stack .bt-right { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 12px; }
+  .bt-stack .bt-left > .bt-line, .bt-stack .bt-right > .bt-line { width: auto; }
+  .bt-stack .bt-tallrow, .bt-stack.bt-tall-right .bt-tallrow { flex-direction: column; align-items: center; gap: 6px; }
+  .bt-stack .bt-lines { flex: none; width: var(--bt-lines-w, 100%); max-width: 100%; }
+  .bt-stack .bt-lines .bt-slots, .bt-stack.bt-tall-right .bt-lines .bt-slots { justify-content: center; }
 }
 
 /* Short screens (a phone held sideways): a card's popup keeps its card small enough, and its actions in view at the

@@ -137,12 +137,25 @@ async function renderBattle(deckId) {
   // whose hand is face up, whose moves glow and whose game it is to win: in a game you play you are player 0, wherever
   // that side is drawn; watching, the side at the bottom
   const me = () => (live ? 0 : seat);
-  // A game you play: from your side, or the current player's (the table turns to whoever acts, and back to you when the
-  // game waits on you); the current player's on a phone, where the far side is a small strip
+  // A game you play: both sides (yours at the bottom), or one side only, filling the board: yours, or the current
+  // player's (it turns to whoever acts, and back to you when the game waits on you); the current player's on a phone,
+  // where the far side was a small strip. One side only: the middle line's button shows the other side, until the side
+  // shown would change anyway
   const phoneSized = () => matchMedia('(max-width: 640px), (max-height: 500px)').matches;
-  const liveWatch = () => localStorage.getItem('battleLiveSeat') || (phoneSized() ? 'current' : '0');
+  const liveWatch = () => localStorage.getItem('battleLiveView') || (phoneSized() ? 'current' : 'both');
+  const single = () => !!live && watch !== 'both';
+  let peek = false, peekBase = null;     // showing the other side; the side it was the other of
+  // the side to show for the table `s`
+  function wantSeat(s) {
+    if (!live) return watch === 'current' ? (s.p ?? seat) : Number(watch);
+    if (watch === 'both') return me();
+    const turn = s === states[states.length - 1] && b.pending && b.pending.p === me() ? me() : s.p;
+    const base = watch === 'current' && turn != null ? turn : me();
+    if (base !== peekBase) { peek = false; peekBase = base; }
+    return peek ? 1 - base : base;
+  }
   const seatOptions = () => (live
-    ? [['0', 'Watch from your side'], ['current', 'Watch the current player']]
+    ? [['both', 'Both sides'], ['mine', 'Your side only'], ['current', 'Current player only']]
     : [...b.names.map((n, p) => [String(p), `Watch from ${n}`]), ['current', 'Watch the current player']])
     .map(([v, t]) => `<option value="${v}"${v === watch ? ' selected' : ''}>${esc(t)}</option>`).join('');
   // playing it yourself, your hand is bigger: you read it to choose
@@ -152,6 +165,7 @@ async function renderBattle(deckId) {
   let tallSide = localStorage.getItem('battleTallSide') || 'right';
   let turnLooks = localStorage.getItem('battleTurnLooks') === '1';     // off unless chosen: some people find turned cards hard to read
   let tallW = {};     // a tall zone's card width, set as the board is drawn
+  let midObs = null, midH = 0;     // watching the middle line's height; its height when the cards were placed
   const BULGE_TUCK = 0.14;     // a tall card's strip for what is tucked under it, as a share of its height (others: 0.3)
   const zoneW = (key, p, kind) => tallW[key] || sizeOf(p, kind);
   const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat && seat === me() ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
@@ -164,13 +178,20 @@ async function renderBattle(deckId) {
     // a phone held sideways: the board beside a narrower panel, as tall as the screen (boardToTop scrolls it up there)
     const short = matchMedia('(max-height: 500px)').matches;
     const width = narrow ? main.clientWidth : Math.max(short ? 400 : 720, main.clientWidth - panel.offsetWidth - 16);
-    const availH = short ? innerHeight - 16 : innerHeight - board.getBoundingClientRect().top - 16;
+    // one side only on a phone: stacked down the screen (the big card over its lines, the side columns under them), as
+    // tall as the screen
+    const stack = narrow && single();
+    board.classList.toggle('bt-single', single());
+    board.classList.toggle('bt-stack', stack);
+    const availH = short || stack ? innerHeight - 16 : innerHeight - board.getBoundingClientRect().top - 16;
     const least = short ? 0.36 : 0.6;     // the smallest the cards go (a tap shows any card big)
     board.style.width = `${width}px`;
     const centre = Math.max(...[0, 1, 2].map((n) => b.zones.filter((z) => z.area === 'center' && z.line === n && !z.tall)     // the widest line of the middle column
       .reduce((sum, z) => sum + (z.kind === 'row' ? (z.size || 5) * (BT_SIZE.full.row + 6) : BT_SIZE.full[z.kind] || 0) + 24, 0)))
       + (b.zones.some((z) => z.area === 'center' && z.tall) ? 2.2 * BT_SIZE.full.row : 0);     // and a tall card beside them
-    const most = Math.min(3, (width - 60) / (2 * 130 + centre + 40));
+    const widest = Math.max(...[0, 1, 2].map((n) => b.zones.filter((z) => z.area === 'center' && z.line === n && !z.tall)
+      .reduce((sum, z) => sum + (z.kind === 'row' ? (z.size || 5) * (BT_SIZE.full.row + 6) : BT_SIZE.full[z.kind] || 0) + 24, 0)));
+    const most = stack ? Math.min(3, (width - 40) / (widest + 20)) : Math.min(3, (width - 60) / (2 * 130 + centre + 40));
     k = most;
     for (let i = 0; i < 8; i++) {      // drawn at k, then shrunk until it fits (labels and gaps don't shrink, so it takes a few goes)
       board.style.setProperty('--k', k);
@@ -182,7 +203,7 @@ async function renderBattle(deckId) {
     panel.style.height = narrow ? '' : `${board.offsetHeight}px`;     // the log fills what the panel has left, however tall the move box grows
   }
   // On a phone held sideways the header and setup take most of the screen: a new game scrolls them away
-  const boardToTop = () => { if (matchMedia('(max-height: 500px)').matches) board.scrollIntoView({ block: 'start' }); };
+  const boardToTop = () => { if (matchMedia('(max-height: 500px)').matches || board.classList.contains('bt-stack')) board.scrollIntoView({ block: 'start' }); };
   const dur = () => Math.round(450 / speed);
 
   // --- Drawing ---
@@ -209,11 +230,18 @@ async function renderBattle(deckId) {
       return `<div class="bt-player ${p === seat ? 'bottom' : 'top compact'}" data-p="${p}">
         <div class="bt-name">${esc(b.names[p])}</div><div class="bt-grid">${areas}</div></div>`;
     };
-    board.innerHTML = `${side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span></div>${side(seat)}
+    const one = single();
+    const peekBtn = one ? `<button type="button" class="small bt-peek" title="Show the other side of the table">${peek ? `Back to ${esc(b.names[1 - seat])}` : `See ${esc(b.names[1 - seat])}`}</button>` : '';
+    board.innerHTML = `${one ? '' : side(1 - seat)}<div class="bt-mid"><span class="bt-turn"></span><span class="bt-ask"></span><span class="bt-coin"></span>${peekBtn}</div>${side(seat)}
       <div class="bt-dim" hidden></div><div class="bt-banner" hidden></div><div class="bt-end" hidden></div><div class="bt-flips" hidden></div><div class="bt-show" hidden></div><button type="button" class="bt-next" data-next hidden></button>`;
     zoneEls = {};
     board.querySelectorAll('.bt-zone').forEach((z) => { zoneEls[`${z.dataset.p}/${z.dataset.z}`] = z; });
     mid = board.querySelector('.bt-mid');
+    // the middle line's words (the prompt, the coin, the other side's button) are set after the cards are placed: when they
+    // wrap to another line, everything under it moves down, so the cards are placed again (not sliding)
+    midObs?.disconnect();
+    midObs = new ResizeObserver(() => { if (b && states[at] && mid.isConnected && mid.offsetHeight !== midH) draw(states[at], false); });
+    midObs.observe(mid);
     els = {};
     for (const uid in b.pieces) {
       const card = b.cards[b.pieces[uid].card];
@@ -250,10 +278,10 @@ async function renderBattle(deckId) {
     el.style.setProperty('--aura', aura || 'transparent');
   }
   function draw(s, animate) {
-    // the turn passed, or (playing) the game waits on you: swap sides, without sliding every card
-    const turn = live && s === states[states.length - 1] && b.pending && b.pending.p === me() ? me() : s.p;
-    if (watch === 'current' && turn != null && turn !== seat) {
-      seat = turn;
+    // the turn passed, or (playing) the game waits on you, or the other side asked for: swap sides, without sliding every card
+    const want = wantSeat(s);
+    if (want !== seat) {
+      seat = want;
       buildBoard();
       animate = false;
     }
@@ -278,7 +306,8 @@ async function renderBattle(deckId) {
       const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk];
       if (z.tall) {
         const col = zel.parentElement.querySelector(':scope > .bt-lines');
-        tallW[key] = tallW[`${seat}/${zk}`] || Math.max(sizeOf(p, 'row'), Math.round(col.offsetHeight / 1.3 * 63 / 88));    // 1.3: room below for what is tucked under it
+        tallW[key] = tallW[`${seat}/${zk}`] || (board.classList.contains('bt-stack') ? Math.round(2.2 * sizeOf(p, 'row'))     // over its lines, stacked
+          : Math.max(sizeOf(p, 'row'), Math.round(col.offsetHeight / (single() ? 1 + BULGE_TUCK : 1.3) * 63 / 88)));    // 1.3: room below for what is tucked under it (one side only: it doesn't bulge, so as tall as its lines with a thin strip)
       }
       const w = zoneW(key, p, z.kind), h = btHeight(w);
       const slots = zel.querySelector('.bt-slots');
@@ -311,7 +340,7 @@ async function renderBattle(deckId) {
     // the two head to head across it, with a narrower strip for what is tucked under them. Negative margins keep
     // the board laid out as before, so nothing else moves
     const midY = mid.getBoundingClientRect().top + mid.offsetHeight / 2;
-    const talls = order.filter(([key]) => kinds[key.split('/')[1]].tall).map(([key, zel]) => {
+    const talls = order.filter(([key]) => !single() && kinds[key.split('/')[1]].tall).map(([key, zel]) => {
       const slot = zel.querySelector('.bt-slot'), w = tallW[key], h = btHeight(w);
       slot.style.margin = '';
       const top = zel.querySelector('.bt-slots').getBoundingClientRect().top, mine = Number(key.split('/')[0]) === seat;
@@ -324,7 +353,7 @@ async function renderBattle(deckId) {
         : Math.max(0, Math.floor(tallSide === 'right' ? rb.right - sb.right : sb.left - rb.left));
       return { key, slot, w, h, mine, room, spare };
     });
-    const bigH = Math.min(...talls.map((t) => t.room / (1 + BULGE_TUCK)));
+    const bigH = talls.length ? Math.min(...talls.map((t) => t.room / (1 + BULGE_TUCK))) : 0;
     for (const t of talls) {
       const W = Math.max(t.w, Math.min(Math.floor(bigH * 63 / 88), t.w + t.spare)), H = btHeight(W);
       if (W === t.w) continue;
@@ -334,6 +363,7 @@ async function renderBattle(deckId) {
         [tallSide === 'right' ? 'marginRight' : 'marginLeft']: `${t.w - W}px` });
     }
     const bb = board.getBoundingClientRect();
+    midH = mid.offsetHeight;
     const place = {};
     const at_ = (el) => { const r = el.getBoundingClientRect(); return { x: r.left - bb.left, y: r.top - bb.top }; };
     // `show`: how much of a tucked card shows below the card it is under, as a share of that card's height
@@ -969,7 +999,7 @@ async function renderBattle(deckId) {
     live = { decks: d, seed: seedText === '' ? null : Number(seedText), choices: [] };
     b = null;
     at = 0;     // Play again: the last game's step would be past the end of this one's (and the board drew nothing)
-    watch = liveWatch(); seat = 0;      // your side first, full size at the bottom
+    watch = liveWatch(); seat = 0; peek = false; peekBase = null;      // your side first, full size at the bottom
     $('btSeat').innerHTML = seatOptions();
     await liveStep();
   }
@@ -1045,11 +1075,13 @@ async function renderBattle(deckId) {
   });
   $('btSeat').addEventListener('change', (e) => {
     watch = e.target.value;
-    seat = watch === 'current' ? (states[at].p ?? seat) : Number(watch);
-    localStorage.setItem(live ? 'battleLiveSeat' : 'battleSeat', watch);
+    localStorage.setItem(live ? 'battleLiveView' : 'battleSeat', watch);
     if (!b || !states.length) return;     // still dealing: the first board takes it
+    peek = false;
+    seat = wantSeat(states[at]);
     buildBoard();
-    draw(states[at], false);
+    fit();     // one side or both: a different size
+    boardToTop();
     if (live) markMoves();
   });
   $('btSpeed').addEventListener('change', (e) => { speed = Number(e.target.value); });
@@ -1110,6 +1142,14 @@ async function renderBattle(deckId) {
   });
   board.addEventListener('mouseleave', unhover);
   board.addEventListener('click', (e) => {
+    if (e.target.closest('.bt-peek')) {     // one side only: the other side, and back
+      e.stopPropagation();
+      peek = !peek;
+      draw(states[at], false);
+      boardToTop();     // the other side's board may be shorter: the page scrolled up under it
+      if (live) markMoves();
+      return;
+    }
     const end = e.target.closest('.bt-end');
     if (end) {
       e.stopPropagation();
