@@ -133,7 +133,18 @@ async function renderBattle(deckId) {
   };
   // Watch from player 0, player 1, or 'current' (whoever's turn it is, swapping sides each turn)
   let watch = localStorage.getItem('battleSeat') || '0';
-  let seat = watch === 'current' ? 0 : Number(watch);   // the side shown full size, at the bottom, hand face up
+  let seat = watch === 'current' ? 0 : Number(watch);   // the side shown full size, at the bottom
+  // whose hand is face up, whose moves glow and whose game it is to win: in a game you play you are player 0, wherever
+  // that side is drawn; watching, the side at the bottom
+  const me = () => (live ? 0 : seat);
+  // A game you play: from your side, or the current player's (the table turns to whoever acts, and back to you when the
+  // game waits on you); the current player's on a phone, where the far side is a small strip
+  const phoneSized = () => matchMedia('(max-width: 640px), (max-height: 500px)').matches;
+  const liveWatch = () => localStorage.getItem('battleLiveSeat') || (phoneSized() ? 'current' : '0');
+  const seatOptions = () => (live
+    ? [['0', 'Watch from your side'], ['current', 'Watch the current player']]
+    : [...b.names.map((n, p) => [String(p), `Watch from ${n}`]), ['current', 'Watch the current player']])
+    .map(([v, t]) => `<option value="${v}"${v === watch ? ' selected' : ''}>${esc(t)}</option>`).join('');
   // playing it yourself, your hand is bigger: you read it to choose
   // `k`: how much bigger than the base sizes everything is drawn, fitted to the window (see fit)
   let k = 1;
@@ -143,15 +154,18 @@ async function renderBattle(deckId) {
   let tallW = {};     // a tall zone's card width, set as the board is drawn
   const BULGE_TUCK = 0.14;     // a tall card's strip for what is tucked under it, as a share of its height (others: 0.3)
   const zoneW = (key, p, kind) => tallW[key] || sizeOf(p, kind);
-  const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
+  const sizeOf = (p, kind) => Math.round(k * (live && kind === 'hand' && Number(p) === seat && seat === me() ? 92 : BT_SIZE[Number(p) === seat ? 'full' : 'compact'][kind] || 40));
   // The board fills the row beside the side panel; its cards grow until the board fills the window's height (no
   // scrolling), as long as a full Bench still fits across the middle column
   function fit() {
     if (!b) return;
     const main = view.querySelector('.bt-main'), panel = view.querySelector('.bt-side-panel');
     const narrow = matchMedia('(max-width: 640px)').matches;     // a phone: the panel goes under the board, which takes the width
-    const width = narrow ? main.clientWidth : Math.max(720, main.clientWidth - panel.offsetWidth - 16);
-    const availH = innerHeight - board.getBoundingClientRect().top - 16;
+    // a phone held sideways: the board beside a narrower panel, as tall as the screen (boardToTop scrolls it up there)
+    const short = matchMedia('(max-height: 500px)').matches;
+    const width = narrow ? main.clientWidth : Math.max(short ? 400 : 720, main.clientWidth - panel.offsetWidth - 16);
+    const availH = short ? innerHeight - 16 : innerHeight - board.getBoundingClientRect().top - 16;
+    const least = short ? 0.36 : 0.6;     // the smallest the cards go (a tap shows any card big)
     board.style.width = `${width}px`;
     const centre = Math.max(...[0, 1, 2].map((n) => b.zones.filter((z) => z.area === 'center' && z.line === n && !z.tall)     // the widest line of the middle column
       .reduce((sum, z) => sum + (z.kind === 'row' ? (z.size || 5) * (BT_SIZE.full.row + 6) : BT_SIZE.full[z.kind] || 0) + 24, 0)))
@@ -162,11 +176,13 @@ async function renderBattle(deckId) {
       board.style.setProperty('--k', k);
       draw(states[at], false);
       const h = board.offsetHeight;
-      if (h <= availH || k <= 0.6) break;
-      k = Math.max(0.6, k * availH / h * 0.98);
+      if (h <= availH || k <= least) break;
+      k = Math.max(least, k * availH / h * 0.98);
     }
     panel.style.height = narrow ? '' : `${board.offsetHeight}px`;     // the log fills what the panel has left, however tall the move box grows
   }
+  // On a phone held sideways the header and setup take most of the screen: a new game scrolls them away
+  const boardToTop = () => { if (matchMedia('(max-height: 500px)').matches) board.scrollIntoView({ block: 'start' }); };
   const dur = () => Math.round(450 / speed);
 
   // --- Drawing ---
@@ -234,8 +250,10 @@ async function renderBattle(deckId) {
     el.style.setProperty('--aura', aura || 'transparent');
   }
   function draw(s, animate) {
-    if (watch === 'current' && s.p != null && s.p !== seat) {   // the turn passed: swap sides, without sliding every card
-      seat = s.p;
+    // the turn passed, or (playing) the game waits on you: swap sides, without sliding every card
+    const turn = live && s === states[states.length - 1] && b.pending && b.pending.p === me() ? me() : s.p;
+    if (watch === 'current' && turn != null && turn !== seat) {
+      seat = turn;
       buildBoard();
       animate = false;
     }
@@ -330,7 +348,7 @@ async function renderBattle(deckId) {
     };
     for (const [key, zel] of Object.entries(zoneEls)) {
       const [p, zk] = key.split('/'), z = kinds[zk], list = s.z[p][zk], w = zoneW(key, p, z.kind);
-      const hidden = z.hidden || (z.kind === 'hand' && Number(p) !== seat);   // the other seat's hand stays face down
+      const hidden = z.hidden || (z.kind === 'hand' && Number(p) !== me());   // the other side's hand stays face down
       const slots = [...zel.querySelectorAll('.bt-slot')];
       list.forEach((uid, i) => {
         const pos = at_(slots[Math.min(i, slots.length - 1)]);
@@ -568,7 +586,7 @@ async function renderBattle(deckId) {
       else if (op.op === 'reveal' && op === spot) {
         need = reveal(op.uid, need, op.label, op.n, flips, hitOn, others, op.calc);
         spot = null;
-      } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== seat) {
+      } else if (op.op === 'reveal' && live && b.pieces[op.uid].owner !== me()) {
         need = op.label ? reveal(op.uid, need, op.label, op.n, [], hitOn, others, op.calc) : glide(op.uid, need, before);
       } else if (op.op === 'shuffle') {
         for (const uid of states[at].z[op.p][op.zone].slice(-4)) {
@@ -584,7 +602,7 @@ async function renderBattle(deckId) {
   // outside it: it goes, and the last step's banner stays
   function endScreen(s) {
     const box = board.querySelector('.bt-end');
-    const kind = s.winner === null ? 'draw' : live && s.winner !== seat ? 'lose' : 'win';
+    const kind = s.winner === null ? 'draw' : live && s.winner !== me() ? 'lose' : 'win';
     const title = { win: 'Victory!', lose: 'Defeat', draw: 'Draw' }[kind];     // the line under it (the game's reason) names who
     box.className = `bt-end ${kind}`;
     box.innerHTML = `<div class="bt-end-panel"><button type="button" class="bt-end-x" title="Close">×</button><h2>${esc(title)}</h2>`
@@ -732,7 +750,7 @@ async function renderBattle(deckId) {
   function koPick(s) {
     if (!b) return null;
     const tall = b.zones.find((z) => z.tall), hand = b.zones.find((z) => z.kind === 'hand');
-    if (!tall || !hand || s !== states[states.length - 1] || !b.pending || b.pending.p !== seat || s.z[seat][tall.key].length) return null;
+    if (!tall || !hand || s !== states[states.length - 1] || !b.pending || b.pending.p !== me() || seat !== me() || s.z[seat][tall.key].length) return null;
     const opts = optionsNow().filter((o) => !o.off);
     if (!opts.length || opts.some((o) => o.uids.length !== 1)) return null;
     const ids = new Set(opts.map((o) => String(o.uids[0])));
@@ -748,12 +766,12 @@ async function renderBattle(deckId) {
     if (!b || !askEl) return;     // no table yet
     // The table says what it waits for: the prompt on the line between the sides, and in your empty spot it fills
     const s = states[at], kinds = Object.fromEntries(b.zones.map((z) => [z.key, z]));
-    const ask = live && !busy && at === states.length - 1 && b.pending && b.pending.p === seat ? b.pending : null;
+    const ask = live && !busy && at === states.length - 1 && b.pending && b.pending.p === me() ? b.pending : null;
     const picks = ask && ask.options.some((o) => o.uids.length && !o.off && !o.id.startsWith('attack:'));
     askEl.textContent = ask ? `${ask.prompt}${picks ? ': click a glowing card' : ''}` : '';
     for (const [key, zel] of Object.entries(zoneEls)) {
       const [p, zk] = key.split('/'), slot = zel.querySelector('.bt-slot');
-      const show = picks && Number(p) === seat && kinds[zk].kind === 'slot' && !s.z[p][zk].length && !ask.options.some((o) => o.id === 'end');
+      const show = picks && Number(p) === me() && kinds[zk].kind === 'slot' && !s.z[p][zk].length && !ask.options.some((o) => o.id === 'end');
       if (slot) slot.innerHTML = show ? `<div class="bt-hint">${esc(ask.prompt)}<small>Click a glowing card</small></div>` : '';
     }
     // The move that plays no card (End turn, Done) is a big button in the table's corner
@@ -858,7 +876,7 @@ async function renderBattle(deckId) {
   // A card in your hand steps through your hand (‹ › and ← →), each with its own moves
   function focusCard(uid) {
     const hand = b.zones.find((z) => z.kind === 'hand');
-    const held = (hand ? states[at].z[seat][hand.key] : []).map(String);
+    const held = (hand ? states[at].z[me()][hand.key] : []).map(String);
     // attacks first; moves onto another card (a "group") as that card's pictures: in the dialog for a card in your
     // hand, behind one button for a card in play (e.g. which card takes its place)
     const actions = ({ uid: u }) => {
@@ -880,7 +898,7 @@ async function renderBattle(deckId) {
       if (!moves.length && b.pending?.unlisted && optionsNow().length) {
         // your card already in play, at a step it has no part in (setup's Bench): the step's own move first (Done), as in
         // the table's corner, so the preview isn't a dead end
-        const inPlay = b.zones.some((z) => !['hand', 'pile'].includes(z.kind) && !z.hidden && (states[at].z[seat][z.key] || []).map(String).includes(u));
+        const inPlay = b.zones.some((z) => !['hand', 'pile'].includes(z.kind) && !z.hidden && (states[at].z[me()][z.key] || []).map(String).includes(u));
         const go = inPlay && optionsNow().find((o) => !o.uids.length && !o.off && !o.id.startsWith('attack:'));
         if (go) out.push({ id: go.id, label: go.label, primary: true });
         out.push({ label: b.pending.unlisted, off: true, bad: true });
@@ -890,7 +908,7 @@ async function renderBattle(deckId) {
       if (info.report && b.zones.some((z) => z.kind === 'pile' && (pz[z.key] || []).map(String).includes(u))) out.push({ link: true, report: info.report, report_label: info.report_label });
       // a card whose moves the game says only ending the turn gets past (e.g. no attacking yet), or your front card
       // with no attack it can use now (only moving it off the front, or no move at all): a red End turn first
-      const front = b.zones.some((z) => z.main && (states[at].z[seat][z.key] || []).map(String).includes(u));
+      const front = b.zones.some((z) => z.main && (states[at].z[me()][z.key] || []).map(String).includes(u));
       const stuck = front && !moves.some((o) => o.id.startsWith('attack:') && !o.off);
       const end = (stuck || moves.some((o) => o.end)) && optionsNow().find((o) => o.id === 'end');
       if (end) out.unshift({ id: end.id, label: end.label, primary: true, danger: true });
@@ -929,7 +947,7 @@ async function renderBattle(deckId) {
     states = btStates(b);
     scrub.max = states.length - 1;
     logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
-    if (first) { buildBoard(); fit(); }
+    if (first) { buildBoard(); fit(); boardToTop(); }
     if (from === null) {
       goTo(states.length - 1);
       const flips = first ? b.steps.flatMap((st) => st.ops.filter((o) => o.op === 'flip')) : [];
@@ -948,8 +966,8 @@ async function renderBattle(deckId) {
     live = { decks: d, seed: seedText === '' ? null : Number(seedText), choices: [] };
     b = null;
     at = 0;     // Play again: the last game's step would be past the end of this one's (and the board drew nothing)
-    watch = '0'; seat = 0;      // your side, full size at the bottom, hand face up
-    $('btSeat').hidden = true;
+    watch = liveWatch(); seat = 0;      // your side first, full size at the bottom
+    $('btSeat').innerHTML = seatOptions();
     await liveStep();
   }
   $('btMove').addEventListener('click', (e) => {
@@ -995,10 +1013,10 @@ async function renderBattle(deckId) {
     states = btStates(b);
     scrub.max = states.length - 1;
     logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
-    $('btSeat').innerHTML = b.names.map((n, p) => `<option value="${p}"${String(p) === watch ? ' selected' : ''}>Watch from ${esc(n)}</option>`).join('')
-      + `<option value="current"${watch === 'current' ? ' selected' : ''}>Watch the current player</option>`;
+    $('btSeat').innerHTML = seatOptions();
     buildBoard();
     fit();
+    boardToTop();
     goTo(0);
     if (autoplay) play();
   }
@@ -1025,7 +1043,8 @@ async function renderBattle(deckId) {
   $('btSeat').addEventListener('change', (e) => {
     watch = e.target.value;
     seat = watch === 'current' ? (states[at].p ?? seat) : Number(watch);
-    localStorage.setItem('battleSeat', watch);
+    localStorage.setItem(live ? 'battleLiveSeat' : 'battleSeat', watch);
+    if (!b || !states.length) return;     // still dealing: the first board takes it
     buildBoard();
     draw(states[at], false);
     if (live) markMoves();
@@ -1039,8 +1058,8 @@ async function renderBattle(deckId) {
     const hand = b.zones.find((z) => z.kind === 'hand');
     const mine = optionsNow().filter((o) => String(o.uids[0]) === uid && !o.id.startsWith('attack:'));
     // in your hand; or one you are asked to pick, such as the next Active after a Knock Out
-    const inHand = hand && states[at].z[seat][hand.key].map(String).includes(uid);
-    if (!inHand && !(b.pieces[uid].owner === seat && mine.length && optionsNow().every((o) => o.uids.length === 1))) return undefined;
+    const inHand = hand && states[at].z[me()][hand.key].map(String).includes(uid);
+    if (!inHand && !(b.pieces[uid].owner === me() && mine.length && optionsNow().every((o) => o.uids.length === 1))) return undefined;
     const first = mine.find((o) => !o.off);
     if (!first) return null;
     // a move onto another card doesn't guess which: "Attach to…" opens the cards it can go onto
@@ -1056,7 +1075,7 @@ async function renderBattle(deckId) {
   // where the card splits: 3/4 of it does the move when the move is all it can be there for (a lit card in Attach to…, the
   // card to pick after a Knock Out), half in your hand
   const sure = (el) => !!aim || !handIn(el.dataset.uid);
-  const handIn = (uid) => { const hand = b.zones.find((z) => z.kind === 'hand'); return !!hand && states[at].z[seat][hand.key].map(String).includes(uid); };
+  const handIn = (uid) => { const hand = b.zones.find((z) => z.kind === 'hand'); return !!hand && states[at].z[me()][hand.key].map(String).includes(uid); };
   // a move worth reading first (the game's `preview`): 3/4 of the card is Check, which opens it up close, 1/4 its Quick Play;
   // a move plain to see (`plain`): 3/4 does it, 1/4 is Details
   const topHalf = (el, e, move) => e.clientY < el.getBoundingClientRect().top + el.offsetHeight * (sure(el) || move?.preview || move?.plain ? 0.75 : 0.5);
@@ -1117,7 +1136,14 @@ async function renderBattle(deckId) {
     pause();
     showCard(gameKey(), b.pieces[el.dataset.uid].card, { report: oddReport, list: [{ game: gameKey(), id: b.pieces[el.dataset.uid].card, uid: el.dataset.uid }] });
   });
-  const onResize = () => { if (b && document.body.contains(board)) fit(); };
+  let wasShort = matchMedia('(max-height: 500px)').matches;
+  const onResize = () => {
+    if (!b || !document.body.contains(board)) return;
+    fit();
+    const short = matchMedia('(max-height: 500px)').matches;     // just turned sideways: the board back to the top
+    if (short && !wasShort) boardToTop();
+    wasShort = short;
+  };
   // ← and → step back and forward, as the step buttons do (not while typing, or while a card popup steps its own list)
   const onKey = (e) => {
     if (!document.body.contains(board)) return document.removeEventListener('keydown', onKey);

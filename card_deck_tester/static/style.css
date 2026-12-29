@@ -596,3 +596,21 @@ input, select, textarea { max-width: 100%; }
   .bt-move { order: -1; }   /* your move's choices right under the board, not under the log */
   .bt-log { min-height: 200px; max-height: 50vh; }
 }
+
+/* Short screens (a phone held sideways): a card's popup keeps its card small enough, and its actions in view at the
+   bottom, so what it can do never needs scrolling to; the battle's side panel is narrower, with your move's choices
+   at its top */
+@media (max-height: 500px) {
+  .card-img { width: min(260px, calc((100dvh - 150px) * 63 / 88)); }
+  .card-dialog .dialog-actions:not(:empty) { position: sticky; bottom: 0; z-index: 1; background: var(--panel);
+    padding: 8px 0 2px; box-shadow: 0 -8px 12px -6px rgba(0, 0, 0, 0.5); }
+  .bt-side-panel { width: 260px; }
+  .bt-log { min-height: 60px; }
+  .bt-move { order: -1; }
+  /* the board's fixed parts (names, the middle line, padding) don't shrink with the cards: on a short screen they're
+     what keeps it from fitting, so they're tighter */
+  .bt-board { padding: 4px 8px; }
+  .bt-player { padding: 2px 4px; }
+  .bt-name { font-size: 11px; line-height: 1.2; }
+  .bt-mid { min-height: 22px; margin: 2px 0; font-size: 13px; }
+}
