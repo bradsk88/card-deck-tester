@@ -389,8 +389,11 @@ async function renderBattle(deckId) {
       Object.assign(el.style, { left: `${pl.x}px`, top: `${pl.y}px`, width: `${pl.w}px`, height: `${btHeight(pl.w)}px` });
       // after the glide it drops to where it sits then (a later step may have moved it again), with every card lifted
       // in this draw at once: one by one, a card could drop a frame before the Energy attached to it
-      el.dataset.z = pl.z;
-      el.style.zIndex = animate && moved ? pl.z + 5000 : pl.z;
+      // the front card over the piles beside it (a pile's top card sits at up to ~700): its damage counter and its HP stick
+      // out its side, over them on a narrow board (under them, the deck's top card hid a 10's 1); under a hovered card (900)
+      const zFront = !pl.hidden && [0, 1].some((p) => mainKeys.some((k) => s.z[p][k]?.includes(Number(uid)))) ? 800 : 0;
+      el.dataset.z = pl.z + zFront;
+      el.style.zIndex = animate && moved ? pl.z + 5000 : pl.z + zFront;
       el.lift = (el.lift || 0) + 1;
       if (animate && moved) lifted.push([el, el.lift]);
       el.classList.toggle('down', pl.hidden);

@@ -595,6 +595,10 @@ input, select, textarea { max-width: 100%; }
   .bt-side-panel { width: 100%; }
   .bt-move { order: -1; }   /* your move's choices right under the board, not under the log */
   .bt-log { min-height: 200px; max-height: 50vh; }
+  /* an attack shown up close fills the width: the damage it did to other cards (e.g. to itself) sits over its lower
+     right corner, in a row, not beside it off the screen */
+  .bt-show > img { height: min(70vh, 560px, calc((100vw - 56px) * 88 / 63)); }
+  .bt-show-others { left: auto; right: 4px; top: auto; bottom: 14%; flex-direction: row-reverse; gap: 22px; }
 }
 
 /* Short screens (a phone held sideways): a card's popup keeps its card small enough, and its actions in view at the
