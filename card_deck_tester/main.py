@@ -10,7 +10,7 @@ from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -56,7 +56,7 @@ async def warm_up():
         await deck_boxes()
         for deck_id in decks:
             try:
-                await validate(deck_id)
+                await deck_checks_json(deck_id)
             except HTTPException:
                 pass   # its game plugin is gone
             await asyncio.sleep(0)
@@ -597,26 +597,32 @@ async def want_missing(deck_id: int):
     return await cardhub_call(collection.want_missing, game_or_404(d["game"]), deck_id)
 
 
-@app.get("/api/decks/{deck_id}/validate")
-async def validate(deck_id: int):
-    """The deck's checks. Kept until anything they read changes (db.data_version), as the Decks page asks for every
-    deck's on each visit; plain JSON already, so sent as it is (FastAPI's encoder took a third of the time)."""
-    version = db.data_version()   # read first: a change made while this works it out leaves the answer stale
-    if (kept := _checks.get(deck_id)) and kept[0] == version:
-        return Response(kept[1], media_type="application/json")
-    d, entries = deck_row(deck_id)
-    answer = JSONResponse(await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]),
-                                           alternates(deck_id)))
-    _checks[deck_id] = (version, answer.body)
-    return answer
-
-
 _checks = {}   # deck id: (db.data_version() it was worked out at, its JSON)
 
 
+async def deck_checks_json(deck_id: int) -> bytes:
+    """The deck's checks as JSON. Kept until anything they read changes (db.data_version), as the Decks page asks
+    for every deck's on each visit."""
+    version = db.data_version()   # read first: a change made while this works it out leaves the answer stale
+    if (kept := _checks.get(deck_id)) and kept[0] == version:
+        return kept[1]
+    d, entries = deck_row(deck_id)
+    checks = await check_deck(game_or_404(d["game"]), entries, other_decks_cards(deck_id, d["game"]),
+                              alternates(deck_id))
+    answer = json.dumps(checks, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    _checks[deck_id] = (version, answer)
+    return answer
+
+
 async def deck_checks(deck_id: int) -> dict:
-    """The deck's checks as a dict, for server code (`validate` answers with them as JSON)."""
-    return json.loads((await validate(deck_id)).body)
+    """The deck's checks, for server code."""
+    return json.loads(await deck_checks_json(deck_id))
+
+
+@app.get("/api/decks/{deck_id}/validate")
+async def validate(deck_id: int):
+    """The deck's checks, sent as they are kept (FastAPI's encoder took a third of the time)."""
+    return Response(await deck_checks_json(deck_id), media_type="application/json")
 
 
 def other_decks_cards(deck_id, game):
