@@ -1,61 +1,62 @@
-# card-deck-tester
+# Card Deck Tester
 
-A self-hosted deck builder and tester for trading card games. The core knows nothing about any
-one game: each game is a plugin package that turns its cards into a shared vocabulary, and the
-core checks decks using only that vocabulary.
+Build and test trading card game decks from the cards you own. Self-hosted. Each game is a plugin.
 
-## What the core does
+![A deck with its checks and damage by turn](docs/deck.jpg)
 
-- **Deck builder**: search a game's card pool or only cards you own, add/remove, see owned counts.
-  Each deck belongs to one game.
-- **Checks**, re-run on every change, from what the plugin declares:
-  - Construction limits: min/max/exactly N cards, in total or per card name, with exceptions
-  - Requirements: a card can't be played without other cards (with alternative routes)
-  - Wants: a card works better with other cards, or needs every card of a kind to match
-  - Resources: costs that nothing in the deck provides
-  - Ownership: cards in the deck you don't own enough of
-- **Suggestions** from your collection for missing requirements and wants.
-- **Collection**: add cards by hand, or sync from [card-hub](https://github.com/bradsk88/card-hub)'s
-  read-only `/api/v1` (Personal API Token). Each plugin claims a card-hub `sport_or_game` value;
-  rows for games with no installed plugin are skipped and counted in the sync summary.
-- **Deck import** from card-hub (one-way, on each sync; needs a card-hub with `GET /api/v1/decks`).
-  Deck cards map through the synced collection; cards that don't map are listed on the deck. Each
-  sync replaces an imported deck with the card-hub version; a deck deleted in card-hub stays here as
-  a local deck.
-- Plain-text deck list export.
+## Decks
 
-Not yet: test battles (planned: player vs AI and AI vs AI), deck list import.
+Checks rerun on every change. Recommendations come from your collection.
+
+![Edit mode with recommendations](docs/edit.jpg)
+
+## Collection
+
+Synced from [card-hub](https://github.com/bradsk88/card-hub), or added by hand.
+
+![Collection](docs/collection.jpg)
+
+## Deck Lab
+
+Click any card you own to trial it, or build a deck around it.
+
+![Card view with Deck Lab](docs/card.jpg)
+
+Test battles narrow the choices. You pick between close calls.
+
+![Build around: choose](docs/lab-choose.jpg)
+
+![Build around: review](docs/lab-review.jpg)
+
+## Battles
+
+Play a deck against the AI, or watch two decks play each other.
+
+![Battle replay](docs/replay.jpg)
+
+Card art is blurred in these screenshots. The app shows each game's real cards.
+
+## Run
+
+```sh
+git clone https://github.com/bradsk88/card-deck-tester
+cd card-deck-tester
+git clone <plugin repo> plugins/<plugin name>
+docker compose up -d --build
+```
+
+Open http://localhost:8081. Data lives in `./data`. For card-hub, set its URL and token in **Settings**.
 
 ## Plugins
 
-A plugin is a Python package that subclasses `card_deck_tester.game.Game` and registers it under
-the `card_deck_tester.games` entry point group:
+A plugin is a Python package that subclasses `card_deck_tester.game.Game` and registers it:
 
 ```toml
 [project.entry-points."card_deck_tester.games"]
 mygame = "my_package:MyGame"
 ```
 
-The `Game` subclass gives the game's sections and limits, fetches and searches cards, matches
-collection rows to card ids, and returns each card's `CardRules` (see `card_deck_tester/model.py`).
-`self.cache` is a persistent key/value store for card data.
-
-Known plugins: `card-deck-tester-ptcg` (Pokémon TCG).
-
-**Settings → Games** lists the installed plugins, their versions and card-hub games, and any
-plugin that failed to load with its error.
-
-## Running
-
-```sh
-git clone <plugin url> plugins/<plugin name>    # once per game
-docker compose up -d --build
-```
-
-Open http://localhost:8081. To sync from card-hub, go to **Settings** and enter the card-hub URL
-and a token from card-hub's *Settings → Personal API Token*, then **Sync cards and decks from card-hub** on the **Sync** page.
-
-Data (SQLite, including plugin card caches) lives in `./data`.
+See `card_deck_tester/model.py` for what a game describes. Known plugins: `card-deck-tester-ptcg`.
 
 ## Development
 
