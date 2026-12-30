@@ -35,7 +35,7 @@ Open http://localhost:8081. Data lives in `./data`. For card-hub, set its URL an
 
 ```sh
 python -m venv .venv
-.venv/bin/pip install -e . -e ../card-deck-tester-ptcg pytest
+.venv/bin/pip install -e . -e plugins/card-deck-tester-ptcg pytest
 DATA_DIR=./data .venv/bin/uvicorn card_deck_tester.main:app --reload --port 8081
 .venv/bin/python -m pytest tests
 ```
