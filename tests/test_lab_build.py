@@ -257,3 +257,17 @@ def test_in_use_names_the_other_active_decks_holding_a_card(tmp_path, monkeypatc
     assert api.in_use(lab, "c1,c3,c4,c4,nope") == {
         "c1": {"owned": 3, "decks": [{"id": active, "name": "Mine", "qty": 2}]},
         "c4": {"owned": 2, "decks": [{"id": active, "name": "Mine", "qty": 1}]}}
+
+
+def test_build_around_saves_the_deck_and_answers_with_its_checks(tmp_path, monkeypatch):
+    # lab-build answered 500 on every build once validate began returning its JSON ready-made
+    from card_deck_tester import db
+    from card_deck_tester.lab import api
+    monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
+    db.init()
+    monkeypatch.setattr(game, "_games", {"garden-build": Garden()})
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(OWNED))
+    built = asyncio.run(api.lab_build("garden-build", api.BuildRequest(card_id="c2")))
+    assert built["name"] == "Thornback"
+    assert built["ok"] is False and built["short"] > 0
+    assert "Thornback" in [s["name"] for s in built["steps"]]

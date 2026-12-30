@@ -614,6 +614,11 @@ async def validate(deck_id: int):
 _checks = {}   # deck id: (db.data_version() it was worked out at, its JSON)
 
 
+async def deck_checks(deck_id: int) -> dict:
+    """The deck's checks as a dict, for server code (`validate` answers with them as JSON)."""
+    return json.loads((await validate(deck_id)).body)
+
+
 def other_decks_cards(deck_id, game):
     """{card id: [(deck name, qty, deck id)]} over the game's other active decks (drafts don't use up copies).
     This deck's alternates are left out (only one of them is built at a time), and another alternates group counts
