@@ -1,0 +1,15 @@
+[project]
+name = "card-deck-tester-playing-cards"
+version = "0.1.0"
+description = "Deckbuilder War: a card-deck-tester plugin for the 52 standard playing cards, for trying the app with no game of your own"
+requires-python = ">=3.11"
+
+[project.entry-points."card_deck_tester.games"]
+playing-cards = "card_deck_tester_playing_cards:PlayingCards"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["card_deck_tester_playing_cards"]

@@ -10,6 +10,7 @@ Build and test trading card game decks from the cards you own. Self-hosted. Each
 ## Plugins
 
 - [card-deck-tester-ptcg](https://github.com/bradsk88/card-deck-tester-ptcg): Pokémon TCG
+- [examples/playing-cards](examples/playing-cards): the 52 standard playing cards and a War-like battle, to try the app with no game of your own
 
 A plugin is a Python package that subclasses `card_deck_tester.game.Game` and registers it:
 
@@ -29,32 +30,34 @@ git clone https://github.com/bradsk88/card-deck-tester-ptcg plugins/card-deck-te
 docker compose up -d --build
 ```
 
+To try it with playing cards instead: `cp -r examples/playing-cards plugins/` before `docker compose`.
+
 Open http://localhost:8081. Data lives in `./data`. For card-hub, set its URL and token in **Settings**.
 
 ## Development
 
 ```sh
 python -m venv .venv
-.venv/bin/pip install -e . -e plugins/card-deck-tester-ptcg pytest
+.venv/bin/pip install -e . -e plugins/card-deck-tester-ptcg -e examples/playing-cards pytest
 DATA_DIR=./data .venv/bin/uvicorn card_deck_tester.main:app --reload --port 8081
-.venv/bin/python -m pytest tests
+.venv/bin/python -m pytest tests examples
 ```
 
-Core tests use a made-up game only.
+Core tests use made-up games only.
 
 ## Screenshots
 
-Card art is blurred here. Each plugin's repo shows its game's screens unblurred, e.g. [card-deck-tester-ptcg](https://github.com/bradsk88/card-deck-tester-ptcg).
+From the playing-cards example. Each plugin's repo shows its own game, e.g. [card-deck-tester-ptcg](https://github.com/bradsk88/card-deck-tester-ptcg).
 
-A deck with its checks and damage by turn:
+A deck with its checks and points by turn:
 
-![A deck with its checks and damage by turn](docs/deck.jpg)
+![A deck with its checks and points by turn](docs/deck.jpg)
 
 Edit mode with recommendations:
 
 ![Edit mode with recommendations](docs/edit.jpg)
 
-Collection:
+Collection, grouped by suit:
 
 ![Collection](docs/collection.jpg)
 
@@ -62,13 +65,17 @@ A card, with Deck Lab:
 
 ![Card view with Deck Lab](docs/card.jpg)
 
-Build around, choosing between close calls:
+Build around a card:
 
-![Build around: choose](docs/lab-choose.jpg)
+![Build around: start](docs/lab-start.jpg)
 
 Build around, the finished deck:
 
 ![Build around: review](docs/lab-review.jpg)
+
+Playing a deck against the CPU player:
+
+![Battle against the CPU player](docs/battle.jpg)
 
 A battle replay:
 
