@@ -2,52 +2,14 @@
 
 Build and test trading card game decks from the cards you own. Self-hosted. Each game is a plugin.
 
-![A deck with its checks and damage by turn](docs/deck.jpg)
-
-## Decks
-
-Checks rerun on every change. Recommendations come from your collection.
-
-![Edit mode with recommendations](docs/edit.jpg)
-
-## Collection
-
-Synced from [card-hub](https://github.com/bradsk88/card-hub), or added by hand.
-
-![Collection](docs/collection.jpg)
-
-## Deck Lab
-
-Click any card you own to trial it, or build a deck around it.
-
-![Card view with Deck Lab](docs/card.jpg)
-
-Test battles narrow the choices. You pick between close calls.
-
-![Build around: choose](docs/lab-choose.jpg)
-
-![Build around: review](docs/lab-review.jpg)
-
-## Battles
-
-Play a deck against the AI, or watch two decks play each other.
-
-![Battle replay](docs/replay.jpg)
-
-Card art is blurred in these screenshots. The app shows each game's real cards.
-
-## Run
-
-```sh
-git clone https://github.com/bradsk88/card-deck-tester
-cd card-deck-tester
-git clone <plugin repo> plugins/<plugin name>
-docker compose up -d --build
-```
-
-Open http://localhost:8081. Data lives in `./data`. For card-hub, set its URL and token in **Settings**.
+- **Decks:** checks rerun on every change, and recommendations come from your collection.
+- **Collection:** synced from [card-hub](https://github.com/bradsk88/card-hub), or added by hand.
+- **Deck Lab:** trial any card you own, or build a deck around it. Test battles narrow the choices, and you pick between close calls.
+- **Battles:** play a deck against the AI, or watch two decks play each other.
 
 ## Plugins
+
+- [card-deck-tester-ptcg](https://github.com/bradsk88/card-deck-tester-ptcg): Pokémon TCG
 
 A plugin is a Python package that subclasses `card_deck_tester.game.Game` and registers it:
 
@@ -56,7 +18,18 @@ A plugin is a Python package that subclasses `card_deck_tester.game.Game` and re
 mygame = "my_package:MyGame"
 ```
 
-See `card_deck_tester/model.py` for what a game describes. Known plugins: `card-deck-tester-ptcg`.
+See `card_deck_tester/model.py` for what a game describes.
+
+## Run
+
+```sh
+git clone https://github.com/bradsk88/card-deck-tester
+cd card-deck-tester
+git clone https://github.com/bradsk88/card-deck-tester-ptcg plugins/card-deck-tester-ptcg
+docker compose up -d --build
+```
+
+Open http://localhost:8081. Data lives in `./data`. For card-hub, set its URL and token in **Settings**.
 
 ## Development
 
@@ -68,3 +41,35 @@ DATA_DIR=./data .venv/bin/uvicorn card_deck_tester.main:app --reload --port 8081
 ```
 
 Core tests use a made-up game only.
+
+## Screenshots
+
+Card art is blurred here. Each plugin's repo shows its game's screens unblurred, e.g. [card-deck-tester-ptcg](https://github.com/bradsk88/card-deck-tester-ptcg).
+
+A deck with its checks and damage by turn:
+
+![A deck with its checks and damage by turn](docs/deck.jpg)
+
+Edit mode with recommendations:
+
+![Edit mode with recommendations](docs/edit.jpg)
+
+Collection:
+
+![Collection](docs/collection.jpg)
+
+A card, with Deck Lab:
+
+![Card view with Deck Lab](docs/card.jpg)
+
+Build around, choosing between close calls:
+
+![Build around: choose](docs/lab-choose.jpg)
+
+Build around, the finished deck:
+
+![Build around: review](docs/lab-review.jpg)
+
+A battle replay:
+
+![Battle replay](docs/replay.jpg)
