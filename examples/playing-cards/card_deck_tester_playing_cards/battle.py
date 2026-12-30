@@ -18,44 +18,44 @@ ZONES = [BattleZone("deck", "Deck", "pile", hidden=True, area="right"),
          BattleZone("out", "Out", "pile", area="left", line=1)]
 
 
-def suit_name(piece):
+def _suit_name(piece):
     return SUITS[parse(piece.card.id)[1]][0]
 
 
-def rank(piece):
+def _rank(piece):
     return parse(piece.card.id)[0]
 
 
-def won_of_suit(t, player, suit):
-    return sum(1 for x in t.zone(player, "won") if suit_name(x) == suit)
+def _won_of_suit(t, player, suit):
+    return sum(1 for x in t.zone(player, "won") if _suit_name(x) == suit)
 
 
 def value(t, piece):
     """What `piece` counts for in a round: its rank, a Jack 1 more per card of its suit in its owner's Won pile."""
-    base = RANKS[rank(piece)]
-    if rank(piece) == "J":
-        base += won_of_suit(t, piece.owner, suit_name(piece))
+    base = RANKS[_rank(piece)]
+    if _rank(piece) == "J":
+        base += _won_of_suit(t, piece.owner, _suit_name(piece))
     return base
 
 
 def why_not(t, piece, queens):
     """Why `piece` can't be played now ("" if it can): a face card or Ace needs a card of its suit won; a King needs its
     suit's Queen played first (`queens`: the suits whose Queen its owner has played)."""
-    if kind(rank(piece)) == "number":
+    if kind(_rank(piece)) == "number":
         return ""
-    suit = suit_name(piece)
-    if not won_of_suit(t, piece.owner, suit):
+    suit = _suit_name(piece)
+    if not _won_of_suit(t, piece.owner, suit):
         return f"Needs a {suit[:-1]} card in your Won pile"
-    if rank(piece) == "K" and suit not in queens:
+    if _rank(piece) == "K" and suit not in queens:
         return f"Needs the Queen of {suit} played first"
     return ""
 
 
 def beats(t, a, b):
     """Whether card `a` takes card `b`: the higher value, but a 2 beats an Ace."""
-    if rank(a) == "2" and rank(b) == "A":
+    if _rank(a) == "2" and _rank(b) == "A":
         return True
-    if rank(a) == "A" and rank(b) == "2":
+    if _rank(a) == "A" and _rank(b) == "2":
         return False
     return value(t, a) > value(t, b)
 
@@ -69,15 +69,23 @@ def ai_pick(t, playable, led):
     return winners[0] if winners else by_value[0]
 
 
-def pick(t, p, queens, led=None):
+def _play_option(t, piece, queens):
+    """The choice that plays `piece`, marked "off" with the reason when it can't be played now."""
+    option = {"id": f"play:{piece.uid}", "label": f"Play {piece.card.name}", "uids": [piece.uid], "plain": True}
+    why = why_not(t, piece, queens)
+    if why:
+        option["off"] = why
+    return option
+
+
+def _pick(t, p, queens, led=None):
     """Seat `p`'s card for this round (a person picks; the AI as ai_pick), or None with nothing playable."""
     hand = t.zone(p, "hand")
     playable = [x for x in hand if not why_not(t, x, queens[p])]
     if not playable:
         return None
     prompt = "Choose a card to lead with" if led is None else f"Choose a card to answer {led.card.name}"
-    choice = t.choose(p, prompt, [{"id": f"play:{x.uid}", "label": f"Play {x.card.name}", "uids": [x.uid], "plain": True,
-                                   **({"off": why} if (why := why_not(t, x, queens[p])) else {})} for x in hand])
+    choice = t.choose(p, prompt, [_play_option(t, x, queens[p]) for x in hand])
     return t.pieces[int(choice.split(":")[1])] if choice else ai_pick(t, playable, led)
 
 
@@ -88,13 +96,17 @@ def round_winner(t, led, answer, leader):
     return 1 - leader if beats(t, answer, led) else None
 
 
-def put_in_play(t, piece, queens, log):
+def _put_in_play(t, piece, log):
     with t.step(log, piece.owner):
         t.move(piece, "play")
         t.reveal(piece)
         t.played(piece)
-        if rank(piece) == "Q":
-            queens[piece.owner].add(suit_name(piece))
+
+
+def _record_queen_played(queens, piece):
+    """Add `piece`'s suit to its owner's played Queens when it is a Queen, so that suit's King can be played."""
+    if _rank(piece) == "Q":
+        queens[piece.owner].add(_suit_name(piece))
 
 
 def value_of_round(t, played):
@@ -102,57 +114,87 @@ def value_of_round(t, played):
     return sum(value(t, x) for x in played + t.zone(0, "pot") + t.zone(1, "pot"))
 
 
-def settle(t, played, winner, leader, points):
-    """Move the round's cards: a tie puts them in the pot; else each card, the pot's too, goes to its owner's Won pile
-    if its owner won, else to their Out pile. `points`: both seats' totals, the winner's already counting this round."""
-    if winner is None:
-        with t.step("A tie: both cards go to the pot."):
-            for x in played:
-                t.move(x, "pot")
-        return
+def tie_to_pot(t, played):
+    """A tied round: its cards wait in the pot for the next round's winner."""
+    with t.step("A tie: both cards go to the pot."):
+        for x in played:
+            t.move(x, "pot")
+
+
+def settle(t, played, winner, scored, points):
+    """Move a won round's cards: each card, the pot's too, goes to its owner's Won pile if its owner won, else to their
+    Out pile. `scored`: what the winner took this round; `points`: both seats' totals, the winner's counting it."""
     pot = t.zone(0, "pot") + t.zone(1, "pot")
-    scored = value_of_round(t, played)
     with t.step(f"{t.names[winner]} wins the round: {scored} points" + (" with the pot" if pot else "")
                 + f" ({t.names[0]} {points[0]}, {t.names[1]} {points[1]}).", winner):
         for x in played + pot:
             t.move(x, "won" if x.owner == winner else "out")
-        if winner == leader:   # a turn's score is the turn player's (Analyze charts player 0's)
-            t.score(scored)
 
 
-def run_battle(t, data=None):
-    """One battle on table `t` (see the module's rules); a solo game (`t.solo_turns`) has player 1 play nothing."""
+def _deal_opening_hands(t):
     for p in (0, 1):
         if not t.stacked:
             t.shuffle(p)
         t.draw(p, HAND)
+
+
+def _refill_hands(t):
+    for p in (0, 1):
+        t.draw(p, max(0, HAND - len(t.zone(p, "hand"))))
+
+
+def _put_hand_out(t, p):
+    with t.step(f"{t.names[p]} has nothing they can lead and puts their hand Out.", p):
+        for x in list(t.zone(p, "hand")):
+            t.move(x, "out")
+
+
+def _play_round(t, leader, queens, points, solo):
+    """One round: `leader` leads, the other seat answers (no one does in a solo game), then the cards settle."""
+    led = _pick(t, leader, queens)
+    if led is None:
+        _put_hand_out(t, leader)
+        return
+    other = 1 - leader
+    _put_in_play(t, led, f"{t.names[leader]} leads {led.card.name}.")
+    _record_queen_played(queens, led)
+    answer = None if solo else _pick(t, other, queens, led)
+    if answer:
+        _put_in_play(t, answer, f"{t.names[other]} answers {answer.card.name}.")
+        _record_queen_played(queens, answer)
+    elif not solo:
+        t.say(f"{t.names[other]} has nothing they can answer with.", other)
+    played = [x for x in (led, answer) if x]
+    winner = round_winner(t, led, answer, leader)
+    if winner is None:
+        tie_to_pot(t, played)
+        return
+    scored = value_of_round(t, played)
+    points[winner] += scored
+    settle(t, played, winner, scored, points)
+    if winner == leader:   # Table.score credits the turn's player, the leader; the other seat's win scores no turn
+        t.score(scored)
+
+
+def _points_leader(points):
+    """The seat with more points, or None for a draw."""
+    if points[0] == points[1]:
+        return None
+    return 0 if points[0] > points[1] else 1
+
+
+def run_battle(t, data=None):
+    """One battle on table `t` (see the module's rules); a solo game (`t.solo_turns`) has player 1 play nothing."""
+    _deal_opening_hands(t)
     points, queens, leader = [0, 0], [set(), set()], 0
     solo = t.solo_turns
     while True:
         if solo and len(t.own_turns(0)) >= solo:
             return t.end(0, "The solo turns are done.")
         if not t.zone(0, "hand") and not t.zone(1, "hand"):
-            winner = None if points[0] == points[1] else 0 if points[0] > points[1] else 1
-            return t.end(winner, f"Out of cards: {points[0]} to {points[1]} points.")
+            return t.end(_points_leader(points), f"Out of cards: {points[0]} to {points[1]} points.")
         t.next_turn(leader)
-        other = 1 - leader
-        led = pick(t, leader, queens)
-        if led is None:
-            with t.step(f"{t.names[leader]} has nothing they can lead and puts their hand Out.", leader):
-                for x in list(t.zone(leader, "hand")):
-                    t.move(x, "out")
-        else:
-            put_in_play(t, led, queens, f"{t.names[leader]} leads {led.card.name}.")
-            answer = None if solo else pick(t, other, queens, led)
-            if answer:
-                put_in_play(t, answer, queens, f"{t.names[other]} answers {answer.card.name}.")
-            elif not solo:
-                t.say(f"{t.names[other]} has nothing they can answer with.", other)
-            winner = round_winner(t, led, answer, leader)
-            if winner is not None:
-                points[winner] += value_of_round(t, [x for x in (led, answer) if x])
-            settle(t, [x for x in (led, answer) if x], winner, leader, points)
+        _play_round(t, leader, queens, points, solo)
         if not solo:
-            leader = other
-        for p in (0, 1):
-            t.draw(p, max(0, HAND - len(t.zone(p, "hand"))))
+            leader = 1 - leader
+        _refill_hands(t)

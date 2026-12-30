@@ -1,6 +1,6 @@
-"""Deckbuilder War: the 52 standard playing cards as a card-deck-tester game, so the app can be tried (and shown) with
-no game of its own. Decks hold 20 cards; number cards provide their suit, which face cards and Aces need to win with
-(see battle.py for the battle rules)."""
+"""Playing cards: the 52 standard playing cards as a card-deck-tester game, with Deckbuilder War as its battle, so the
+app can be tried (and shown) with no game of its own. Decks hold 20 cards; number cards provide their suit, and a face
+card or Ace can be played only once a card of its suit is in your Won pile (see battle.py for the battle rules)."""
 
 from card_deck_tester.game import Game
 from card_deck_tester.model import (CardGroup, CardRules, CardSort, Condition, Cost, Limit, OpeningHand, Provides,
@@ -8,18 +8,18 @@ from card_deck_tester.model import (CardGroup, CardRules, CardSort, Condition, C
 
 from . import battle, cards
 
-SUIT_ORDER = [name for name, _, _ in cards.SUITS.values()]
-SUIT_SYMBOL = {name: symbol for name, symbol, _ in cards.SUITS.values()}
-SUIT_NUMBERS = 4   # number cards of its suit a face card or Ace wants, to have one won before it is played
+_SUIT_ORDER = [name for name, _, _ in cards.SUITS.values()]
+_SUIT_SYMBOL = {name: symbol for name, symbol, _ in cards.SUITS.values()}
+_SAFE_SUIT_NUMBER_CARDS = 4
 
 
 class PlayingCards(Game):
     key = "playing-cards"
     label = "Playing cards"
     sections = [Section("number", "Number cards"), Section("face", "Face cards"), Section("ace", "Aces")]
-    limits = [Limit("Deck has {have} cards; it must have exactly 20.", min=20, max=20),
-              Limit("{have} copies of {name}; the limit is 2.", per="name", max=2),
-              Limit("{have} Aces; the limit is 4.", Selector.of(tags=["ace"]), max=4)]
+    limits = [Limit("Deck has {have} cards; it must have exactly {max}.", min=20, max=20),
+              Limit("{have} copies of {name}; the limit is {max}.", per="name", max=2),
+              Limit("{have} Aces; the limit is {max}.", Selector.of(tags=["ace"]), max=4)]
     tallies = [Tally("Face cards", Selector.of(tags=["face"])), Tally("Aces", Selector.of(tags=["ace"]))]
     opening_hand = OpeningHand(battle.HAND, turn_draws=5)
     any_resource = "any suit pays"
@@ -27,13 +27,13 @@ class PlayingCards(Game):
     support_label = "A number card"
     unpaid_label = "off-suit"
     sorts = [CardSort("rank", "Rank")]
-    groups = [CardGroup("suit", "Suit", order=SUIT_ORDER)]
+    groups = [CardGroup("suit", "Suit", order=_SUIT_ORDER)]
     measure = "points"
     run_battle = staticmethod(battle.run_battle)
 
     def resource_label(self, resource):
         name = resource.title()
-        return f"{SUIT_SYMBOL.get(name, '')} {name}".strip()
+        return f"{_SUIT_SYMBOL.get(name, '')} {name}".strip()
 
     def card_kinds(self, card):
         return {card.attrs["suit"].lower()}
@@ -64,10 +64,11 @@ class PlayingCards(Game):
         suit = card.attrs["suit"]
         if card.section == "number":
             return CardRules(provides=Provides({suit.lower()}))
+        few_numbers = (f"{{card}} needs a {suit[:-1]} card won before it is played: the deck has "
+                       f"{{have}} {suit[:-1]} number cards, {{min}} or more is safer.")
         rules = CardRules(costs=[Cost("Play", {suit.lower()}, 1, value=card.attrs["rank"])],
-                          wants=[Want(Selector.of(tags=["number", suit.lower()]),
-                                      f"{{card}} needs a {suit[:-1]} card won before it is played: the deck has "
-                                      f"{{have}} {suit[:-1]} number cards, {{min}} or more is safer.", min=SUIT_NUMBERS)])
+                          wants=[Want(Selector.of(tags=["number", suit.lower()]), few_numbers,
+                                      min=_SAFE_SUIT_NUMBER_CARDS)])
         if card.attrs["rank_name"] == "King":
             queen = f"Queen of {suit}"
             rules.requirements.append(Requirement("needs", [Route([Condition(Selector.of(name=queen), queen)])],

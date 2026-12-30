@@ -1,7 +1,7 @@
 [project]
 name = "card-deck-tester-playing-cards"
 version = "0.1.0"
-description = "Deckbuilder War: a card-deck-tester plugin for the 52 standard playing cards, for trying the app with no game of your own"
+description = "The 52 standard playing cards for card-deck-tester, with Deckbuilder War as their battle"
 requires-python = ">=3.11"
 
 [project.entry-points."card_deck_tester.games"]
