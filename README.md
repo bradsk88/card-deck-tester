@@ -5,7 +5,7 @@ Build and test trading card game decks from the cards you own. Self-hosted. Each
 - **Decks:** checks rerun on every change, and recommendations come from your collection.
 - **Collection:** synced from [card-hub](https://github.com/bradsk88/card-hub), or added by hand.
 - **Deck Lab:** trial any card you own, or build a deck around it. Test battles narrow the choices, and you pick between close calls.
-- **Battles:** play a deck against the AI, or watch two decks play each other.
+- **Battles:** play a deck against the CPU player, or watch two decks play each other.
 
 ## Plugins
 
