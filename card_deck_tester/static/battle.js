@@ -820,8 +820,8 @@ async function renderBattle(deckId) {
       const show = picks && Number(p) === me() && kinds[zk].kind === 'slot' && !s.z[p][zk].length && !ask.options.some((o) => o.id === 'end');
       if (slot) slot.innerHTML = show ? `<div class="bt-hint">${esc(ask.prompt)}<small>Click a glowing card</small></div>` : '';
     }
-    // The move that plays no card (End turn, Done) is a big button in the table's corner
-    const next = board.querySelector('.bt-next'), go = ask && ask.options.find((o) => !o.uids.length && !o.off && !o.pick && !o.id.startsWith('attack:'));   // a pick is in its dialog
+    // The move that plays no card (End turn, Done) is a big button in the table's corner; a pick with no card stays in the pick dialog
+    const next = board.querySelector('.bt-next'), go = ask && ask.options.find((o) => !o.uids.length && !o.off && !o.pick && !o.id.startsWith('attack:'));
     next.hidden = !go;
     if (go) { next.textContent = go.label; next.dataset.next = go.id; }
   }
@@ -870,7 +870,8 @@ async function renderBattle(deckId) {
     const free = (o) => !o.uids.length || o.id.startsWith('attack:');
     const turn = opts.some((o) => o.id === 'end');
     let body;
-    if (opts.some((o) => o.pick)) body = `<button class="small primary" data-pickopen>${opts.some((o) => o.pick && o.uids.length) ? 'Show the cards' : 'Show the choices'} (${opts.filter((o) => o.pick).length})</button>${opts.filter((o) => !o.pick).map(button).join('')}`;
+    const pickOpenLabel = opts.some((o) => o.pick && o.uids.length) ? 'Show the cards' : 'Show the choices';
+    if (opts.some((o) => o.pick)) body = `<button class="small primary" data-pickopen>${pickOpenLabel} (${opts.filter((o) => o.pick).length})</button>${opts.filter((o) => !o.pick).map(button).join('')}`;
     else if (!turn) body = opts.map(button).join('');      // setup and a new Active Pokémon: few options, all shown
     else body = '';
     if (turn) body += `<div class="bt-free">${opts.filter(free).map(button).join('')}</div>`;
@@ -908,9 +909,9 @@ async function renderBattle(deckId) {
       });
     }
     const none = !pending.options.some((o) => o.pick && !o.off);   // nothing to take (a search found nothing): OK is the move
-    // a pick with no card (how many of something) is a word button in the same grid
-    const word = (o) => `<div class="bt-pickcell"><button type="button" class="bt-pickcard bt-pickword" data-choice="${esc(o.id)}"${o.off ? ' disabled' : ''}>${esc(o.label)}</button>${o.off ? `<small>${esc(o.off)}</small>` : ''}</div>`;
-    const card = (o) => { if (!o.uids.length) return word(o);
+    // a pick with no card, e.g. how many of something
+    const wordCell = (o) => `<div class="bt-pickcell"><button type="button" class="bt-pickcard bt-pickword" data-choice="${esc(o.id)}"${o.off ? ' disabled' : ''}>${esc(o.label)}</button>${o.off ? `<small>${esc(o.off)}</small>` : ''}</div>`;
+    const card = (o) => { if (!o.uids.length) return wordCell(o);
       const c = b.cards[b.pieces[o.uids[0]].card], m = states[at].marks[o.uids[0]] || 0;
       // the card's top 4/5 takes it, its bottom 1/5 shows it up close; a card in play keeps its damage counters
       // and is named by its move ("Bring in X"), a card from the deck by "Take"
