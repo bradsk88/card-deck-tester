@@ -467,12 +467,21 @@ async def get_deck(deck_id: int):
 
 @app.put("/api/decks/{deck_id}")
 def update_deck(deck_id: int, d: DeckIn, bg: BackgroundTasks):
-    row, _ = deck_row(deck_id)
+    name = d.name.strip()
+    if not name:
+        raise HTTPException(422, "Enter a deck name.")
     with db.connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM decks WHERE id = ?", (deck_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Deck not found.")
+        notes = d.notes if "notes" in d.model_fields_set else row["notes"]
+        if (name, notes) == (row["name"], row["notes"]):
+            return {"ok": True}
         versions.snapshot(conn, deck_id, "edit")
         conn.execute("UPDATE decks SET name = ?, notes = ?, updated_at = datetime('now') WHERE id = ?",
-                     (d.name, d.notes, deck_id))
-    republish_later(bg, row, deck_id)
+                     (name, notes, deck_id))
+    republish_later(bg, dict(row), deck_id)
     return {"ok": True}
 
 

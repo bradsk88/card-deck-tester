@@ -140,7 +140,11 @@ tr.focus td, div.focus { background: color-mix(in srgb, var(--accent) 18%, trans
 .sync-action .sd-publish-label { display: flex; gap: 6px; justify-content: center; align-items: center; cursor: pointer; }
 .sync-dialog .sd-status { margin-top: 14px; font-size: 12px; }
 .deck-page #syncStatus:empty { display: none; }
-.deck-page:not(.editing) #rename { display: none; }   /* renaming lives behind Edit deck */
+.deck-row-name, #deckTitle { overflow-wrap: anywhere; }
+.rename-dialog { width: min(400px, 92vw); }
+.rename-dialog h2 { margin-top: 0; }
+.rename-dialog input { display: block; width: 100%; margin-top: 6px; }
+.rename-dialog .dialog-actions { text-align: right; }
 .deck-page.editing #syncMenu, .deck-page.editing #drawHand { display: none; }   /* while editing: a sync would overwrite edits to a card-hub deck */
 
 /* Opening-hand dialog */

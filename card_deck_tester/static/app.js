@@ -732,7 +732,8 @@ async function renderDecks() {
       const menu = document.createElement('div');
       menu.className = 'row-menu';
       const draft = row.classList.contains('draft'), g = gameOf(row.dataset.game);
-      menu.innerHTML = `<button data-do="analyze" title="${esc(aboutByTurn(g))}">Analyze ${esc(byTurn(g).toLowerCase())}</button>
+      menu.innerHTML = `<button data-do="rename">Rename</button>
+        <button data-do="analyze" title="${esc(aboutByTurn(g))}">Analyze ${esc(byTurn(g).toLowerCase())}</button>
         ${g.battles ? '<button data-do="battle" title="Play a test battle with this deck">Battle</button>' : ''}<button data-do="sync">Sync</button>
         <button data-do="export" title="Save this deck as a file that Import deck reads back">Export file</button>
         <button data-do="status" title="Only active decks count as using your copies of a card">${draft ? 'Mark active' : 'Mark as draft'}</button>
@@ -742,6 +743,7 @@ async function renderDecks() {
         const what = e.target.dataset.do;
         if (!what) return;
         menu.remove();
+        if (what === 'rename') return renameDeck(decks.find(d => d.id === Number(id)), renderDecks);
         if (what === 'sync') return openSyncDialog(id, renderDecks);
         if (what === 'delete') { const d = decks.find((x) => x.id === Number(id)); return openDeleteDialog([d], d.name); }
         if (what === 'battle') { location.hash = `#/battle/${id}`; return; }
@@ -760,6 +762,51 @@ async function renderDecks() {
       };
     };
   });
+}
+
+function renameDeck(deck, refresh) {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'rename-dialog';
+  dialog.setAttribute('aria-labelledby', 'renameTitle');
+  dialog.innerHTML = `<form>
+    <h2 id="renameTitle">Rename deck</h2>
+    <label>Deck name<input name="title" required autocomplete="off"></label>
+    <p role="alert" class="bad-text"></p>
+    <div class="dialog-actions"><button type="button">Cancel</button>
+      <button type="submit" class="primary" disabled>Save name</button></div>
+  </form>`;
+  const form = dialog.querySelector('form'), input = form.elements.namedItem('title');
+  const cancel = form.querySelector('[type=button]'), save = form.querySelector('[type=submit]');
+  const error = form.querySelector('[role=alert]');
+  input.value = deck.name;
+  input.oninput = () => {
+    const name = input.value.trim();
+    error.textContent = name ? '' : 'Enter a deck name.';
+    save.disabled = !name || name === deck.name;
+  };
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (input.disabled) event.preventDefault(); };
+  dialog.onclose = () => dialog.remove();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    const name = input.value.trim();
+    input.disabled = cancel.disabled = save.disabled = true;
+    try {
+      await api(`/api/decks/${deck.id}`, { method: 'PUT', body: { name } });
+    } catch (err) {
+      error.textContent = err.message;
+      input.disabled = cancel.disabled = save.disabled = false;
+      input.focus();
+      return;
+    }
+    if (!dialog.open) return;
+    dialog.close();
+    try { await refresh(); } catch (err) { toast(err.message); }
+  };
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  input.select();
 }
 
 // Delete decks once `word` is typed (one deck: its name; the ticked ones: "delete-selection")
@@ -835,6 +882,7 @@ async function renderDeck(id, openCard) {
         <div class="deck-header">
           ${boxSlot(id, 40, 'deck-head-box')}
           <h2 id="deckTitle"></h2>
+          <button id="rename" type="button" class="small">Rename</button>
           <span class="muted" id="deckMeta"></span>
           <select id="deckStatus" title="Only active decks count as using your copies of a card; a draft counts only while you're looking at it">
             <option value="active">Active</option><option value="draft">Draft</option></select>
@@ -844,7 +892,6 @@ async function renderDeck(id, openCard) {
           <button id="battle" title="Play a test battle with this deck" hidden>Battle</button>
           <button class="primary" id="edit">Edit deck</button>
           <button id="discard" title="Put the cards back as they were when you clicked Edit deck" hidden>Discard changes</button>
-          <button id="rename">Rename</button>
           <button id="history" title="Earlier versions of this deck, saved before each change">History</button>
           <button id="delete">Delete</button>
         </div>
@@ -1225,12 +1272,7 @@ async function renderDeck(id, openCard) {
     try { await api(`/api/decks/${id}/status`, { method: 'PUT', body: { status: e.target.value } }); deck.status = e.target.value === 'draft' ? 'draft' : null; }
     catch (err) { toast(err.message); e.target.value = deck.status === 'draft' ? 'draft' : 'active'; }
   };
-  view.querySelector('#rename').onclick = async () => {
-    const name = prompt('Deck name', deck.name);
-    if (!name || name === deck.name) return;
-    await api(`/api/decks/${id}`, { method: 'PUT', body: { name, notes: deck.notes } });
-    await refresh();
-  };
+  view.querySelector('#rename').onclick = () => renameDeck(deck, refresh);
   view.querySelector('#delete').onclick = async () => {
     if (!confirm(deck.source === 'cardhub'
       ? `Delete "${deck.name}" here?\n\nIts card-hub copy stays, and syncs won't bring it back. Earlier versions in History go too.`
