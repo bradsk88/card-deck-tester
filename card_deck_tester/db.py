@@ -35,6 +35,14 @@ CREATE TABLE IF NOT EXISTS decks (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS lab_seeds (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game TEXT NOT NULL,
+  card_id TEXT NOT NULL,
+  retry_after INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(game, card_id)
+);
+
 CREATE TABLE IF NOT EXISTS lab_discoveries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   game TEXT NOT NULL,

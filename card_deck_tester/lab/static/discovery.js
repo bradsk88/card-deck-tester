@@ -13,10 +13,15 @@ async function discoverySettings(panel) {
     const state = await api('/api/labs/schedule');
     panel.innerHTML = `<h2>${LAB_ICON}Labs · Deck discovery</h2>
       <p>Build two decks from your collection each run. One can borrow cards from active decks. The other uses only spare copies.</p>
+      <p>New cards and extra copies get priority trials between scheduled runs.</p>
       <form class="row"><label>Discover every <select name="hours">
         ${Array.from({length: 24}, (_, i) => `<option value="${i+1}" ${state.hours === i+1 ? 'selected' : ''}>${i+1} hour${i ? 's' : ''}</option>`).join('')}
       </select></label><button class="primary">Save schedule</button></form>
-      <p class="muted" role="status">${labsSchedule(state)}</p><a href="#/labs">Open Labs news →</a>`;
+      <p class="muted" role="status">${labsSchedule(state)}</p>
+      <button class="labs-notify" type="button">Enable desktop notifications</button>
+      <p class="muted labs-permission" role="status"></p>
+      <a href="#/labs">Open Labs news →</a>`;
+    notificationControl(panel);
     const form = panel.querySelector('form');
     form.onsubmit = async event => {
       event.preventDefault();
@@ -31,6 +36,20 @@ async function discoverySettings(panel) {
   } catch (error) { panel.textContent = error.message; }
 }
 
+function discoveryTypes(item) {
+  const types = Object.entries(item.types || {});
+  if (!types.length || !item.matches) return '';
+  const mix = types.map(([type, share]) => `${esc(type)} ${Math.round(100 * share)}%`).join(' · ');
+  const best = item.matches[0];
+  const result = item.type_win
+    ? `<b>Best in this type mix</b> · Beat ${esc(best.name)} (${best.average.toFixed(1)} damage)`
+    : 'Qualified on overall damage';
+  const matches = item.matches.map(deck => `<div>${esc(deck.name)} · ${deck.overlap}% overlap · ${deck.average.toFixed(1)} damage</div>`);
+  return `<div class="labs-types">${result}<div class="muted">${mix}</div>
+    ${best ? `<details><summary>Similar active decks (${matches.length})</summary>${matches.join('')}</details>`
+      : '<div class="muted">No similar active decks</div>'}</div>`;
+}
+
 function discoveryCard(item) {
   const maximum = Math.max(item.score.average, ...item.decks.map(deck => deck.average));
   const bar = (name, value) => `<div class="labs-bar"><span>${esc(name)}</span>
@@ -43,6 +62,11 @@ function discoveryCard(item) {
     <div class="labs-lead">${item.image ? `<img loading="lazy" src="${esc(item.image)}" alt="">` : ''}
       <div><h2>${esc(item.name)}</h2><strong>${item.score.average.toFixed(1)}</strong> avg. damage
       <div class="muted">${delta}</div></div></div>
+    ${item.beatenPeers?.length ? `<p>Best of its type mix · Beat ${item.beatenPeers.map(esc).join(', ')}</p>` : ''}
+    ${discoveryTypes(item)}
+    ${item.shared && item.borrowed != null ? `<p class="muted">${item.borrowed
+      ? `Borrows ${item.borrowed} ${item.borrowed === 1 ? 'copy' : 'copies'} from active decks`
+      : 'Can be built without borrowing'}</p>` : ''}
     <div class="labs-bars">${bar('Discovery', item.score.average)}${item.decks.map(d => bar(d.name, d.average)).join('')}</div>
     <p class="muted">${item.games} games · ${item.turns} turns each · Batch averages ${item.score.batches.map(v => v.toFixed(1)).join(' / ')}</p>
     <details><summary>Review ${item.cards.reduce((n,c) => n+c.quantity, 0)} cards</summary>
@@ -57,7 +81,9 @@ async function renderLabs() {
   page.innerHTML = `<section class="labs-page"><div class="row"><h2>${LAB_ICON}Labs news</h2>
     <a href="#/settings/labs">Schedule</a><button class="primary">Run now</button></div>
     <p>Each run tests a random build per sharing mode against the same practice target as Analyze.
-    Decks with positive damage at or above 90% of the median for your complete active decks appear here.</p>
+    Decks with positive damage at or above 90% of the median for your complete active decks appear here.
+    Either sharing mode also qualifies by beating every comparable active deck.
+    At least one deck must match at least 75% of its type mix, counting copies of typed cards.</p>
     <div role="status" class="panel labs-status">Checking the schedule…</div>
     <div class="labs-feed"></div></section>`;
   page.addEventListener('error', event => { if (event.target.matches?.('.labs-lead img')) event.target.hidden = true; }, true);
@@ -71,7 +97,10 @@ async function renderLabs() {
       run.disabled = state.running;
       status.innerHTML = `<b>${labsSchedule(state)}</b> · Every ${state.hours === 1 ? 'hour' : state.hours + ' hours'}
         ${state.last.time ? `<div class="muted">Last run ${labsTime(state.last.time)}</div>` : ''}
-        ${(state.last.results || []).map(line => `<div>${esc(line)}</div>`).join('')}`;
+        ${(state.last.results || []).map(line => `<div>${esc(line)}</div>`).join('')}
+        ${state.pending ? `<div>New cards waiting for trials · ${state.pending}</div>` : ''}
+        ${state.seed.time ? `<div class="muted">Latest priority trial · ${esc(state.seed.card)} · ${labsTime(state.seed.time)}</div>
+          ${state.seed.results.map(line => `<div>${esc(line)}</div>`).join('')}` : ''}`;
       const version = state.items.map(x => x.id + '-' + x.draft).join(',');
       if (feed.dataset.version !== version) {
         feed.dataset.version = version;

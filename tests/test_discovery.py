@@ -75,7 +75,7 @@ def test_each_mode_uses_the_same_seeds_and_only_complete_active_decks(garden, mo
         calls.append((deck[0].id, turns, seed))
         return [100]
 
-    async def build(g, active, shared, rng):
+    async def build(g, active, shared, rng, seed_id=None):
         modes.append(shared)
         starter = CARDS["c2" if shared else "c3"][0]
         return starter, [(starter, 20)]
@@ -124,3 +124,139 @@ def test_run_now_during_a_comparison_does_not_launch_another(garden, monkeypatch
     asyncio.run(lab.run_due())
     assert calls == [1]
     assert not lab.schedule()["running"]
+
+
+def add_active_deck(garden):
+    with db.connect() as conn:
+        deck = conn.execute("INSERT INTO decks(game, name) VALUES (?, 'Active')", (garden.key,)).lastrowid
+        conn.execute("INSERT INTO deck_cards VALUES (?, 'k1', 20)", (deck,))
+
+
+def test_seed_queue_uses_net_ownership_and_survives_restart(garden):
+    with db.connect() as conn:
+        conn.execute("INSERT INTO collection(game, source, source_id, card_id) VALUES (?, 'manual', '1', 'c1')", (garden.key,))
+    lab.track_additions()
+    assert lab.schedule()["pending"] == 0
+    with db.connect() as conn:
+        conn.execute("INSERT INTO outbox(game, card_id, name, delta) VALUES (?, 'c1', 'Sproutling', 1)", (garden.key,))
+        conn.execute("INSERT INTO collection(game, source, source_id, card_id, status) VALUES (?, 'manual', '2', 'c2', 'wanted')", (garden.key,))
+    lab.track_additions()
+    assert lab.schedule()["pending"] == 1
+    assert not asyncio.run(lab.try_seed())
+    db.init()
+    with db.connect() as conn:
+        conn.execute("DELETE FROM outbox")
+        conn.execute("UPDATE collection SET quantity = 2 WHERE card_id = 'c1'")
+    lab.track_additions()
+    add_active_deck(garden)
+    assert lab.next_seed()[1]["card_id"] == "c1"
+    with db.connect() as conn:
+        conn.execute("DELETE FROM collection")
+    lab.track_additions()
+    assert not lab.next_seed()
+
+
+def test_priority_trial_forces_new_seed_in_both_modes_without_changing_schedule(garden, monkeypatch):
+    add_active_deck(garden)
+    owned = {"c1": 3, "c2": 3, "c3": 3, "c4": 3, "k1": 44, "k2": 24}
+    monkeypatch.setattr(collection, "owned_counts", lambda key: dict(owned))
+    lab.track_additions()
+    owned["p1"] = 1
+    lab.track_additions()
+    lab.track_additions()
+    assert lab.schedule()["pending"] == 1
+    trials = []
+
+    async def score(g, rows, seed):
+        trials.append({c.id: q for c, q in rows})
+        return {"average": 100, "batches": [100, 100]}
+
+    monkeypatch.setattr(lab, "damage", score)
+    assert asyncio.run(lab.try_seed())
+    assert len(trials) == 3
+    assert all(counts["p1"] == 1 for counts in trials[1:])
+    assert not lab.schedule()["pending"] and lab.schedule()["due"] == 0
+    assert {row["shared"] for row in lab.news()["items"]} == {True, False}
+
+
+def test_priority_seed_cannot_borrow_a_reserved_copy_in_unshared_mode(garden, monkeypatch):
+    monkeypatch.setattr(collection, "owned_counts", lambda key: {"k1": 20, "c1": 3, "k2": 30})
+    add_active_deck(garden)
+    assert asyncio.run(lab.candidate(garden, [], False, random.Random(), "k1")) is None
+
+
+def test_alert_cursor_excludes_old_duplicate_and_below_target_results(garden):
+    starter = CARDS["c1"][0]
+    for score in (100, 100, 80):
+        lab.save_result(garden, True, starter, [(starter, 1)], {"average": score}, [{"average": 100}], 10)
+    cursor = lab.alerts()
+    assert cursor == {"latest": 1, "items": []}
+    lab.save_result(garden, False, starter, [(starter, 1)], {"average": 80}, [{"average": 100}], 11)
+    assert lab.alerts(1) == cursor
+    lab.save_result(garden, False, starter, [(starter, 1)], {"average": 105}, [{"average": 100}], 12)
+    batch = lab.alerts(cursor["latest"])
+    assert batch["items"] == [dict(id=batch["latest"], shared=False, name=starter.name, average=105, type_win=False)]
+    assert lab.alerts(batch["latest"])["items"] == []
+
+
+def test_type_mix_counts_copies_splits_dual_types_and_ignores_untyped_cards(garden, monkeypatch):
+    kinds = {"c1": {"sun"}, "c2": {"sun", "rain"}}
+    monkeypatch.setattr(garden, "card_kinds", lambda card: kinds.get(card.id))
+    rows = [(CARDS[key][0], n) for key, n in [("c1", 2), ("c2", 2), ("p1", 16)]]
+    assert lab.type_mix(garden, rows) == {"sun": .75, "rain": .25}
+    assert not lab.type_matches({}, [{}])
+
+
+@pytest.mark.parametrize("shared, rival, overlap, saved", [
+    (False, 49, .75, True),
+    (True, 49, .75, True),
+    (False, 50, .75, False),
+    (False, 51, .75, False),
+    (False, 49, .74, False),
+])
+def test_type_comparison_requires_strict_win_and_minimum_overlap(garden, monkeypatch, shared, rival, overlap, saved):
+    monkeypatch.setattr(garden, "card_kinds", lambda card: {"sun"})
+    starter = CARDS["c1"][0]
+    peers = [dict(name="Rival", average=rival, types={"sun": overlap, "rain": 1 - overlap}),
+             dict(name="Rain", average=200, types={"rain": 1}),
+             dict(name="Water", average=300, types={"water": 1})]
+    lab.save_result(garden, shared, starter, [(starter, 20)], dict(average=50), peers, 42)
+    items = lab.news()["items"]
+    assert bool(items) == saved
+    if saved:
+        assert [d["name"] for d in items[0]["matches"]] == ["Rival"]
+        assert items[0]["median"] == 200
+
+
+def test_type_mix_weights_copies_and_splits_dual_types_without_counting_resources(garden, monkeypatch):
+    from card_deck_tester.model import Card
+    monkeypatch.setattr(garden, "card_kinds", lambda c: set(c.attrs["type_names"]) if c.section == "pokemon" else None)
+    water = Card("w", "Water", "pokemon", attrs={"type_names": ["Water"]})
+    dual = Card("d", "Dual", "pokemon", attrs={"type_names": ["Fire", "Water"]})
+    energy = Card("e", "Energy", "energy", attrs={"type_names": ["Fire"]})
+    assert lab.type_mix(garden, [(water, 3), (dual, 2), (energy, 50)]) == {"Water": .8, "Fire": .2}
+
+
+@pytest.mark.parametrize("shared", [True, False])
+def test_type_win_can_qualify_below_overall_target_in_either_mode(garden, monkeypatch, shared):
+    starter = CARDS["c1"][0]
+    monkeypatch.setattr(garden, "card_kinds", lambda c: {"Fire"})
+    benchmarks = [dict(name="Close", average=70, types={"Fire": .75, "Water": .25}),
+                  dict(name="Also close", average=60, types={"Fire": .8, "Grass": .2}),
+                  dict(name="Different", average=200, types={"Fire": .74, "Grass": .26}),
+                  dict(name="Other", average=220, types={"Water": 1}),
+                  dict(name="Another", average=240, types={"Water": 1})]
+    for average in (69, 70, 71):
+        lab.save_result(garden, shared, starter, [(starter, 2)], dict(average=average), benchmarks, 12)
+    result, = lab.news()["items"]
+    assert result["score"]["average"] == 71 and result["type_win"]
+    assert [m["name"] for m in result["matches"]] == ["Close", "Also close"]
+    assert lab.alerts(0)["items"][0]["type_win"]
+
+
+def test_without_similar_active_decks_the_overall_target_still_applies(garden, monkeypatch):
+    monkeypatch.setattr(garden, "card_kinds", lambda c: {"Grass"})
+    starter = CARDS["c1"][0]
+    lab.save_result(garden, False, starter, [(starter, 1)], dict(average=40),
+                    [dict(name="Other", types={"Water": 1}, average=100)], 42)
+    assert not lab.news()["items"]

@@ -51,5 +51,18 @@ Incomplete decks and builds with check errors stay out of the feed.
 
 Labs compares total damage over Analyze's turn window in 40 solo games per deck,
 using the same seeds. Positive scores reaching 90% of the active median qualify.
+In either sharing mode a deck can also qualify by beating the strongest active
+deck with at least 75% type overlap. This requires at least one comparable deck.
+Overlap sums the smaller share of each type across the two decks. Each Pokémon
+copy counts once, split equally across its printed types.
 The two batch averages show how much results varied. The feed keeps a snapshot
 per game, sharing mode and card list. Saving a draft is optional.
+
+Labs takes an initial inventory snapshot and checks for increases about every
+10 seconds while idle. Each newly owned printing or increase in copies queues
+one priority trial in both modes. Priority work survives restarts and waits
+for a complete active deck. It leaves the regular schedule unchanged.
+
+Enable desktop notifications under Settings → Labs on HTTPS or localhost.
+The preference is local to that browser. Keep a tab open for alerts. The app
+checks for new feed entries every 15 seconds and catches up when reopened.

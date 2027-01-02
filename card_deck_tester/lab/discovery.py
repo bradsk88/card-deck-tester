@@ -6,6 +6,7 @@ import logging
 import random
 import statistics
 import time
+from collections import Counter
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import APIRouter, HTTPException
@@ -18,6 +19,7 @@ from .build import StarterLimitError, build_from_rows, resource_share, support_s
 
 GAMES = 40
 THRESHOLD = 0.9
+TYPE_OVERLAP = 0.75
 DEFAULT_HOURS = 24
 log = logging.getLogger(__name__)
 
@@ -30,16 +32,21 @@ def signature(rows):
     return json.dumps(sorted((c.id, q) for c, q in rows))
 
 
-async def candidate(game, active, shared, rng):
+async def candidate(game, active, shared, rng, seed_id=None):
     others = core.other_decks_cards(-1, game.key)
     owned = collection.owned_counts(game.key)
     available = {key: n if shared else n - sum(q for _, q, _ in others.get(key, []))
                  for key, n in owned.items()}
     if sum(max(0, n) for n in available.values()) < deck_size(game.limits):
         return None
-    pool = await game.get_cards([key for key, n in available.items() if n > 0])
-    starters = [c for c in pool.values() if (await game.rules_for(c)).costs]
-    rng.shuffle(starters)
+    if seed_id is not None:
+        if available.get(seed_id, 0) < 1:
+            return None
+        starters = [(await game.get_cards([seed_id]))[seed_id]]
+    else:
+        pool = await game.get_cards([key for key, n in available.items() if n > 0])
+        starters = [c for c in pool.values() if (await game.rules_for(c)).costs]
+        rng.shuffle(starters)
     with db.connect() as conn:
         seen = conn.execute("SELECT signature FROM lab_discoveries WHERE game = ? AND shared = ?", (game.key, shared))
         existing = {r["signature"] for r in seen}
@@ -73,20 +80,60 @@ async def damage(game, rows, seed):
             "batches": [statistics.mean(totals[:half]), statistics.mean(totals[half:])]}
 
 
+def type_mix(game, rows):
+    """A multitype creature contributes one share in total per copy."""
+    counts = Counter()
+    for card, quantity in rows:
+        kinds = game.card_kinds(card)
+        if kinds is None:
+            continue
+        types = card.attrs.get("type_names") or kinds
+        for kind in types:
+            counts[kind] += quantity / len(types)
+    total = sum(counts.values())
+    return {kind: amount / total for kind, amount in counts.most_common()} if total else {}
+
+
+def type_matches(mix, benchmarks):
+    matches = []
+    for deck in benchmarks:
+        overlap = sum(min(fraction, deck.get("types", {}).get(kind, 0)) for kind, fraction in mix.items())
+        if round(overlap, 10) >= TYPE_OVERLAP:
+            matches.append(dict(name=deck["name"], average=deck["average"], overlap=round(100 * overlap)))
+    return sorted(matches, key=lambda match: match["average"], reverse=True)
+
+
+def borrowed_copies(game, rows):
+    owned = collection.owned_counts(game.key)
+    reserved = core.other_decks_cards(-1, game.key)
+    total = 0
+    for card, quantity in rows:
+        used = sum(n for _, n, _ in reserved.get(card.id, []))
+        spare = max(0, owned.get(card.id, 0) - used)
+        total += max(0, quantity - spare)
+    return total
+
+
 def save_result(game, shared, starter, rows, score, benchmarks, seed):
     median = statistics.median(b["average"] for b in benchmarks)
-    if score["average"] <= 0 or score["average"] < THRESHOLD * median:
+    mix = type_mix(game, rows)
+    matches = type_matches(mix, benchmarks)
+    type_win = bool(matches and score["average"] > matches[0]["average"])
+    if score["average"] <= 0 or (score["average"] < THRESHOLD * median and not type_win):
         return "Below the damage target"
     result = dict(name=starter.name, image=starter.image, score=score, decks=benchmarks, median=median,
+                  types=mix, matches=matches, type_win=type_win, borrowed=borrowed_copies(game, rows) if shared else 0,
                   seed=seed, games=GAMES, turns=game.opening_hand.turn_draws,
                   cards=[dict(id=c.id, name=c.name, quantity=q, subtitle=c.subtitle) for c, q in rows])
     with db.connect() as conn:
         added = conn.execute("INSERT OR IGNORE INTO lab_discoveries (game, shared, signature, created, result) "
                              "VALUES (?, ?, ?, ?, ?)", (game.key, shared, signature(rows), int(time.time()), json.dumps(result)))
-        return "New discovery" if added.rowcount else "Already discovered"
+        if not added.rowcount:
+            return "Already discovered"
+        return "New discovery · Best in type comparison" if type_win else "New discovery"
 
 
-async def discover_game(game, decks, rng):
+async def discover_game(game, decks, rng, seed_id=None):
     active = []
     for deck in decks:
         _, rows = await core.deck_rows(deck["id"])
@@ -100,12 +147,13 @@ async def discover_game(game, decks, rng):
     for shared in (True, False):
         mode = "Sharing allowed" if shared else "No shared cards"
         try:
-            built = await candidate(game, active, shared, rng)
+            built = await candidate(game, active, shared, rng, seed_id)
             if not built:
                 outcomes.append(f"{mode} · No new complete build from available copies")
                 continue
             if not benchmarks:
-                benchmarks = [dict(name=name, **await damage(game, rows, seed)) for name, rows in active]
+                benchmarks = [dict(name=name, types=type_mix(game, rows), **await damage(game, rows, seed))
+                              for name, rows in active]
             starter, rows = built
             score = await damage(game, rows, seed)
             result = save_result(game, shared, starter, rows, score, benchmarks, seed)
@@ -114,6 +162,8 @@ async def discover_game(game, decks, rng):
                 result = f"Below target of {target:.1f}" if target else "No damage dealt"
             outcomes.append(f"{mode} · {starter.name} · {score['average']:.1f} damage · {result}")
         except Exception:
+            if seed_id is not None:
+                raise
             log.exception("Deck discovery failed for %s (%s)", game.key, mode)
             outcomes.append(f"{mode} · Comparison failed. See the server log.")
     return outcomes
@@ -135,10 +185,70 @@ async def discover():
     return outcomes or ["Add an active deck for a game with solo damage analysis to start discovery."]
 
 
+def track_additions():
+    """Compare effective ownership, including pending edits, once per collection change."""
+    for game in games.games().values():
+        if getattr(game, "measure", None) != "damage" or not core.plays_solo(game):
+            continue
+        key = f"lab_owned:{game.key}"
+        counts = collection.owned_counts(game.key)
+        previous = json.loads(db.get_setting(key, "null"))
+        if previous == counts:
+            continue
+        added = [cid for cid, n in counts.items() if previous is not None and n > previous.get(cid, 0)]
+        removed = [cid for cid in previous or {} if not counts.get(cid)]
+        with db.connect() as conn:
+            conn.executemany("DELETE FROM lab_seeds WHERE game = ? AND card_id = ?", [(game.key, cid) for cid in removed])
+            conn.executemany("INSERT INTO lab_seeds(game, card_id) VALUES (?, ?) "
+                             "ON CONFLICT(game, card_id) DO UPDATE SET retry_after = 0",
+                             [(game.key, cid) for cid in added])
+            conn.execute("INSERT OR REPLACE INTO settings(key, value) VALUES (?, ?)", (key, json.dumps(counts)))
+
+
+def next_seed():
+    with db.connect() as conn:
+        pending = conn.execute("SELECT * FROM lab_seeds WHERE id IN "
+                               "(SELECT MIN(id) FROM lab_seeds WHERE retry_after <= ? GROUP BY game) ORDER BY id",
+                               (int(time.time()),))
+        for row in pending:
+            game = games.get(row["game"])
+            if not game:
+                continue
+            decks = conn.execute("SELECT d.id, d.name FROM decks d JOIN deck_cards c ON c.deck_id = d.id "
+                                 "WHERE d.game = ? AND d.status IS NULL GROUP BY d.id HAVING SUM(c.quantity) = ? "
+                                 "ORDER BY d.id", (game.key, deck_size(game.limits))).fetchall()
+            if decks:
+                return game, row, decks
+    return None
+
+
+async def try_seed():
+    global running
+    if running or not (job := next_seed()):
+        return False
+    game, row, decks = job
+    running = True
+    try:
+        results = await discover_game(game, decks, random.Random(), row["card_id"])
+        db.set_setting("lab_last_seed", json.dumps(dict(card=row["card_id"], time=int(time.time()), results=results)))
+        with db.connect() as conn:
+            conn.execute("DELETE FROM lab_seeds WHERE id = ?", (row["id"],))
+    except Exception:
+        log.exception("Failed to trial %s in %s", row["card_id"], game.key)
+        with db.connect() as conn:
+            conn.execute("UPDATE lab_seeds SET retry_after = ? WHERE id = ?", (int(time.time()) + 300, row["id"]))
+    finally:
+        running = False
+    return True
+
+
 def schedule():
     last = json.loads(db.get_setting("discovery_last", "{}"))
+    with db.connect() as conn:
+        pending = conn.execute("SELECT count(*) FROM lab_seeds").fetchone()[0]
     hours = interval()
-    return dict(hours=hours, last=last, due=last.get("time", 0) + hours * 3600 if last else 0,
+    return dict(hours=hours, last=last, pending=pending, seed=json.loads(db.get_setting("lab_last_seed", "{}")),
+                due=last.get("time", 0) + hours * 3600 if last else 0,
                 running=bool(db.get_setting("discovery_requested", "")) or running)
 
 
@@ -166,16 +276,21 @@ async def run_due():
 
 
 async def scheduler():
+    version = None
     while True:
         wake.clear()
         try:
+            current = db.data_version()
+            if current != version:
+                track_additions()
+                version = current
             await run_due()
-            delay = max(1, schedule()["due"] - time.time())
+            delay = 1 if await try_seed() else 10
         except Exception:
             log.exception("Cannot schedule deck discovery")
             delay = 60
         with suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(wake.wait(), timeout=min(delay, 60))
+            await asyncio.wait_for(wake.wait(), timeout=delay)
 
 
 @asynccontextmanager
@@ -216,6 +331,23 @@ async def run_now():
         db.set_setting("discovery_requested", "yes")
         wake.set()
     return schedule()
+
+
+@router.get("/alerts")
+def alerts(after: int | None = None):
+    """An omitted cursor establishes the baseline without replaying earlier discoveries."""
+    with db.connect() as conn:
+        latest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM lab_discoveries").fetchone()[0]
+        if after is None or after >= latest:
+            return {"latest": latest, "items": []}
+        rows = conn.execute("SELECT id, shared, result FROM lab_discoveries WHERE id > ? AND id <= ? ORDER BY id",
+                            (after, latest))
+        items = []
+        for row in rows:
+            result = json.loads(row["result"])
+            items.append(dict(id=row["id"], name=result["name"], shared=bool(row["shared"]),
+                              average=result["score"]["average"], type_win=result.get("type_win", False)))
+    return {"latest": latest, "items": items}
 
 
 @router.get("/news")
