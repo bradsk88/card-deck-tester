@@ -210,24 +210,37 @@ async def sync_writes_only_changes(conn, monkeypatch):
     assert got["300"] == ("g-1", 1, None)
 
 
-def test_a_sync_keeps_when_each_card_was_added(conn, monkeypatch):
-    asyncio.run(sync_keeps_added_dates(conn, monkeypatch))
+HUB_CARDS_DATED = [{**c, "created_at": f"2026-12-0{i} 10:00:00"} for i, c in enumerate(HUB_CARDS, 1)]
 
 
-async def sync_keeps_added_dates(conn, monkeypatch):
-    """Each row keeps card-hub's created_at, for the collection's Added sort; rows synced before dates were kept get
-    theirs at the next sync, and that leaves the kept deck checks kept (no check reads it)."""
+def test_a_sync_fills_in_card_hubs_added_date_on_rows_synced_without_one(conn, monkeypatch):
+    asyncio.run(sync_fills_in_added_dates(conn, monkeypatch))
+
+
+async def sync_fills_in_added_dates(conn, monkeypatch):
+    """Rows synced before added_at existed get card-hub's created_at at the next sync."""
     gardens_game()
     Hub(monkeypatch, HUB_CARDS, [])
     await collection.sync_cardhub(decks=False)
     with conn() as c:
         assert [r[0] for r in c.execute("SELECT added_at FROM collection")] == [None, None]
 
-    before = db.data_version()
-    dated = [{**c, "created_at": f"2026-12-0{i} 10:00:00"} for i, c in enumerate(HUB_CARDS, 1)]
-    Hub(monkeypatch, dated, [])
+    Hub(monkeypatch, HUB_CARDS_DATED, [])
     await collection.sync_cardhub(decks=False)
     with conn() as c:
         got = {r["source_id"]: r["added_at"] for r in c.execute("SELECT * FROM collection")}
     assert got == {"10": "2026-12-01 10:00:00", "13": "2026-12-02 10:00:00"}
+
+
+def test_filling_in_added_dates_keeps_the_deck_checks_because_no_check_reads_them(conn, monkeypatch):
+    asyncio.run(added_dates_keep_checks(conn, monkeypatch))
+
+
+async def added_dates_keep_checks(conn, monkeypatch):
+    gardens_game()
+    Hub(monkeypatch, HUB_CARDS, [])
+    await collection.sync_cardhub(decks=False)
+    before = db.data_version()
+    Hub(monkeypatch, HUB_CARDS_DATED, [])
+    await collection.sync_cardhub(decks=False)
     assert db.data_version() == before

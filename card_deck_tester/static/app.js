@@ -1281,9 +1281,9 @@ async function renderBrowse(rows, unresolved, tabs) {
   for (const r of rows) {
     if (!r.card || r.status === 'wanted') continue;
     const k = `${r.game}|${r.card_id}`;
-    const e = byKey.get(k) || { game: r.game, card: r.card, qty: 0, added: '' };
+    const e = byKey.get(k) || { game: r.game, card: r.card, qty: 0, added_at: '' };
     e.qty += r.quantity;
-    if ((r.added_at || '') > e.added) e.added = r.added_at;   // a card in several rows was added when its newest was
+    if ((r.added_at || '') > e.added_at) e.added_at = r.added_at;   // a card in several rows: its newest row's date
     byKey.set(k, e);
   }
   const sectionOrder = (e) => gameOf(e.game).sections.findIndex((x) => x.key === e.card.section);
@@ -1294,15 +1294,16 @@ async function renderBrowse(rows, unresolved, tabs) {
   // The games' own Sort and Group choices (by a value in each card's attrs), one per label
   const byLabel = (k) => [...new Map(games.flatMap((g) => gameOf(g)[k] || []).map((x) => [x.label, x])).values()];
   const sorts = byLabel('sorts'), groups = byLabel('groups');
-  const sortNames = ['Added', 'Name', ...sorts.map((x) => x.label)];
-  const sortPick = sortNames.includes(localStorage.getItem('browseSort')) ? localStorage.getItem('browseSort') : 'Added';
+  const byAdded = 'Added', sortNames = [byAdded, 'Name', ...sorts.map((x) => x.label)];
+  const savedSort = localStorage.getItem('browseSort'), sortPick = sortNames.includes(savedSort) ? savedSort : byAdded;
+  const sortOpts = sortNames.map((x) => `<option${x === sortPick ? ' selected' : ''}>${esc(x)}</option>`).join('');
   const pick = (list, k) => (list.some((x) => x.label === localStorage.getItem(k)) ? localStorage.getItem(k) : '');
   const opts = (list, k, none) => `<option value="">${none}</option>${list.map((x) => `<option${x.label === pick(list, k) ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}`;
   view.innerHTML = `
     <div class="row">${tabs}
       <input id="bq" placeholder="Filter by name" size="24">
       <select id="bsec"><option value="">All cards</option>${sections.map((x) => `<option value="${esc(x.value)}">${esc(x.label)}</option>`).join('')}</select>
-      <label>Sort <select id="bsort">${sortNames.map((x) => `<option${x === sortPick ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
+      <label>Sort <select id="bsort">${sortOpts}</select></label>
       ${groups.length ? `<label>Group <select id="bgroup">${opts(groups, 'browseGroup', 'None')}</select></label>` : ''}
       <span class="muted" id="bcount"></span>
       ${unresolved.length ? `<a class="unresolved" href="#/collection/rows">${unresolved.length} unmatched row${unresolved.length === 1 ? '' : 's'} not shown</a>` : ''}
@@ -1312,19 +1313,25 @@ async function renderBrowse(rows, unresolved, tabs) {
   const grid = view.querySelector('#bgrid'), q = view.querySelector('#bq'), sec = view.querySelector('#bsec');
   const sortSel = view.querySelector('#bsort'), groupSel = view.querySelector('#bgroup');
   const tiles = (es) => `<div class="results browse">${es.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)).join('')}</div>`;
+  // The cards in the picked Sort's order (Name is the order they come in)
+  const sortedBy = (es, label) => {
+    if (label === byAdded) {   // newest first; cards with no date last
+      return [...es].sort((a, b) => (a.added_at < b.added_at) - (a.added_at > b.added_at));
+    }
+    const sort = sorts.find((x) => x.label === label);
+    if (!sort) return es;
+    // cards without the number last, in the usual order
+    const v = (e) => (typeof e.card.attrs[sort.attr] === 'number' ? e.card.attrs[sort.attr] : null);
+    return es.map((e, i) => [e, i]).sort(([a, i], [b, j]) => (v(a) === null) - (v(b) === null)
+      || (v(a) !== null && (sort.high_first ? v(b) - v(a) : v(a) - v(b))) || i - j).map(([e]) => e);
+  };
   const draw = () => {
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
-    let shown = cards.filter((e) => (!sec.value || sec.value === `${e.game}|${e.card.section}`)
+    const matching = cards.filter((e) => (!sec.value || sec.value === `${e.game}|${e.card.section}`)
       && words.every((w) => e.card.name.toLowerCase().includes(w)));
-    view.querySelector('#bcount').textContent = `${shown.length} of ${cards.length} cards`;
-    const sort = sorts.find((x) => x.label === sortSel.value), group = groups.find((x) => x.label === (groupSel && groupSel.value));
-    if (sortSel.value === 'Added') {   // newest first; cards with no date (not synced since dates were kept) last
-      shown.sort((a, b) => (a.added < b.added) - (a.added > b.added));
-    } else if (sort) {   // cards without the number last, in the usual order
-      const v = (e) => (typeof e.card.attrs[sort.attr] === 'number' ? e.card.attrs[sort.attr] : null);
-      shown = shown.map((e, i) => [e, i]).sort(([a, i], [b, j]) => (v(a) === null) - (v(b) === null)
-        || (v(a) !== null && (sort.high_first ? v(b) - v(a) : v(a) - v(b))) || i - j).map(([e]) => e);
-    }
+    view.querySelector('#bcount').textContent = `${matching.length} of ${cards.length} cards`;
+    const shown = sortedBy(matching, sortSel.value);
+    const group = groups.find((x) => x.label === (groupSel && groupSel.value));
     if (!shown.length) {
       grid.innerHTML = `<p class="muted">${cards.length ? 'No cards match.' : `No matched cards in your collection yet. <a href="#/sync">Sync from card-hub</a>, or match rows on the Rows tab.`}</p>`;
     } else if (!group) grid.innerHTML = tiles(shown);

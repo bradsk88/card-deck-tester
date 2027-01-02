@@ -100,7 +100,8 @@ INSERT INTO data_version (n) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM data_versi
 # The tables a deck's checks read (its cards, the other decks, the collection, changes waiting for card-hub): triggers
 # count every change to them, whatever made it (a request, a card-hub sync, Deck Lab), so a saved check answer stands
 # only while data_version is what it was. An update counts only if a value changed, other than these columns no check
-# reads: the card sync on each open rewrites every collection row with a new synced_at
+# reads: the card sync on each open rewrites every collection row with a new synced_at, and the first sync after
+# added_at came in fills it on every row
 CHECKED_TABLES = {"decks": {"updated_at", "source_updated_at", "publish_note", "import_note"},
                   "deck_cards": set(), "collection": {"synced_at", "added_at"}, "outbox": set()}
 
