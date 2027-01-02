@@ -86,3 +86,25 @@ Playing a deck against the CPU player:
 A battle replay:
 
 ![Battle replay](docs/replay.jpg)
+
+## Battle a friend
+
+Both players need a running instance with matching game plugins and their own
+saved decks. In **Battle → Battle a friend**, choose your deck under **You**.
+
+1. One player selects **Host battle** and shares the server's private IPv4
+   address and one-time code. The invitation expires after ten minutes.
+2. The other player enters that address and code and selects **Join battle**.
+   Use **Save friend** to keep a name and IP in this browser for next time.
+3. Each player chooses moves on their own board. The host checks each move.
+   Reload the same tab to reconnect. **Leave room** ends the session for both.
+
+Use a trusted LAN or private VPN. The guest server connects to TCP 8082 on
+the host. Compose maps this port. Allow only trusted peers through the host
+firewall and keep the main app on 8081 private. No public port forwarding.
+The battle service listens only while hosting and carries plain HTTP. Each
+instance receives both deck lists, the random seed and move history. Hands
+are concealed in the UI, but either instance can reconstruct them.
+
+Rooms live in server memory. Use one server worker per instance. Restarting
+either server loses its session. An inactive session expires after 30 minutes.

@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import backups, battle, boxart, build, collection, db, game as games, versions
+from . import backups, battle, boxart, build, collection, db, duel, game as games, versions
 from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text, parse_text
 from .hand import draw_opening_hand
@@ -39,6 +39,7 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Card Deck Tester", lifespan=lifespan)
+app.include_router(duel.router)
 db.init()
 
 

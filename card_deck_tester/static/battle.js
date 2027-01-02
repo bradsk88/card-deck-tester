@@ -82,6 +82,7 @@ async function renderBattle(deckId) {
         <button class="primary" id="btLive" title="You play your deck against the AI">Play</button>
         <button class="primary" id="btPlay" title="Watch the AI play both decks">Simulate</button>
       </div>
+      <details class="bt-friends" id="btFriends"></details>
       <div class="bt-main">
         <div class="bt-board" id="btBoard"><p class="muted bt-wait">Dealing…</p></div>
         <div class="bt-side-panel">
@@ -134,9 +135,7 @@ async function renderBattle(deckId) {
   // Watch from player 0, player 1, or 'current' (whoever's turn it is, swapping sides each turn)
   let watch = localStorage.getItem('battleSeat') || '0';
   let seat = watch === 'current' ? 0 : Number(watch);   // the side shown full size, at the bottom
-  // whose hand is face up, whose moves glow and whose game it is to win: in a game you play you are player 0, wherever
-  // that side is drawn; watching, the side at the bottom
-  const me = () => (live ? 0 : seat);
+  const me = () => (live ? live.seat ?? 0 : seat);
   // A game you play: both sides (yours at the bottom), or one side only, filling the board: yours, or the current
   // player's (it turns to whoever acts, and back to you when the game waits on you); the current player's on a phone,
   // where the far side was a small strip. One side only: the middle line's button shows the other side, until the side
@@ -655,6 +654,7 @@ async function renderBattle(deckId) {
       + `<p>${esc([b.reason, s.turn ? `Turn ${s.turn}` : ''].filter(Boolean).join(' · '))}</p>`
       + `<button type="button" class="primary bt-end-again">${live ? 'Play again' : 'Watch again'}</button></div>`;
     box.hidden = false;
+    box.querySelector('.bt-end-again').hidden = Boolean(live?.friend);
     board.classList.toggle('bt-lost', kind === 'lose');
     board.classList.add('bt-ended');     // the banner waits behind it
     const panel = box.querySelector('.bt-end-panel');
@@ -858,7 +858,12 @@ async function renderBattle(deckId) {
       box.innerHTML = `<p class="muted">Looking back at step ${at}.</p><button class="small" data-latest>Back to the game</button>`;
       return;
     }
-    const undo = live.choices.length ? '<button class="small bt-undo" data-undo title="Take back your last move">Undo</button>' : '';
+    if (live.friend && !b.pending) {
+      pickDialog(null);
+      box.textContent = live.finished ? b.reason || 'Game over' : 'Waiting for your friend…';
+      return;
+    }
+    const undo = !live.friend && live.choices.length ? '<button class="small bt-undo" data-undo title="Take back your last move">Undo</button>' : '';
     if (!b.pending) {
       box.innerHTML = `<p><b>${esc(b.reason || 'Game over')}</b></p><div class="row">${undo}<button class="small" data-again>Play again</button></div>`;
       return;
@@ -969,6 +974,7 @@ async function renderBattle(deckId) {
     showCard(gameKey(), b.pieces[uid].card, { chins: false, onAction: act, actions, list, at: list.findIndex((e) => e.uid === uid), report: oddReport });
   }
   async function liveStep(choice) {
+    if (live?.friend) return friends.move(choice);
     pause();
     busy = true;
     const undoing = choice === null;
@@ -985,6 +991,9 @@ async function renderBattle(deckId) {
       $('btMove').insertAdjacentHTML('afterbegin', `<p class="unresolved">${esc(e.message)}</p>`);
       return;
     }
+    displayLive(nb, undoing);
+  }
+  function displayLive(nb, undoing = false) {
     const first = !live.started;
     if (nb.dropped) {           // some of your moves didn't fit this version's game (begun before an update): undone
       live.choices = nb.choices.slice();
@@ -1055,11 +1064,13 @@ async function renderBattle(deckId) {
     const seedText = $('btSeed').value.trim();
     $('btPlay').disabled = true;
     try {
-      b = await api('/api/battles', { method: 'POST', body: { decks: d, seed: seedText === '' ? null : Number(seedText) } });
+      const simulation = await api('/api/battles', { method: 'POST', body: { decks: d, seed: seedText === '' ? null : Number(seedText) } });
+      if (friends.active()) return;
+      b = simulation;
     } catch (e) {
       board.innerHTML = `<p class="unresolved bt-wait">${esc(e.message)}</p>`;
       return;
-    } finally { $('btPlay').disabled = false; }
+    } finally { $('btPlay').disabled = friends.active(); }
     states = btStates(b);
     scrub.max = states.length - 1;
     logEl.innerHTML = b.steps.map((st, i) => (st.log ? `<li data-i="${i}" class="${st.ops.some((o) => o.op === 'turn') ? 'turn' : ''}">${esc(st.log)}</li>` : '')).join('');
@@ -1218,5 +1229,22 @@ async function renderBattle(deckId) {
   };
   document.addEventListener('keydown', onKey);
   window.addEventListener('resize', onResize);
-  await newGame(false);
+  function displayFriendBattle(next, player, turn) {
+    pause();
+    if (!live?.friend) {
+      live = {friend: true, seat: player};
+      watch = liveWatch();
+      seat = player;
+      peek = false;
+      peekBase = null;
+      at = 0;
+      $('btSeat').innerHTML = seatOptions();
+    }
+    live.choices = next.choices;
+    live.finished = turn === null;
+    busy = true;
+    displayLive(next);
+  }
+  const friends = friendBattles($('btFriends'), () => chosen()[0], displayFriendBattle, () => busy);
+  if (!friends.active()) await newGame(false);
 }
