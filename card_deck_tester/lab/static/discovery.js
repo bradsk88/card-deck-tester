@@ -1,0 +1,99 @@
+const labsTime = seconds => new Date(seconds * 1000).toLocaleString([], {
+  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+});
+
+function labsSchedule(state) {
+  if (state.running) return 'Testing decks…';
+  if (!state.due || state.due <= Date.now() / 1000) return 'Next run due now';
+  return 'Next run ' + labsTime(state.due);
+}
+
+async function discoverySettings(panel) {
+  try {
+    const state = await api('/api/labs/schedule');
+    panel.innerHTML = `<h2>${LAB_ICON}Labs · Deck discovery</h2>
+      <p>Build two decks from your collection each run. One can borrow cards from active decks. The other uses only spare copies.</p>
+      <form class="row"><label>Discover every <select name="hours">
+        ${Array.from({length: 24}, (_, i) => `<option value="${i+1}" ${state.hours === i+1 ? 'selected' : ''}>${i+1} hour${i ? 's' : ''}</option>`).join('')}
+      </select></label><button class="primary">Save schedule</button></form>
+      <p class="muted" role="status">${labsSchedule(state)}</p><a href="#/labs">Open Labs news →</a>`;
+    const form = panel.querySelector('form');
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const status = panel.querySelector('[role=status]');
+      form.querySelector('button').disabled = true;
+      try {
+        const saved = await api('/api/labs/frequency', {method: 'PUT', body: {hours: Number(form.elements.hours.value)}});
+        status.textContent = 'Saved · ' + labsSchedule(saved);
+      } catch (error) { status.textContent = error.message; }
+      finally { form.querySelector('button').disabled = false; }
+    };
+  } catch (error) { panel.textContent = error.message; }
+}
+
+function discoveryCard(item) {
+  const maximum = Math.max(item.score.average, ...item.decks.map(deck => deck.average));
+  const bar = (name, value) => `<div class="labs-bar"><span>${esc(name)}</span>
+    <div><i style="width:${100 * value / maximum}%"></i></div><b>${value.toFixed(1)}</b></div>`;
+  const comparison = item.median ? Math.round(100 * (item.score.average / item.median - 1)) : null;
+  const delta = comparison === null ? 'Active median 0' : `${comparison > 0 ? '+' : ''}${comparison}% vs active median`;
+  return `<article class="panel labs-story">
+    <div class="row"><span class="labs-mode">${item.shared ? 'Sharing allowed' : 'No shared cards'}</span>
+      <span class="muted">${esc(gameOf(item.game).label)} · ${labsTime(item.created)}</span></div>
+    <div class="labs-lead">${item.image ? `<img loading="lazy" src="${esc(item.image)}" alt="">` : ''}
+      <div><h2>${esc(item.name)}</h2><strong>${item.score.average.toFixed(1)}</strong> avg. damage
+      <div class="muted">${delta}</div></div></div>
+    <div class="labs-bars">${bar('Discovery', item.score.average)}${item.decks.map(d => bar(d.name, d.average)).join('')}</div>
+    <p class="muted">${item.games} games · ${item.turns} turns each · Batch averages ${item.score.batches.map(v => v.toFixed(1)).join(' / ')}</p>
+    <details><summary>Review ${item.cards.reduce((n,c) => n+c.quantity, 0)} cards</summary>
+      ${item.cards.map(c => `<div class="labs-card"><b>${c.quantity}×</b> ${esc(c.name)} <small>${esc(c.subtitle || c.id)}</small></div>`).join('')}
+    </details>
+    ${item.draft ? `<a href="#/deck/${item.draft}">Open saved deck →</a>` : `<button data-discovery="${item.id}">Save as draft</button>`}
+  </article>`;
+}
+
+async function renderLabs() {
+  const page = pageView();
+  page.innerHTML = `<section class="labs-page"><div class="row"><h2>${LAB_ICON}Labs news</h2>
+    <a href="#/settings/labs">Schedule</a><button class="primary">Run now</button></div>
+    <p>Each run tests a random build per sharing mode against the same practice target as Analyze.
+    Decks with positive damage at or above 90% of the median for your complete active decks appear here.</p>
+    <div role="status" class="panel labs-status">Checking the schedule…</div>
+    <div class="labs-feed"></div></section>`;
+  page.addEventListener('error', event => { if (event.target.matches?.('.labs-lead img')) event.target.hidden = true; }, true);
+  const status = page.querySelector('[role=status]'), run = page.querySelector('button'), feed = page.querySelector('.labs-feed');
+  let timer;
+  async function refresh() {
+    clearTimeout(timer);
+    if (!page.isConnected) return;
+    try {
+      const state = await api('/api/labs/news');
+      run.disabled = state.running;
+      status.innerHTML = `<b>${labsSchedule(state)}</b> · Every ${state.hours === 1 ? 'hour' : state.hours + ' hours'}
+        ${state.last.time ? `<div class="muted">Last run ${labsTime(state.last.time)}</div>` : ''}
+        ${(state.last.results || []).map(line => `<div>${esc(line)}</div>`).join('')}`;
+      const version = state.items.map(x => x.id + '-' + x.draft).join(',');
+      if (feed.dataset.version !== version) {
+        feed.dataset.version = version;
+        feed.innerHTML = state.items.map(discoveryCard).join('') ||
+          '<p class="muted">No discoveries yet. Keep a complete deck active and enough cards in your collection for a new build.</p>';
+      }
+      if (page.isConnected) timer = setTimeout(refresh, state.running ? 2500 : 60000);
+    } catch (error) { status.textContent = error.message; run.disabled = false; }
+  }
+  run.onclick = async () => {
+    run.disabled = true;
+    try { await api('/api/labs/run', {method:'POST'}); await refresh(); }
+    catch (error) { status.textContent = error.message; run.disabled = false; }
+  };
+  feed.onclick = async event => {
+    const button = event.target.closest('[data-discovery]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      const result = await api('/api/labs/news/' + button.dataset.discovery + '/draft', {method:'POST'});
+      if (page.isConnected) location.hash = '#/deck/' + result.id;
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+  await refresh();
+}

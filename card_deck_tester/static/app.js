@@ -1592,6 +1592,7 @@ async function renderSettings(focusGame) {
       <p>${unclaimed.map((u) => `${esc(u.name)} <span class="muted">(${u.cards} cards)</span>`).join(' · ')}</p>
       <p class="muted">Not usable in decks until a plugin for their game is installed.</p></div>` : ''}
   </div>
+  <div class="panel labs-settings" id="labsSettings"></div>
   <div class="panel" style="max-width:560px">
     <h2>card-hub connection</h2>
     <p class="muted">Token: card-hub → Settings → Personal API Token. URL: an address both this server and your browser reach (card-hub photos load from it), e.g. <code>http://192.168.1.20:8480</code>, not a container name.</p>
@@ -1605,6 +1606,10 @@ async function renderSettings(focusGame) {
     <p class="muted">Daily, in <code>data/backups</code>; the last 14 are kept.</p>
     ${bk.length ? `<ul class="backups">${bk.map((b) => `<li><a href="/api/backups/${encodeURIComponent(b.name)}" download>${esc(b.name)}</a> <span class="muted">${(b.size / 1048576).toFixed(1)} MB</span></li>`).join('')}</ul>` : '<p class="muted">None yet.</p>'}
   </div>`;
+  const panel = view.querySelector('#labsSettings');
+  discoverySettings(panel).then(() => {
+    if (location.hash === '#/settings/labs') panel.scrollIntoView({block:'center'});
+  });
   const test = async () => {
     const el = view.querySelector('#conn');
     el.className = 'sync-status';
@@ -1636,6 +1641,7 @@ async function route() {
     if (m) await renderDeck(m[1], m[2] && decodeURIComponent(m[2]));
     else if (hash.startsWith('#/collection')) await renderCollection();
     else if (hash.startsWith('#/battle')) await renderBattle(Number(hash.match(/^#\/battle\/(\d+)/)?.[1]) || null);
+    else if (hash === '#/labs') await renderLabs();
     else if (hash.startsWith('#/sync')) await renderSync();
     else if (hash.startsWith('#/settings')) {
       const g = hash.match(/^#\/settings\/game\/(.*)$/);

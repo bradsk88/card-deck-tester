@@ -4,9 +4,11 @@ best deck for a card. Kept apart like a plugin: its own router, static files and
 
 import os
 
-from .api import router  # noqa: F401
+from .api import router
+from . import discovery
 from .lines import trial_line  # noqa: F401
 
 KEY = "lab"
 STATIC = os.path.join(os.path.dirname(__file__), "static")
-ASSETS = ["lab.css", "lab.js"]
+ASSETS = ["lab.css", "lab.js", "discovery.css", "discovery.js"]
+router.include_router(discovery.router)

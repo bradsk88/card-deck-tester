@@ -35,6 +35,17 @@ CREATE TABLE IF NOT EXISTS decks (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS lab_discoveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  game TEXT NOT NULL,
+  shared INTEGER NOT NULL,
+  signature TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  result TEXT NOT NULL,
+  draft INTEGER REFERENCES decks(id) ON DELETE SET NULL,
+  UNIQUE(game, shared, signature)
+);
+
 CREATE TABLE IF NOT EXISTS deck_cards (
   deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
   card_id TEXT NOT NULL,

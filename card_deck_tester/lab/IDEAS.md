@@ -41,13 +41,15 @@ weakest Pokémon), which 800 games can tell apart; take the outs from the build'
 "Fits the deck's resources" cards) rather than every deck card; recheck with more games while a swap stays ahead
 (a sequential test); or run it as the background job "Build the best deck from one kept card" describes.
 
-## Daily deck discovery in the Labs news feed
+## Deck discovery in Labs news
 
-Each day, build two random decks from the player's collection. One run allows
-cards shared with active decks. The other only uses copies left after reserving
-those decks' cards.
+Settings → Labs saves a schedule of 1–24 hours, initially 24. The server checks
+on startup and runs overdue work once. Run now starts a fresh comparison.
+Each mode samples a random attacker and builds around it from owned copies.
+The unshared mode reserves active decks first, including alternate groups.
+Incomplete decks and builds with check errors stay out of the feed.
 
-Compare each candidate's damage with the player's active decks under the same
-conditions. If it's competitive, show the deck in a Labs news feed with its
-sharing mode and damage comparison so the player can review it. The damage
-metric and competitive threshold are still open.
+Labs compares total damage over Analyze's turn window in 40 solo games per deck,
+using the same seeds. Positive scores reaching 90% of the active median qualify.
+The two batch averages show how much results varied. The feed keeps a snapshot
+per game, sharing mode and card list. Saving a draft is optional.
