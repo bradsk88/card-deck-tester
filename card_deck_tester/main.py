@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import random
+import time
+from contextlib import asynccontextmanager
 from urllib.parse import quote
 from datetime import datetime, timezone
 from typing import Literal
@@ -23,16 +25,21 @@ from .model import TurnNotes, deck_size
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
 log = logging.getLogger(__name__)
-app = FastAPI(title="Card Deck Tester")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    tasks = [asyncio.create_task(job()) for job in (backups.run_daily, warm_up, auto_sync_loop)]
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+app = FastAPI(title="Card Deck Tester", lifespan=lifespan)
 db.init()
-_backup_task = _warm_task = None   # kept so the tasks aren't garbage-collected
-
-
-@app.on_event("startup")
-async def start_backups():
-    global _backup_task, _warm_task
-    _backup_task = asyncio.create_task(backups.run_daily())
-    _warm_task = asyncio.create_task(warm_up())
 
 
 async def warm_up():
@@ -207,7 +214,11 @@ def drop_outbox(row_id: int):
 
 # --- Settings / collection -------------------------------------------------------------
 
+CardSync = Literal["off", "open", "5", "15", "30", "60", "360", "1440"]
+
+
 class Settings(BaseModel):
+    cardhub_auto_sync: CardSync | None = None
     cardhub_url: str | None = None
     cardhub_token: str | None = None
 
@@ -215,7 +226,8 @@ class Settings(BaseModel):
 @app.get("/api/settings")
 def get_settings():
     url, token = collection.cardhub_config()
-    return {"cardhub_url": url, "cardhub_token_set": bool(token)}
+    return {"cardhub_url": url, "cardhub_token_set": bool(token),
+            "cardhub_auto_sync": db.get_setting("cardhub_auto_sync", "open")}
 
 
 @app.put("/api/settings")
@@ -224,6 +236,8 @@ def put_settings(s: Settings):
         db.set_setting("cardhub_url", s.cardhub_url.strip())
     if s.cardhub_token:
         db.set_setting("cardhub_token", s.cardhub_token.strip())
+    if s.cardhub_auto_sync is not None:
+        db.set_setting("cardhub_auto_sync", s.cardhub_auto_sync)
     return get_settings()
 
 
@@ -248,7 +262,34 @@ def sync_status():
     return {**SYNC, "last": json.loads(last) if last else None}
 
 
+async def auto_sync_if_due():
+    if SYNC["running"]:
+        return
+    schedule = db.get_setting("cardhub_auto_sync", "open")
+    if schedule in ("open", "off") or not all(collection.cardhub_config()):
+        return
+    last = float(db.get_setting("cardhub_last_attempt", "0"))
+    if time.time() >= last + int(schedule) * 60:
+        await start_sync("cards")
+
+
+async def auto_sync_loop():
+    while True:
+        try:
+            await auto_sync_if_due()
+        except Exception:
+            log.exception("Could not schedule Card Hub sync")
+        await asyncio.sleep(15)
+
+
 async def run_sync(what):
+    try:
+        await record_sync(what)
+    finally:
+        SYNC.update(running=False, what="", phase="", done=0, total=0)
+
+
+async def record_sync(what):
     try:
         result = {"ok": True, "what": what, **await collection.sync_cardhub(
             lambda **kw: SYNC.update(kw), cards=what != "decks", decks=what != "cards")}
@@ -257,8 +298,9 @@ async def run_sync(what):
     except Exception as e:  # network errors etc. - show them in the UI
         result = {"ok": False, "what": what, "error": f"card-hub sync failed: {e}"}
     result["at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    if what != "decks":
+        db.set_setting("cardhub_last_attempt", str(time.time()))
     db.set_setting("last_sync", json.dumps(result))
-    SYNC.update(running=False, what="", phase="", done=0, total=0)
 
 
 @app.post("/api/collection/sync")

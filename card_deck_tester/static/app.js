@@ -1640,6 +1640,19 @@ async function renderSettings(focusGame) {
     <p class="muted">Token: card-hub → Settings → Personal API Token. URL: an address both this server and your browser reach (card-hub photos load from it), e.g. <code>http://192.168.1.20:8480</code>, not a container name.</p>
     <p><label>card-hub URL<br><input id="url" size="40" value="${esc(s.cardhub_url)}"></label></p>
     <p><label>API token<br><input id="token" size="40" type="password" placeholder="${s.cardhub_token_set ? 'Saved (hidden)' : 'Not set'}"></label></p>
+    <p><label>Auto-sync cards
+      <select id="cardhubAutoSync">
+        <option value="off">Off</option>
+        <option value="open">When the app opens</option>
+        <option value="5">Every 5 minutes</option>
+        <option value="15">Every 15 minutes</option>
+        <option value="30">Every 30 minutes</option>
+        <option value="60">Hourly</option>
+        <option value="360">Every 6 hours</option>
+        <option value="1440">Daily</option>
+      </select>
+    </label></p>
+    <p class="muted">Timed sync runs with the tab closed. Card sync sends queued changes first. Import decks manually.</p>
     <div class="row"><button class="primary" id="save">Save</button><button id="test">Test connection</button></div>
     <p id="conn" class="sync-status">${s.cardhub_url && s.cardhub_token_set ? 'Checking connection…' : 'Not connected: set the URL and token.'}</p>
   </div>
@@ -1660,9 +1673,15 @@ async function renderSettings(focusGame) {
     el.className = `sync-status ${r.ok ? 'ok' : 'bad'}`;
     el.textContent = r.ok ? `✓ ${r.message}` : `✗ ${r.message}`;
   };
+  const autoSync = view.querySelector('#cardhubAutoSync');
+  autoSync.value = s.cardhub_auto_sync;
   view.querySelector('#test').onclick = test;
   view.querySelector('#save').onclick = async () => {
-    await api('/api/settings', { method: 'PUT', body: { cardhub_url: view.querySelector('#url').value, cardhub_token: view.querySelector('#token').value || null } });
+    await api('/api/settings', { method: 'PUT', body: {
+      cardhub_url: view.querySelector('#url').value,
+      cardhub_token: view.querySelector('#token').value || null,
+      cardhub_auto_sync: autoSync.value,
+    } });
     await renderSettings();   // re-renders, then tests the saved settings
   };
   if (s.cardhub_url && s.cardhub_token_set) test();
@@ -1745,7 +1764,7 @@ refreshOutbox();
 // On open, card-hub's cards sync in the background; a toast only when cards came or went
 (async () => {
   const s = await api('/api/settings').catch(() => null);
-  if (!s?.cardhub_url || !s.cardhub_token_set) return;
+  if (!s?.cardhub_url || !s.cardhub_token_set || s.cardhub_auto_sync !== 'open') return;
   let st = await api('/api/collection/sync?what=cards', { method: 'POST' });
   while (st.running) {
     await new Promise((r) => setTimeout(r, 2000));

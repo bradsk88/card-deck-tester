@@ -34,6 +34,12 @@ To try it with playing cards instead: `cp -r examples/playing-cards plugins/` be
 
 Open http://localhost:8081. Data lives in `./data`. For card-hub, set its URL and token in **Settings**.
 
+**Auto-sync cards** defaults to syncing when the app opens. Choose Off for manual
+sync or an interval for background sync while the server runs. If due, the
+server starts within 15 seconds. The interval counts from the last completed
+card sync attempt, including manual runs and failures. Card sync sends queued
+changes before importing the collection. Deck imports stay manual.
+
 ## Development
 
 ```sh
