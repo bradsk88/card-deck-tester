@@ -80,13 +80,18 @@ key and browser subscriptions. If push setup fails, open tabs check every
 
 ## Discovery standings
 
-Each distinct deck list plays every other discovery in its game, including
-earlier discoveries. Identical lists from both sharing modes share one record.
-Labs plays ten games per seat using the same ten seeds after swapping seats.
-The battle score is wins plus half the draws, divided by games played.
-Ties favor more opponents, then newer discoveries. Until a matchup finishes,
-unranked decks follow ranked ones. Choose Newest to see arrivals first.
+Each unique list starts at 1500 Elo. Labs schedules up to 20 different earlier
+opponents in the same game. It chooses the closest available rating after
+each series and aims 150 points higher on every fifth matchup. Established
+decks continue to play when selected by newer discoveries. Both sharing
+modes use the same record for identical lists.
 
-The server saves completed series in SQLite and resumes unfinished matchups
-after restart. Failed series retry after an hour. Results use the saved
-discovery lists, unaffected by later edits to a draft or the collection.
+Each series uses ten seeds in each seat. Wins plus half the draws divided by
+games played gives the score. One Elo update per series uses K = 32 and a
+400-point scale. SQLite stores the ratings and results together. Previous
+round-robin results count once, in queue order. Unplayed fixtures are
+replaced by the remaining placement budget. Failed matchups retry in an hour.
+
+A deck retires after at least 20 opponents if its Elo is below 1400 and
+its lifetime score is below 35%. Retired lists can still be reviewed and
+saved as drafts under Retired. Retirement leaves active decks untouched.

@@ -354,7 +354,7 @@ def alerts(after: int | None = None):
 
 
 @router.get("/news")
-def news(order: Literal["ranked", "newest"] = "ranked", page: int = 1):
+def news(order: Literal["ranked", "newest", "archive"] = "ranked", page: int = 1):
     return dict(**schedule(), **standings.feed(order, page))
 
 

@@ -53,7 +53,8 @@ function discoveryTypes(item) {
 function battleRecord(record) {
   if (!record) return '<div class="muted labs-record">Unranked · Waiting for a matchup</div>';
   const percent = (record.score * 100).toFixed(1);
-  return `<div class="labs-record"><strong>${percent}%</strong>
+  return `<div class="labs-record"><strong>${Math.round(record.elo)} Elo</strong>
+    <span>${percent}%</span>
     <span>${record.wins}W · ${record.losses}L · ${record.draws}D</span>
     <span class="muted">${record.opponents} ${record.opponents === 1 ? 'opponent' : 'opponents'}</span></div>`;
 }
@@ -92,11 +93,12 @@ async function renderLabs() {
     <p>Labs highlights decks that reach 90% of your active decks’ median damage or beat every active deck with a similar type mix.</p>
     <div role="status" class="panel labs-status">Checking the schedule…</div>
     <div class="row labs-standings">
-      <label>Sort <select id="labsOrder"><option value="ranked">Battle score</option><option value="newest">Newest</option></select></label>
-      <span class="muted">Wins count for one point, draws for half.</span>
+      <label>Show <select id="labsOrder"><option value="ranked">Elo ranking</option><option value="newest">Newest</option><option value="archive">Retired</option></select></label>
+      <span class="muted">Decks start at 1500 Elo. Beating a stronger deck earns more points.</span>
       <span id="labsProgress"></span>
       <div id="labsPages" hidden><button data-step="-1">Previous</button> <span></span> <button data-step="1">Next</button></div>
     </div>
+    <p class="muted" id="retirementRule" hidden>Decks retire after at least 20 opponents if they fall below 1400 Elo and score under 35%. Draws count for half.</p>
     <div class="labs-feed"></div></section>`;
   page.addEventListener('error', event => { if (event.target.matches?.('.labs-lead img')) event.target.hidden = true; }, true);
   const status = page.querySelector('[role=status]'), run = page.querySelector('button'), feed = page.querySelector('.labs-feed');
@@ -116,10 +118,12 @@ async function renderLabs() {
       const mine = ++request;
       const state = await api(`/api/labs/news?order=${order.value}&page=${number}`);
       if (mine !== request || !page.isConnected) return;
+      order.querySelector('[value="archive"]').textContent = `Retired (${state.archived})`;
       const {played, total, deferred} = state.standings;
       page.querySelector('#labsProgress').textContent = total
         ? `${played} of ${total} matchups complete${deferred ? ' · ' + deferred + ' retrying later' : ''}`
         : 'Needs two different decks for the same game.';
+      page.querySelector('#retirementRule').hidden = order.value !== 'archive';
       number = state.page;
       pages.hidden = state.pages <= 1;
       pages.querySelector('span').textContent = `Page ${number} of ${state.pages}`;
@@ -132,13 +136,14 @@ async function renderLabs() {
         ${state.pending ? `<div>New cards waiting for trials · ${state.pending}</div>` : ''}
         ${state.seed.time ? `<div class="muted">Latest priority trial · ${esc(state.seed.card)} · ${labsTime(state.seed.time)}</div>
           ${state.seed.results.map(line => `<div>${esc(line)}</div>`).join('')}` : ''}`;
-      const version = state.items.map(x => [x.id, x.draft, x.record?.opponents].join('-')).join(',');
+      const version = order.value + state.items.map(x => [x.id, x.draft, x.record?.opponents].join('-')).join(',');
       if (feed.dataset.version !== version) {
         const opened = new Map([...feed.querySelectorAll('article')].map(article =>
           [article.dataset.story, [...article.querySelectorAll('details')].map(d => d.open)]));
         feed.dataset.version = version;
-        feed.innerHTML = state.items.map(discoveryCard).join('') ||
-          '<p class="muted">No discoveries yet. Keep a complete deck active and enough cards in your collection for a new build.</p>';
+        feed.innerHTML = state.items.map(discoveryCard).join('') || (order.value === 'archive'
+          ? '<p class="muted">No retired decks yet.</p>' :
+          '<p class="muted">No discoveries yet. Keep a complete deck active and enough cards in your collection for a new build.</p>');
         for (const article of feed.querySelectorAll('article')) {
           const previous = opened.get(article.dataset.story);
           if (previous) article.querySelectorAll('details').forEach((d, i) => { d.open = previous[i]; });

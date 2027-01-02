@@ -73,6 +73,21 @@ CREATE TABLE IF NOT EXISTS lab_matchups (
 );
 CREATE INDEX IF NOT EXISTS lab_matchups_pending ON lab_matchups(retry_after, second_id, first_id) WHERE draws IS NULL;
 
+CREATE TABLE IF NOT EXISTS lab_ratings (
+  id INTEGER PRIMARY KEY REFERENCES lab_discoveries(id) ON DELETE CASCADE,
+  game TEXT NOT NULL,
+  elo REAL NOT NULL DEFAULT 1500,
+  wins INTEGER NOT NULL DEFAULT 0,
+  losses INTEGER NOT NULL DEFAULT 0,
+  draws INTEGER NOT NULL DEFAULT 0,
+  opponents INTEGER NOT NULL DEFAULT 0,
+  remaining INTEGER NOT NULL,
+  retired INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS lab_ratings_waiting ON lab_ratings(id) WHERE remaining>0;
+CREATE INDEX IF NOT EXISTS lab_matchups_order ON lab_matchups(second_id,first_id);
+CREATE INDEX IF NOT EXISTS lab_lists ON lab_discoveries(game,signature);
+
 CREATE TABLE IF NOT EXISTS deck_cards (
   deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
   card_id TEXT NOT NULL,

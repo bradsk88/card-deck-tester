@@ -291,6 +291,8 @@ def test_standings_backfill_seat_swap_and_incremental_results(garden, monkeypatc
     assert results["standings"] == dict(played=1, total=1, deferred=0)
     first, duplicate, other = results["items"]
     assert first["record"] == duplicate["record"]
+    assert first["record"]["elo"] == pytest.approx(1506.4)
+    assert other["record"]["elo"] == pytest.approx(1493.6)
     assert first["record"]["score"] == .70
     assert other["record"]["score"] == .30
     assert other["record"]["losses"] == 13 and other["record"]["draws"] == 2
@@ -318,9 +320,62 @@ def test_standings_retries_missing_cards_and_ranks_before_paging(garden):
                          [(garden.key, str(i)) for i in range(51)] + [("other-game", "0")])
         standings.enqueue(conn)
     assert asyncio.run(standings.play_next())
-    assert lab.news()["standings"] == dict(played=0, total=1275, deferred=1)
+    assert lab.news()["standings"] == dict(played=0, total=810, deferred=1)
     with db.connect() as conn:
-        conn.execute("UPDATE lab_matchups SET first_wins=15, second_wins=5, draws=0 WHERE first_id=1 AND second_id=3")
+        pair = standings.schedule_pair(conn)
+        standings.complete(conn, pair, (15, 5, 0))
     assert lab.news()["items"][0]["id"] == 1
     assert lab.news("newest")["items"][0]["id"] == 52
     assert len(lab.news(page=2)["items"]) == 2
+
+
+def test_migrate_completed_series_once_and_retire_only_weak_lists(garden):
+    from card_deck_tester.lab import standings
+
+    with db.connect() as conn:
+        conn.executemany("""INSERT INTO lab_discoveries(game,shared,signature,created,result)
+                            VALUES (?,0,?,0,'{"name":"Trial","cards":[{"id":"c1","quantity":20}]}')""",
+                         [(garden.key, str(i)) for i in range(23)])
+        conn.executemany("""INSERT INTO lab_matchups(first_id,second_id,first_wins,second_wins,draws)
+                            VALUES (1,?,0,20,0)""", [(i,) for i in range(2, 22)])
+        conn.execute("INSERT INTO lab_matchups(first_id,second_id) VALUES (1,23)")
+    standings.initialize()
+    initial = lab.news()
+    standings.initialize()
+    assert lab.news()["items"] == initial["items"]
+    assert initial["standings"]["played"] == 20
+    assert initial["archived"] == 1
+    assert all(r["id"] != 1 for r in lab.news("newest")["items"])
+    retired, = lab.news("archive")["items"]
+    assert retired["id"] == 1 and retired["record"]["losses"] == 400
+    assert retired["record"]["elo"] < 1400
+    assert lab.draft(1)["id"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT count(*) FROM lab_matchups").fetchone()[0] == 20
+        assert 1 not in standings.schedule_pair(conn)
+    assert not standings.Rating(1300, 0, 380, 0, 19).retired()
+    assert not standings.Rating(1400, 0, 400, 0, 20).retired()
+    assert not standings.Rating(1300, 140, 260, 0, 20).retired()
+
+
+def test_placement_budget_adapts_to_rating_and_seeks_stronger_opponents(garden):
+    from card_deck_tester.lab import standings
+
+    with db.connect() as conn:
+        conn.executemany("""INSERT INTO lab_discoveries(game,shared,signature,created,result) VALUES (?,0,?,0,'{}')""",
+                         [(garden.key, str(i)) for i in range(61)])
+        standings.enqueue(conn)
+        conn.execute("UPDATE lab_ratings SET remaining=0, elo=1300+id*10 WHERE id<61")
+        opponents = []
+        for i in range(20):
+            rival, key = standings.schedule_pair(conn)
+            opponents.append(rival)
+            assert key == 61
+            standings.complete(conn, (rival, key), (0, 20, 0))
+            standings.complete(conn, (rival, key), (0, 20, 0))
+        assert len(set(opponents)) == 20
+        assert opponents[0] == 20 and opponents[1] == 22
+        assert opponents[4] > opponents[3] + 10
+        assert standings.schedule_pair(conn) is None
+        assert conn.execute("SELECT opponents FROM lab_ratings WHERE id=61").fetchone()[0] == 20
+    assert lab.news()["standings"] == dict(total=20, played=20, deferred=0)
