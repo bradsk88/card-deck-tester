@@ -143,6 +143,12 @@ class Limit:
     max: int | None = None
 
 
+def deck_size(limits):
+    """The size a deck must reach: the smallest total a whole-deck limit allows (40 if the game sets none)."""
+    sizes = [lim.min for lim in limits if lim.selector is None and lim.per == "total" and lim.min]
+    return max(sizes) if sizes else 40
+
+
 @dataclass
 class Tally:
     """A count shown above a deck's checks: copies of deck cards matching `selector` (e.g. "Starter")."""

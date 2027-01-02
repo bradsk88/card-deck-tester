@@ -27,6 +27,7 @@ const upFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 // {key, brand, actions: [{id, label, title, when(game, card, ctx) -> show it?, run(game, card, ctx)}]}; `ctx`: where the
 // dialog was opened from, when that matters (a deck being edited: {deckId}), else undefined
 const CARD_CHINS = [];
+const DECK_GRID_ACTIONS = [];
 function chins(game, card, ctx) {
   return CARD_CHINS.map((m) => {
     const acts = m.actions.filter((a) => !a.when || a.when(gameOf(game), card, ctx));
@@ -997,8 +998,15 @@ async function renderDeck(id, openCard) {
     fillBoxes(box);
   }
 
-  // The filter hides (rather than re-draws) cards whose name lacks a typed word, so their images stay loaded;
-  // a section left with none hides, and its count is of the cards still shown
+  function updateDeckGrids() {
+    if (!deck || !view.isConnected) return;
+    for (const grid of view.querySelectorAll('#deckCards .deck-section:not([hidden]) .deck-card-grid')) {
+      for (const render of DECK_GRID_ACTIONS) render(grid, deck);
+    }
+  }
+
+  new ResizeObserver(updateDeckGrids).observe(view.querySelector('#deckCards'));
+
   function filterCards() {
     const words = view.querySelector('#deckFilter').value.toLowerCase().split(/\s+/).filter(Boolean);
     let any = false;
@@ -1013,6 +1021,7 @@ async function renderDeck(id, openCard) {
     });
     const none = view.querySelector('.deck-filter-none');
     if (none) none.hidden = any;
+    updateDeckGrids();
   }
 
   async function refresh() {

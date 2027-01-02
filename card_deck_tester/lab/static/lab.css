@@ -9,6 +9,28 @@
 .lab-dialog .primary { background: var(--lab-deep); border-color: var(--lab); color: #fff; }
 .lab-tag { color: var(--lab); font-size: 12px; font-weight: 700; letter-spacing: .3px; margin-bottom: -6px; }
 
+.lab-build-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  background: var(--lab-tint);
+  color: #e4d6ff;
+  border: 1px dashed var(--lab);
+  white-space: normal;
+}
+.lab-build-tile .lab-icon { width: 30px; height: 30px; margin: 0; color: var(--lab); }
+.lab-build-tile strong { font-size: 16px; }
+.lab-build-tile span { font-size: 12px; }
+.lab-build-tile:hover, .lab-build-tile:focus-visible { background: var(--lab-deep); color: white; }
+.lab-build-tile:hover .lab-icon, .lab-build-tile:focus-visible .lab-icon { color: inherit; }
+@media (max-width: 900px) {
+  .lab-build-tile { min-height: 132px; }
+}
+
 /* Find the best deck */
 .best-dialog { width: min(820px, 94vw); max-width: none; }
 .best-dialog label { display: block; margin: 10px 0; }

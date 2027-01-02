@@ -4,6 +4,31 @@
 const LAB_ICON = '<svg class="lab-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1.5h4M6.8 1.5v4.2L2.6 13a1.2 1.2 0 0 0 1 1.8h8.8a1.2 1.2 0 0 0 1-1.8L9.2 5.7V1.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.3 10.5h7.4l1.3 2.6a.8.8 0 0 1-.7 1.2H3.7a.8.8 0 0 1-.7-1.2z" fill="currentColor"/></svg>';
 const LAB_TAG = `<div class="lab-tag">${LAB_ICON}Deck Lab</div>`;
 
+function buildTile(deck, remaining) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'deck-card-thumb lab-build-tile';
+  button.title = 'Build a new draft around all cards in this deck';
+  button.innerHTML = `${LAB_ICON}<strong>Labs</strong><span>Fill ${remaining} open slot${remaining === 1 ? '' : 's'}</span>`;
+  button.onclick = () => showBuildDeck(deck.game, deck, { fromDeck: true });
+  return button;
+}
+
+function placeBuildTiles(grid, deck) {
+  const remaining = gameOf(deck.game).deck_size - deck.cards.reduce((n, c) => n + c.quantity, 0);
+  if (!Number.isFinite(remaining) || remaining <= 0) return;
+  const columns = getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  const cards = [...grid.querySelectorAll('[data-card]:not([hidden])')];
+  const perRow = columns > 1 ? columns - 1 : cards.length;
+  const ends = cards.filter((_, i) => (i + 1) % perRow === 0 || i === cards.length - 1);
+  const tiles = [...grid.querySelectorAll('.lab-build-tile')];
+  if (tiles.length === ends.length && ends.every((card, i) => card.nextElementSibling === tiles[i])) return;
+  tiles.forEach((tile) => tile.remove());
+  ends.forEach((card) => card.after(buildTile(deck, remaining)));
+}
+
+DECK_GRID_ACTIONS.push(placeBuildTiles);
+
 CARD_CHINS.push({
   key: 'lab',
   brand: `${LAB_ICON}Deck Lab`,
@@ -604,17 +629,21 @@ const BUILD_GAMES = 10;   // games per swap in a round
 const BUILD_PAIRS = 6;    // most pairs step 2 asks about
 const BUILD_ROUND_MS = 15000;   // a round's time before a build has measured one here (labBuildRoundMs)
 const BUILD_WARN_MIN = 60;      // longer than this: the setup warns
-async function showBuildDeck(game, card) {
+async function showBuildDeck(game, source, { fromDeck = false } = {}) {
+  const target = fromDeck ? { source_deck_id: source.id } : { card_id: source.id };
+  const intro = fromDeck
+    ? 'Keeps every starting card and fills the remaining slots from your collection. Your original deck stays unchanged.'
+    : `Builds a deck around ${esc(source.name)} from your collection.`;
   const battles = gameOf(game).battles;
   const inUse0 = localStorage.getItem('labBuildInUse') !== '0';
   const r0 = Number(localStorage.getItem('labBuildRounds')) || 8;
   const dlg = document.createElement('dialog');
   dlg.className = 'build-dialog lab-dialog high-risk';
-  dlg.innerHTML = `${LAB_TAG}<h2>Build a deck around ${esc(card.name)}</h2>
+  dlg.innerHTML = `${LAB_TAG}<h2>${fromDeck ? 'Complete' : 'Build a deck around'} ${esc(source.name)}</h2>
     <ol class="wiz-steps"><li data-step="1" class="on">Analyze</li><li data-step="2">Choose</li><li data-step="3">Review</li></ol>
     <div class="wiz-1">
     <div class="build-setup">
-      <p class="muted">Builds a deck around ${esc(card.name)} from your collection${battles ? ', then improves it in test-battle rounds' : ''}; it appears as a draft.</p>
+      <p class="muted">${intro} ${battles ? 'Test battles help refine the picks. ' : ''}Review the result before creating a draft.</p>
       ${battles ? `<label>Rounds <input type="range" id="bThorough" min="1" max="${Math.max(r0, 20)}" value="${r0}"> <b id="bThoroughOut"></b></label>
       <p class="trial-warn build-eta" hidden></p>` : ''}
       <label><input type="checkbox" id="bInUse" ${inUse0 ? 'checked' : ''}> Use cards already in your other decks</label>
@@ -749,17 +778,20 @@ async function showBuildDeck(game, card) {
         <span class="best-what muted">Waiting</span><span class="best-gain"></span><div class="tr-progress"><i></i></div></li>`).join('')}</ol>
       ${rounds ? '<div class="wiz-foot wiz-foot-one"><button type="button" id="bStop">Stop and keep the deck so far</button></div>' : ''}`;
     try {
-      built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { card_id: card.id, include_in_use: inUse } });
+      built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { ...target, include_in_use: inUse } });
     } catch (err) { out.innerHTML = `<p class="trial-warn">⚠ ${esc(err.message)}</p>`; return; }
     if (stop) return;
     const head = out.querySelector('.build-head');
-    for (const s of built.steps) why.set(s.id, s.reason);
-    for (const s of [...built.steps].reverse()) why.set(s.id, s.reason);   // a card's first reason
+    if (fromDeck) {
+      for (const c of source.cards) why.set(c.id, 'Starting card');
+    }
+    for (const s of built.steps) if (!why.has(s.id)) why.set(s.id, s.reason);
     const tried = new Set(), kept = [];
     let alone = null;   // the deck's cards, missed least first (each out alone), for line swaps
     const started = performance.now();
     let r = 0;
-    for (r = 1; r <= rounds && !stop; r++) {
+    if (built.short) out.querySelector('.build-rounds').replaceChildren();
+    for (r = 1; !built.short && r <= rounds && !stop; r++) {
       const row = out.querySelector(`[data-round="${r}"]`), what = row.querySelector('.best-what'), bar = row.querySelector('.tr-progress i');
       row.classList.remove('stencil'); row.classList.add('busy');
       head.textContent = `Round ${r} of ${rounds}${r > 1 ? ` · about ${Math.max(1, Math.round((performance.now() - started) / (r - 1) * (rounds - r + 1) / 60000))} min left` : ''}`;
@@ -775,7 +807,7 @@ async function showBuildDeck(game, card) {
         tried.add(c.id);
         const ins = c.line.map((x) => x.id), k = ins.length, top = c.line[k - 1].name;
         const go = (body, n = BUILD_GAMES, seed = r * 1000) => api(`/api/decks/${built.deck_id}/trial`, { method: 'POST', body: { card_id: c.id, n, seed, opponents: oppIds, ...body } });
-        let oppIds = null;
+        let oppIds = built.opponents;
         what.textContent = `Trying ${c.name} (${c.reason})`;
         const base = await go({});
         oppIds = base.opponents ? base.opponents.map((o) => o.id) : null;
@@ -788,7 +820,12 @@ async function showBuildDeck(game, card) {
         const steps = (k === 1 ? swaps.length : (needAlone ? swaps.length : 0) + sets) + 2;
         let n = 0;
         const tick = (label) => { bar.style.width = `${Math.round(100 * ++n / steps)}%`; what.textContent = label; };
-        if (k > 1 && swaps.length < k) throw new Error(`${c.name} needs ${k} cards out, and the deck has ${swaps.length} to take out`);
+        if (swaps.length < k) {
+          row.classList.remove('busy');
+          row.classList.add('skipped');
+          what.textContent = `Keeping your starting cards leaves too few slots for ${c.name}`;
+          continue;
+        }
         if (needAlone) {
           const rs = [];
           for (const sw of swaps) {
@@ -841,7 +878,7 @@ async function showBuildDeck(game, card) {
     deck0 = await api(`/api/decks/${built.deck_id}`);
     const total = deck0.cards.reduce((t, x) => t + x.quantity, 0), playedRounds = out.querySelectorAll('.best-row:not(.skipped)').length;
     if (playedRounds) localStorage.setItem('labBuildRoundMs', Math.round((performance.now() - started) / playedRounds));
-    head.innerHTML = `<b>${esc(built.name)}</b> · ${total} of ${built.size} cards${rounds ? ` · ${kept.length} of ${playedRounds} round${playedRounds === 1 ? '' : 's'} changed it · ${Math.round((performance.now() - started) / 1000)} s` : ''}`;
+    head.innerHTML = `<b>${esc(built.name)}</b> · ${total} of ${built.size} cards${playedRounds ? ` · ${kept.length} of ${playedRounds} round${playedRounds === 1 ? '' : 's'} changed it · ${Math.round((performance.now() - started) / 1000)} s` : ''}`;
     pairs = pairs.sort((a, b) => b.gain - a.gain).slice(0, BUILD_PAIRS);
     const pairIds = [...new Set(pairs.flatMap((pr) => [...pr.outs, ...pr.ins].map((x) => x.id)))];
     if (pairIds.length) usedBy = await api(`/api/decks/${built.deck_id}/in-use?ids=${pairIds.map(encodeURIComponent).join(',')}`).catch(() => ({}));

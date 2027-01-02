@@ -18,7 +18,7 @@ from . import backups, battle, boxart, build, collection, db, game as games, ver
 from .checks import card_leads_to, check_deck, collection_gaps
 from .export import export_text, parse_text
 from .hand import draw_opening_hand
-from .model import TurnNotes
+from .model import TurnNotes, deck_size
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
@@ -98,7 +98,7 @@ def card_json(card, owned_qty=None, full=False):
 def list_games():
     return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
              "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones),
-             "measure": g.measure, "solo": plays_solo(g),
+             "measure": g.measure, "solo": plays_solo(g), "deck_size": deck_size(g.limits),
              "sorts": [dataclasses.asdict(s) for s in g.sorts], "groups": [dataclasses.asdict(x) for x in g.groups]}
             for g in games.games().values()]
 

@@ -8,7 +8,9 @@ from pydantic import BaseModel
 from .. import battle, db
 from .. import main as core
 from ..checks import check_deck
-from .build import build_deck, copy_cap, fits_kinds, is_support, resource_share, support_share
+from ..model import deck_size
+from .build import (StarterLimitError, build_from_rows, copy_cap, fits_kinds,
+                    is_support, resource_share, support_share)
 from .lines import trial_line
 
 router = APIRouter()
@@ -116,26 +118,43 @@ async def trial_opponents(deck_id, game):
 
 
 class BuildRequest(BaseModel):
-    card_id: str
+    card_id: str | None = None
+    source_deck_id: int | None = None
     include_in_use: bool = True   # use copies other active decks already hold
+
+
+async def starting_cards(game, req):
+    if (req.source_deck_id is None) == (req.card_id is None):
+        raise HTTPException(422, "Choose one card or one incomplete deck.")
+    if req.source_deck_id is None:
+        card = (await game.get_cards([req.card_id])).get(req.card_id)
+        if not card:
+            raise HTTPException(404, "card not found")
+        return [(card, 1)], card.name, f"{card.name} ({card.id})"
+    source, entries = core.deck_row(req.source_deck_id)
+    if source["game"] != game.key or source["status"] == "lab":
+        raise HTTPException(404, "deck not found")
+    if not entries or sum(q for _, q in entries) >= deck_size(game.limits):
+        raise HTTPException(400, "Choose a nonempty deck below the deck size limit.")
+    cards = await game.get_cards([cid for cid, _ in entries])
+    if any(cid not in cards for cid, _ in entries):
+        raise HTTPException(400, "Some starting cards could not be loaded. Refresh the deck and try again.")
+    return [(cards[cid], q) for cid, q in entries], source["name"] + " (Labs)", source["name"]
 
 
 @router.post("/api/games/{game_key}/lab-build")
 async def lab_build(game_key: str, req: BuildRequest):
-    """Build a first deck around a card from the collection (`build.build_deck`) and save it, hidden (status 'lab',
-    in no list), named for the card and tagged db.LAB_TAG, for the browser's selection rounds (`lab-candidates`, the trial) to improve;
-    `lab-finish` then makes it a draft. Lab decks a day old are left from closed tabs and are deleted here. The
-    resource share is the user's active decks' average. -> {deck_id, name, size, short, kept: [card ids of the card
-    and its line], steps: [{id, name, image, reason}], ok, issues} (the new deck's checks)."""
+    """Create a separate Lab draft and protect its starting cards during selection rounds."""
     g = core.game_or_404(game_key)
-    card = (await g.get_cards([req.card_id])).get(req.card_id)
-    if not card:
-        raise HTTPException(404, "card not found")
+    starters, name, origin = await starting_cards(g, req)
+    starter_ids = {c.id for c, _ in starters}
     with db.connect() as conn:
         conn.execute("DELETE FROM decks WHERE status = 'lab' AND updated_at < datetime('now', '-1 day')")
         mine = [r["id"] for r in conn.execute("SELECT id FROM decks WHERE game = ? AND status IS NULL", (g.key,))]
     decks = []
     for i in mine:
+        if i == req.source_deck_id:
+            continue
         rows = (await core.deck_rows(i))[1]
         decks.append([(c, q, await g.rules_for(c)) for c, q in rows])
     others = core.other_decks_cards(-1, g.key)
@@ -143,11 +162,14 @@ async def lab_build(game_key: str, req: BuildRequest):
     for d in decks:
         for c, _, _ in d:
             favour[c.id] = favour.get(c.id, 0) + 1
-    built = await build_deck(g, card, others, req.include_in_use, resource_share(decks), support_share(decks), favour)
-    name = card.name
+    try:
+        built = await build_from_rows(g, starters, others, req.include_in_use,
+                                      resource_share(decks), support_share(decks), favour)
+    except StarterLimitError as exc:
+        raise HTTPException(400, str(exc)) from exc
     with db.connect() as conn:
         deck_id = conn.execute("INSERT INTO decks (game, name, notes, status) VALUES (?, ?, ?, 'lab')",
-                               (g.key, name, f"Built around {card.name} ({card.id}) by Deck Lab")).lastrowid
+                               (g.key, name, f"Built around {origin} by Deck Lab")).lastrowid
         conn.execute("INSERT INTO deck_tags (deck_id, tag) VALUES (?, ?)", (deck_id, db.LAB_TAG))
         conn.executemany("INSERT INTO deck_cards (deck_id, card_id, quantity) VALUES (?, ?, ?)",
                          [(deck_id, c.id, q) for c, q in built["cards"]])
@@ -157,11 +179,14 @@ async def lab_build(game_key: str, req: BuildRequest):
     sized = {lim.message.format(have=have, name=None, min=lim.min, max=lim.max) for lim in g.limits
              if lim.selector is None and lim.per == "total"}
     kept = [c.id for c, why in built["steps"] if why == "The card to build around" or why.startswith("Needed for ")]
-    return {"deck_id": deck_id, "name": name, "size": built["size"], "short": built["short"], "ok": checked["ok"],
+    opponents = None
+    if req.source_deck_id is not None:
+        opponents = [i for i in await trial_opponents(deck_id, g.key) if i != req.source_deck_id]
+    return {"deck_id": deck_id, "name": name, "opponents": opponents, "size": built["size"], "short": built["short"], "ok": checked["ok"],
             "kept": list(dict.fromkeys(kept)),
             # errors, and what the card built around still wants (e.g. cards its attack counts, none owned)
             "issues": [i for i in checked["issues"] if (i["level"] == "error" and i["message"] not in sized)
-                       or (i["rule"] == "want" and card.id in i["cards"])],
+                       or (i["rule"] == "want" and starter_ids.intersection(i["cards"]))],
             "steps": [{"id": c.id, "name": c.name, "image": c.image, "reason": why} for c, why in built["steps"]]}
 
 
@@ -228,7 +253,8 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
            and (include_in_use or not s.get("in_use")) and await on_kind(s["card_id"])]
     for c, q in rows:
         cap = copy_cap(g.limits, c)
-        if not rules[c.id].provides and q < free(c.id) and (cap is None or q < cap):
+        copies = sum(n for x, n in rows if x.name == c.name)
+        if not rules[c.id].provides and q < free(c.id) and (cap is None or copies < cap):
             out.append({"id": c.id, "name": c.name, "image": c.image, "reason": f"Another copy ({q} in the deck)",
                         "line": [{"id": c.id, "name": c.name}]})
     # Support cards (no cost, no resource) the deck lacks: no check suggests one, so a round would never try them;

@@ -2,6 +2,7 @@
 
 from .. import collection
 from ..checks import check
+from ..model import deck_size
 from .lines import trial_line
 
 # A built deck's resource cards are at least this share of it (`resource_share`), even when the user's decks average
@@ -12,12 +13,6 @@ MIN_RESOURCE_SHARE = 1 / 3
 # cards: fewer one-ofs and more copies won more (0.572 at a third, 0.588 at a quarter; a fifth left decks with too
 # few cards to start with).
 SUGGESTED_SHARE = 1 / 4
-
-
-def deck_size(limits):
-    """The size a deck must reach: the smallest total a whole-deck limit allows (40 if the game sets none)."""
-    sizes = [lim.min for lim in limits if lim.selector is None and lim.per == "total" and lim.min]
-    return max(sizes) if sizes else 40
 
 
 def copy_cap(limits, card):
@@ -56,18 +51,22 @@ def fits_kinds(game, card, rules, kinds):
     return not own or bool(own & kinds) or any(cost.resources and cost.resources <= kinds for cost in rules.costs)
 
 
+class StarterLimitError(ValueError):
+    """The requested starting copies cannot coexist under the game's limits."""
+
+
 async def build_deck(game, card, others, include_in_use=True, share=None, support=None, favour=None):
-    """A first deck around `card` from the collection: the card and its line, then resource cards for what the line's
-    costs need (`share` of the deck, default MIN_RESOURCE_SHARE; a line whose costs any resource pays:
-    the card's own kinds, `Game.card_kinds`), then the collection's best suggestions (the deck checks' ranking) one
-    copy each, a line whole or not at all, until SUGGESTED_SHARE of the deck is different cards, then support cards (`is_support`: `support` of
-    the deck, default 1/3; the ones more of the user's decks hold first, `favour` {card id: decks}, then the most
-    owned, every copy of one before the next), then more copies of its cards, in the order they came in. Copies come from what is owned; with `include_in_use` False, less what `others` ({card id:
-    [(deck name, qty, ...)]}, the other active decks) use. Only owned cards come in (a line piece owned by none is left
-    out, for the checks to name; the card itself always comes in), so a collection with too few leaves the deck short. A card whose requirement has a `ratio` never has more copies than what that requirement's first route
-    names (no 4 of a card over 1 of what it grows from). The deck keeps to the resources the card and its line use: a suggestion that provides others, or
-    that doesn't suit them (`fits_kinds`), is passed over. Every game limit is kept.
-    -> {"cards": [(Card, qty)], "steps": [(Card, reason)], "size": n, "short": n}"""
+    """Build around one chosen card and its prerequisite line."""
+    return await build_from_rows(game, [(card, 1)], others, include_in_use, share, support, favour)
+
+
+async def build_from_rows(game, starters, others, include_in_use, share, support, favour):
+    """Build around (Card, quantity) starters, keeping their copies even if unowned.
+
+    Cover prerequisite lines and explicit needs, then weight resources by cost
+    across the deck. Rank compatible additions with the deck checks, favouring
+    support used in other decks. Report any shortfall alongside the build steps.
+    """
     limits = game.limits
     size = deck_size(limits)
     owned_qty = collection.owned_counts(game.key)
@@ -76,9 +75,11 @@ async def build_deck(game, card, others, include_in_use=True, share=None, suppor
     avail = {cid: q for cid, q in avail.items() if q > 0}
     pool = await game.get_cards(list(avail))
     rules = {cid: await game.rules_for(c) for cid, c in pool.items()}
-    rules[card.id] = await game.rules_for(card)
+    cards = dict(pool)
+    for card, _ in starters:
+        cards[card.id] = card
+        rules[card.id] = await game.rules_for(card)
     deck, order, steps = {}, [], []
-    cards = {**pool, card.id: card}
 
     def total():
         return sum(deck.values())
@@ -86,13 +87,15 @@ async def build_deck(game, card, others, include_in_use=True, share=None, suppor
     def fits(c, kept=False):
         n = deck.get(c.id, 0)
         cap = copy_cap(limits, c)
-        if total() >= size or (cap is not None and n >= cap):
+        if total() >= size:
+            return False
+        if cap is not None and sum(q for cid, q in deck.items() if cards[cid].name == c.name) >= cap:
             return False
         if not kept and n >= avail.get(c.id, 0):
             return False
         for req in rules[c.id].requirements:   # a ratio requirement: no more copies than what its first route names
-            if kept and c.id == card.id and n == 0:
-                break                          # the card built around comes in even with none of it owned
+            if kept:
+                break
             if req.ratio and req.routes and req.routes[0].conditions:
                 sel = req.routes[0].conditions[0].selector
                 if n >= sum(q for cid, q in deck.items() if sel.matches(cards[cid])):
@@ -125,30 +128,46 @@ async def build_deck(game, card, others, include_in_use=True, share=None, suppor
                 return False
         return True
 
-    # 1. The card, and what it needs to be played first
-    for c in await trial_line(game, [], card):
-        if c.id != card.id and not owned_qty.get(c.id):
-            continue                         # a piece you own none of (a printing a name search found)
-        rules.setdefault(c.id, await game.rules_for(c))
-        add(c, "The card to build around" if c.id == card.id else f"Needed for {card.name}", kept=True)
-    # ... and owned cards for what it wants as a problem (an attack that counts cards by name does nothing without
-    # more of them than its own line uses), most owned first
-    for want in rules[card.id].wants:
-        if not want.level:
-            continue
-        for c in sorted((p for p in pool.values() if want.selector.matches(p)), key=lambda p: -avail.get(p.id, 0)):
-            while sum(q for cid, q in deck.items() if want.selector.matches(cards[cid])) < want.min:
-                if not add(c, f"Needed for {card.name}"):
-                    break
-    # The deck's resources: what the line's costs name (none: the card's own kinds; still none: what the first
-    # suggestion with a cost names)
+    async def add_prerequisites(card):
+        if not rules[card.id].requirements:
+            return
+        held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
+        for piece in (await trial_line(game, held, card))[:-1]:
+            if piece.id in pool:
+                add(pool[piece.id], f"Needed for {card.name}")
+
+    single = len(starters) == 1 and starters[0][1] == 1
+    if single:
+        await add_prerequisites(starters[0][0])
+    for card, qty in starters:
+        for _ in range(qty):
+            if not add(card, "The card to build around", kept=True):
+                raise StarterLimitError(f"Starting cards exceed the deck limit for {card.name}.")
+    if not single:
+        for card, _ in starters:
+            await add_prerequisites(card)
+
+    def add_wanted_cards(card):
+        for want in rules[card.id].wants:
+            if not want.level:
+                continue
+            matches = [c for c in pool.values() if want.selector.matches(c)]
+            for c in sorted(matches, key=lambda p: -avail[p.id]):
+                while sum(q for cid, q in deck.items() if want.selector.matches(cards[cid])) < want.min:
+                    if not add(c, f"Needed for {card.name}"):
+                        break
+    for card, _ in starters:
+        add_wanted_cards(card)
+
     kinds = set().union(*(cost.resources for cid in deck for cost in rules[cid].costs))
     providers = [c for c in pool.values() if rules[c.id].provides]
 
     def own_kinds(c):   # a card's own kinds that some resource card provides
         return {k for k in game.card_kinds(c) or () if any(k in rules[p.id].provides.resources for p in providers)}
     if not kinds:
-        kinds = own_kinds(card)
+        kinds = set().union(*(own_kinds(c) for c, _ in starters))
+        if not kinds:
+            kinds.update(*(rules[c.id].provides.resources for c, _ in starters if rules[c.id].provides))
 
     def on_kind(c):
         r = rules[c.id]
