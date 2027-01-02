@@ -644,3 +644,15 @@ input, select, textarea { max-width: 100%; }
   .bt-name { font-size: 11px; line-height: 1.2; }
   .bt-mid { min-height: 22px; margin: 2px 0; font-size: 13px; }
 }
+
+.support-scan { width: min(720px, 94vw); }
+.support-scan::backdrop { background: rgba(0, 0, 0, .6); }
+.support-scan h2 { margin: 0 30px 0 0; }
+.support-scan .row { justify-content: space-between; }
+.support-scan ul { list-style: none; margin: 12px 0 0; padding: 0; max-height: 48vh; overflow: auto; }
+.support-scan li { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 10px 0; }
+.support-scan li label { flex: 1; display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.support-scan li span span { display: block; }
+.support-scan small { color: var(--muted); }
+.support-scan [role="status"], .support-scan summary { color: var(--warning); }
+.support-scan .report-link { align-self: center; margin: 0; font-size: 13px; }

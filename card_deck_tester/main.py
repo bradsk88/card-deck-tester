@@ -293,6 +293,39 @@ async def get_collection():
     return rows
 
 
+async def scan_battle_support(game, card_id):
+    """Return a card's unsupported effects, distinguishing an unavailable card from a supported one."""
+    card = await game.get_card(card_id)
+    if not card:
+        return None
+    return {"game": game.key, "id": card.id, "name": card.name,
+            "gaps": await game.battle_gaps(card)}
+
+
+@app.get("/api/collection/battle-gaps")
+async def collection_battle_gaps():
+    """Check each owned printing once, including pending collection adjustments."""
+    checked, missing, results = 0, [], []
+    batch_size = 32
+    for game in games.games().values():
+        if not game.battle_zones:
+            continue
+        ids = sorted(collection.owned_counts(game.key))
+        for start in range(0, len(ids), batch_size):
+            batch = ids[start:start + batch_size]
+            scans = await asyncio.gather(*(scan_battle_support(game, cid) for cid in batch),
+                                         return_exceptions=True)
+            for cid, scan in zip(batch, scans):
+                if scan is None or isinstance(scan, Exception):
+                    missing.append(f"{game.label} {cid}")
+                    continue
+                checked += 1
+                if scan["gaps"]:
+                    results.append(scan)
+    results.sort(key=lambda x: (x["game"], x["name"], x["id"]))
+    return {"checked": checked, "missing": missing, "cards": results}
+
+
 class Mapping(BaseModel):
     card_id: str
 

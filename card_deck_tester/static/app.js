@@ -1314,11 +1314,13 @@ async function renderBrowse(rows, unresolved, tabs) {
       <select id="bsec"><option value="">All cards</option>${sections.map((x) => `<option value="${esc(x.value)}">${esc(x.label)}</option>`).join('')}</select>
       <label>Sort <select id="bsort">${sortOpts}</select></label>
       ${groups.length ? `<label>Group <select id="bgroup">${opts(groups, 'browseGroup', 'None')}</select></label>` : ''}
+      <button type="button" id="scanSupport">Scan for unsupported moves</button>
       <span class="muted" id="bcount"></span>
       ${unresolved.length ? `<a class="unresolved" href="#/collection/rows">${unresolved.length} unmatched row${unresolved.length === 1 ? '' : 's'} not shown</a>` : ''}
     </div>
     <p class="muted">Click a card to see it and start a deck around it.</p>
     <div id="bgrid"></div>`;
+  view.querySelector('#scanSupport').onclick = () => showSupportScan(unresolved.length);
   const grid = view.querySelector('#bgrid'), q = view.querySelector('#bq'), sec = view.querySelector('#bsec');
   const sortSel = view.querySelector('#bsort'), groupSel = view.querySelector('#bgroup');
   const tiles = (es) => `<div class="results browse">${es.map((e) => cardTile({ ...e.card, owned: e.qty }).replace('class="card"', `class="card" data-game="${esc(e.game)}"`)).join('')}</div>`;
