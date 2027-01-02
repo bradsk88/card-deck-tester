@@ -1302,9 +1302,10 @@ async function renderDeck(id, openCard) {
 async function renderCollection() {
   const view = pageView();
   view.innerHTML = '<p class="muted">Loading collection…</p>';
-  const rows = await api('/api/collection');
-  const unresolved = rows.filter((r) => !r.card_id && r.game);
   const browsing = !location.hash.startsWith('#/collection/rows');
+  const rows = await api('/api/collection?view=' + (browsing ? 'browse' : 'rows'));
+  if (!view.isConnected) return;
+  const unresolved = rows.filter((r) => !r.card_id && r.game);
   const tabs = `<span class="view-tabs"><a href="#/collection" class="${browsing ? 'active' : ''}">Browse</a>
     <a href="#/collection/rows" class="${browsing ? '' : 'active'}">Rows</a></span>`;
   if (browsing) return renderBrowse(rows, unresolved, tabs);
@@ -1316,12 +1317,21 @@ async function renderCollection() {
     <table><thead><tr><th>Game</th><th>Qty</th><th>Name</th><th>Set</th><th>#</th><th>Matched card</th><th>Source</th></tr></thead><tbody>
     ${rows.map((r) => `<tr>
       <td>${gameBadge(r)}</td><td>${r.quantity}</td><td>${esc(r.name)}</td><td>${esc(r.set_name)}</td><td>${esc(r.card_number)}</td>
-      <td>${!r.game ? '<span class="muted">no plugin</span>' : `${r.card ? `<a href="#" data-show="${esc(r.card_id)}" data-game="${esc(r.game)}">${esc(r.card_id)}</a>` : `<span class="unresolved">unmatched</span>`}
-        <button class="small" data-map="${r.id}" data-number="${esc(r.card_number)}" data-set="${esc(r.set_name)}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button>`}</td>
+      <td>${!r.game ? '<span class="muted">no plugin</span>' : `${r.card_id ? `<a href="#" data-show="${esc(r.card_id)}" data-game="${esc(r.game)}">${esc(r.card_id)}</a>` : `<span class="unresolved">unmatched</span>`}
+        <button class="small" data-map="${r.id}" data-number="${esc(r.card_number)}" data-set="${esc(r.set_name)}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card_id ? 'Change' : 'Match'}</button>`}</td>
       <td class="muted">${esc(r.source)}</td></tr>`).join('')}
     </tbody></table>`;
   const links = view.querySelectorAll('[data-show]');
-  links.forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCardFrom(links, a, (x) => ({ game: x.dataset.game, id: x.dataset.show })); }; });
+  links.forEach(a => {
+    a.onclick = async event => {
+      event.preventDefault();
+      try {
+        await showCardFrom(links, a, x => ({game: x.dataset.game, id: x.dataset.show}));
+      } catch (error) {
+        toast(error.status === 404 ? 'Card unavailable. Choose Change to match another printing.' : error.message);
+      }
+    };
+  });
   view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset); });
 }
 
@@ -1392,7 +1402,10 @@ async function renderBrowse(rows, unresolved, tabs) {
       const heads = new Map();
       for (const e of shown) {
         const raw = e.card.attrs[group.attr], vals = raw === undefined || raw === null || raw === '' ? [] : [].concat(raw);
-        for (const val of vals.length ? vals : [null]) heads.set(val, [...(heads.get(val) || []), e]);
+        for (const val of vals.length ? vals : [null]) {
+          if (!heads.has(val)) heads.set(val, []);
+          heads.get(val).push(e);
+        }
       }
       const name = (val) => (val === null ? 'Other' : group.names[val] || String(val));
       const rank = (val) => (val === null ? Infinity : group.order.includes(val) ? group.order.indexOf(val) : group.order.length);

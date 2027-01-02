@@ -12,7 +12,7 @@ from typing import Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, FileResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, HTMLResponse, FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -335,22 +335,40 @@ def get_sync():
     return sync_status()
 
 
+def browse_tile(card, fields, gaps):
+    attrs = {key: sorted(value) if isinstance(value, (set, frozenset)) else value
+             for key, value in card.attrs.items() if key in fields}
+    return dict(id=card.id, name=card.name, section=card.section, image=card.image,
+                attrs=attrs, collection_gaps=gaps)
+
+
 @app.get("/api/collection")
-async def get_collection():
+async def get_collection(view: Literal["full", "rows", "browse"] = "full"):
+    """Rows uses the stored match. Browse needs only tiles, sort/group fields and warnings."""
     rows = collection.rows()
+    if view == "rows":
+        fields = ("id", "game", "source_game", "name", "set_name", "card_number", "quantity", "card_id", "source")
+        return JSONResponse([{key: row[key] for key in fields} for row in rows])
     by_game = {}
-    for r in rows:
-        if r["card_id"]:
-            by_game.setdefault(r["game"], []).append(r["card_id"])
-    cards = {}
+    for row in rows:
+        if row["card_id"]:
+            by_game.setdefault(row["game"], set()).add(row["card_id"])
+    tiles = {}
     for key, ids in by_game.items():
         g = games.get(key)
-        if g:
-            cards[key] = await g.get_cards(ids)
-    gaps = {key: await collection_gaps(games.get(key), list(cs.values())) for key, cs in cards.items()}
-    for r in rows:
-        c = cards.get(r["game"], {}).get(r["card_id"])
-        r["card"] = {**card_json(c), "collection_gaps": gaps[r["game"]][c.id]} if c else None
+        if not g:
+            continue
+        cards = await g.get_cards(list(ids))
+        gaps = await collection_gaps(g, list(cards.values()), looked_up=ids)
+        fields = {choice.attr for choice in [*g.sorts, *g.groups]}
+        for cid, card in cards.items():
+            tiles[key, cid] = (browse_tile(card, fields, gaps[cid]) if view == "browse"
+                               else {**card_json(card), "collection_gaps": gaps[cid]})
+    if view == "browse":
+        return JSONResponse([dict(game=r["game"], card_id=r["card_id"], quantity=r["quantity"],
+                                  added_at=r["added_at"], card=tiles.get((r["game"], r["card_id"]))) for r in rows])
+    for row in rows:
+        row["card"] = tiles.get((row["game"], row["card_id"]))
     return rows
 
 
