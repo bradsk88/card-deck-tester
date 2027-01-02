@@ -175,6 +175,7 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
     # the main deck of the alternates group this deck is in (decks built one at a time, cards moved between them);
     # NULL = a main, or in no group
     ("decks", "alternate_of", "INTEGER REFERENCES decks(id) ON DELETE SET NULL"),
+    ("collection", "manual_match", "INTEGER NOT NULL DEFAULT 0"),
     ("collection", "added_at", "TEXT"),      # when the card was added to the source's collection (card-hub created_at)
 ]
 

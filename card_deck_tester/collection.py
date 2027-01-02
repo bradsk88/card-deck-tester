@@ -200,11 +200,16 @@ async def sync_cards(url, token, claims, progress):
 # A card-hub row's columns as cardhub_values gives them (source_id second), and how they are written
 STORED = ("game", "source_game", "card_id", "name", "set_name", "card_number", "quantity", "status", "image",
           "added_at")
-UPSERT = """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
+KEEP_MATCH = """collection.manual_match AND collection.game = excluded.game
+                AND collection.name IS excluded.name AND collection.set_name IS excluded.set_name
+                AND collection.card_number IS excluded.card_number"""
+UPSERT = f"""INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
               status, image, added_at, synced_at)
             VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
             ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
-              card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
+              card_id = CASE WHEN {KEEP_MATCH} THEN collection.card_id ELSE excluded.card_id END,
+              manual_match = CASE WHEN {KEEP_MATCH} THEN 1 ELSE 0 END,
+              name = excluded.name, set_name = excluded.set_name,
               card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
               image = excluded.image, added_at = excluded.added_at, synced_at = excluded.synced_at"""
 
@@ -228,6 +233,8 @@ async def cardhub_values(url, g, c, prev):
     exact = g and g.cardhub_id_field and c.get(g.cardhub_id_field)   # the exact card card-hub recorded (since v1.0.8-rc5)
     if not g:
         card_id = None
+    elif same_card and prev.get("manual_match"):
+        card_id = prev["card_id"]
     elif exact:
         card_id = exact
     elif same_card and prev["card_id"]:
@@ -331,7 +338,7 @@ async def send_adjust(url, token, game, card_id, delta):
 def set_mapping(row_id, card_id):
     """Manually match a collection row that automatic matching couldn't place."""
     with db.connect() as conn:
-        conn.execute("UPDATE collection SET card_id = ? WHERE id = ?", (card_id, row_id))
+        conn.execute("UPDATE collection SET card_id = ?, manual_match = 1 WHERE id = ?", (card_id, row_id))
     games.clear_photos()
 
 

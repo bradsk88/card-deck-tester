@@ -105,7 +105,8 @@ def card_json(card, owned_qty=None, full=False):
 @app.get("/api/games")
 def list_games():
     return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
-             "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones),
+             "unpaid_label": g.unpaid_label, "variant_word": g.variant_word,
+             "attack_search": hasattr(g, "match_printings"), "battles": bool(g.battle_zones),
              "measure": g.measure, "solo": plays_solo(g), "deck_size": deck_size(g.limits),
              "basic_resource_label": g.basic_resource_label,
              "sorts": [dataclasses.asdict(s) for s in g.sorts], "groups": [dataclasses.asdict(x) for x in g.groups]}
@@ -125,6 +126,22 @@ def list_plugins():
         g = games.get(p.get("game"))
         out.append({**p, "label": g.label if g else None, "cardhub_game": g.cardhub_game if g else None})
     return {"plugins": out, "unclaimed": collection.unclaimed_games()}
+
+
+@app.get("/api/games/{game_key}/matches")
+async def match_candidates(game_key: str, q: str, attack: str = ""):
+    """Brief catalog rows for manual matching, independent of ownership and printed number."""
+    g = game_or_404(game_key)
+    name = q.strip()
+    if not name:
+        return []
+    try:
+        cards = await g.match_printings(name, attack.strip()) if hasattr(g, "match_printings") else await g.search(name)
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not search the card catalog. Try again.") from None
+    owned = collection.owned_counts(game_key)
+    ordered = sorted(cards, key=lambda c: c.name.casefold() != name.casefold())
+    return [dict(id=c.id, name=c.name, image=c.image, owned=owned.get(c.id, 0)) for c in ordered]
 
 
 @app.get("/api/games/{game_key}/search")

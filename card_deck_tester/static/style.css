@@ -255,6 +255,13 @@ button.link:hover { text-decoration: underline; }
 .tip { position: absolute; z-index: 1000; max-width: 260px; background: #2a2e37; color: var(--text); border: 1px solid var(--suggest);
   border-radius: 6px; padding: 6px 10px; font-size: 13px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,0.5); pointer-events: none; }
 /* only as wide as the owned versions need (up to 820px), wrapping past that */
+.match-dialog { width: min(870px, 94vw); max-width: 94vw; max-height: 92dvh; }
+.match-dialog h3 { margin: 0 32px 8px 0; }
+.match-dialog form { align-items: end; }
+.match-dialog label input { display: block; margin-top: 4px; }
+.match-dialog .match-pages { margin-top: 14px; }
+.match-dialog .results { max-height: 52dvh; overflow-y: auto; }
+.match-dialog .card img { float: none; margin: 0; }
 .variants-dialog { width: fit-content; min-width: 260px; max-width: min(820px, 92vw); padding-top: 36px; }
 .variants-dialog .results { display: flex; flex-wrap: wrap; }
 .variants-dialog .results .card { width: 150px; }

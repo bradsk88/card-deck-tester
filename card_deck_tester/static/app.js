@@ -1317,12 +1317,12 @@ async function renderCollection() {
     ${rows.map((r) => `<tr>
       <td>${gameBadge(r)}</td><td>${r.quantity}</td><td>${esc(r.name)}</td><td>${esc(r.set_name)}</td><td>${esc(r.card_number)}</td>
       <td>${!r.game ? '<span class="muted">no plugin</span>' : `${r.card ? `<a href="#" data-show="${esc(r.card_id)}" data-game="${esc(r.game)}">${esc(r.card_id)}</a>` : `<span class="unresolved">unmatched</span>`}
-        <button class="small" data-map="${r.id}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button>`}</td>
+        <button class="small" data-map="${r.id}" data-number="${esc(r.card_number)}" data-set="${esc(r.set_name)}" data-name="${esc(r.name)}" data-game="${esc(r.game)}">${r.card ? 'Change' : 'Match'}</button>`}</td>
       <td class="muted">${esc(r.source)}</td></tr>`).join('')}
     </tbody></table>`;
   const links = view.querySelectorAll('[data-show]');
   links.forEach((a) => { a.onclick = (e) => { e.preventDefault(); showCardFrom(links, a, (x) => ({ game: x.dataset.game, id: x.dataset.show })); }; });
-  view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset.map, b.dataset.name, b.dataset.game); });
+  view.querySelectorAll('[data-map]').forEach((b) => { b.onclick = () => pickMapping(b.dataset); });
 }
 
 // The owned, matched cards one tile per card (copies across rows added up), filtered by name and
@@ -1591,28 +1591,91 @@ function reportLink(m) {
   return m.report ? `<a class="report-link" href="${esc(m.report)}" target="_blank" rel="noopener" title="Ask for it to be added">${esc(m.report_label || 'Report it')}</a>` : '';
 }
 
-async function pickMapping(rowId, name, game) {
+function pickMapping({map: rowId, name, game, number, set}) {
   const dlg = document.createElement('dialog');
-  dlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button><h3>Match to a card</h3>
-    <div class="row"><input id="mq" value="${esc(name)}" size="30"><button id="mgo">Search</button></div>
-    <div class="results" id="mres"></div>`;
+  dlg.className = 'match-dialog';
+  const keep = number ? `Keep #${number}` : 'Keep your collection details';
+  dlg.innerHTML = `<button type="button" class="dialog-x" title="Close" aria-label="Close">×</button>
+    <h3>Match to a card</h3>
+    <p class="muted">${esc([name, set, number && '#' + number].filter(Boolean).join(' · '))}</p>
+    <p>Pick an equivalent printing. Your recorded number stays the same.</p>
+    <form class="row">
+      <label>Card name <input name="card" required value="${esc(name)}" size="18"></label>
+      ${gameOf(game).attack_search ? '<label>Attack name <input name="attack" placeholder="Optional" size="18"></label>' : ''}
+      <button class="primary">Search</button>
+    </form>
+    <div class="row match-pages">
+      <button id="previous">Previous</button>
+      <label>Page <select id="page"></select></label>
+      <button id="next">Next</button>
+      <span class="muted" role="status"></span>
+    </div>
+    <div class="results browse"></div>`;
+  const form = dlg.querySelector('form'), grid = dlg.querySelector('.results');
+  const previous = dlg.querySelector('#previous'), next = dlg.querySelector('#next');
+  const page = dlg.querySelector('#page'), status = dlg.querySelector('[role=status]');
+  const size = 12;
+  let rows = [], request = 0, saving = false;
+  function draw(index) {
+    const start = index * size;
+    page.value = String(index);
+    previous.disabled = index <= 0;
+    next.disabled = start + size >= rows.length;
+    page.disabled = rows.length <= size;
+    status.textContent = rows.length ? `${start + 1}–${Math.min(rows.length, start + size)} of ${rows.length}` : 'No matches.';
+    grid.innerHTML = rows.slice(start, start + size).map(c => cardTile(c, 'pick')).join('');
+    grid.scrollTop = 0;
+  }
+  previous.onclick = () => draw(Number(page.value) - 1);
+  next.onclick = () => draw(Number(page.value) + 1);
+  page.onchange = () => draw(Number(page.value));
+  async function search() {
+    const mine = ++request;
+    const q = form.elements.card.value.trim();
+    const attack = form.elements.attack?.value.trim() || '';
+    rows = [];
+    page.replaceChildren();
+    draw(0);
+    status.textContent = q ? 'Searching…' : 'Enter a card name.';
+    if (!q) return;
+    try {
+      const found = await api(`/api/games/${encodeURIComponent(game)}/matches?` + new URLSearchParams({q, attack}));
+      if (mine !== request || !dlg.open) return;
+      rows = found;
+      for (let i = 0; i < rows.length / size; i++) page.add(new Option(i + 1, i));
+      draw(0);
+    } catch (error) {
+      if (mine === request) status.textContent = error.message;
+    }
+  }
+  async function pick(id) {
+    if (saving || !dlg.open) return;
+    saving = true;
+    try {
+      await api(`/api/collection/${rowId}/mapping`, { method: 'PUT', body: { card_id: id } });
+      dlg.close();
+      renderCollection();
+    } catch (error) {
+      status.textContent = error.message;
+      saving = false;
+    }
+  }
+  form.onsubmit = event => { event.preventDefault(); search(); };
+  grid.onclick = event => {
+    const tile = event.target.closest('.card');
+    if (!tile) return;
+    if (event.target.closest('[data-action="pick"]')) return pick(tile.dataset.id);
+    const list = rows.map(c => ({game, id: c.id}));
+    showCard(game, tile.dataset.id, {
+      list, chins: false, actions: item => [{id: item.id, label: 'Pick this printing', note: keep, primary: true}],
+      onAction: pick,
+    }).catch(error => { status.textContent = error.message; });
+  };
+  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
   document.body.appendChild(dlg);
   dlg.addEventListener('close', () => dlg.remove());
-  const run = async () => {
-    const rows = await api(`/api/games/${encodeURIComponent(game)}/search?q=${encodeURIComponent(dlg.querySelector('#mq').value)}`);
-    dlg.querySelector('#mres').innerHTML = rows.map((c) => cardTile(c, 'pick')).join('') || '<p class="muted">No matches.</p>';
-  };
-  dlg.querySelector('#mgo').onclick = run;
-  dlg.querySelector('.dialog-x').onclick = () => dlg.close();
-  dlg.querySelector('#mres').onclick = async (e) => {
-    const b = e.target.closest('[data-action="pick"]');
-    if (!b) return;
-    await api(`/api/collection/${rowId}/mapping`, { method: 'PUT', body: { card_id: b.dataset.id } });
-    dlg.close();
-    renderCollection();
-  };
   dlg.showModal();
-  run();
+  search();
 }
 
 // --- Settings ------------------------------------------------------------------------

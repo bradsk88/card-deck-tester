@@ -138,3 +138,18 @@ def test_a_card_synced_from_cardhub_is_described_as_cardhub_has_it(hub):
     asyncio.run(collection.adjust_cardhub(Gardens(), "g-7", 1))
     assert (sent[0]["set_name"], sent[0]["card_number"], sent[0]["garden_id"]) == ("Spring", "007", "g-7")
     assert [(r["card_id"], r["quantity"]) for r in stored()] == [("g-7", 2)]
+
+
+def test_manual_equivalent_survives_sync_and_keeps_printed_number(hub):
+    g = Gardens()
+    original = row(1, card_number="PR-007/99")
+    asyncio.run(collection.store_cardhub_row("http://hub", g, original, None))
+    before = collection.rows()[0]
+    collection.set_mapping(before["id"], "g-12")
+    for previous in (before, collection.rows()[0]):
+        asyncio.run(collection.store_cardhub_row("http://hub", g, {**original, "quantity": 2}, previous))
+        saved = collection.rows()[0]
+        assert (saved["card_id"], saved["card_number"], saved["quantity"]) == ("g-12", "PR-007/99", 2)
+    asyncio.run(collection.store_cardhub_row("http://hub", g, row(2, card_number="8", garden_id="g-8"), saved))
+    changed = collection.rows()[0]
+    assert (changed["card_id"], changed["card_number"], changed["manual_match"]) == ("g-8", "8", 0)
