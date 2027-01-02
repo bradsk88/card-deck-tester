@@ -102,7 +102,7 @@ INSERT INTO data_version (n) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM data_versi
 # only while data_version is what it was. An update counts only if a value changed, other than these columns no check
 # reads: the card sync on each open rewrites every collection row with a new synced_at
 CHECKED_TABLES = {"decks": {"updated_at", "source_updated_at", "publish_note", "import_note"},
-                  "deck_cards": set(), "collection": {"synced_at"}, "outbox": set()}
+                  "deck_cards": set(), "collection": {"synced_at", "added_at"}, "outbox": set()}
 
 
 def make_triggers(conn):
@@ -148,6 +148,7 @@ MIGRATIONS = [  # (table, column, definition) added to databases made before the
     # the main deck of the alternates group this deck is in (decks built one at a time, cards moved between them);
     # NULL = a main, or in no group
     ("decks", "alternate_of", "INTEGER REFERENCES decks(id) ON DELETE SET NULL"),
+    ("collection", "added_at", "TEXT"),      # when the card was added to the source's collection (card-hub created_at)
 ]
 
 

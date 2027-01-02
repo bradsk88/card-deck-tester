@@ -208,3 +208,26 @@ async def sync_writes_only_changes(conn, monkeypatch):
     assert len(got) == 122 and "10" not in got
     assert got["105"] == ("g-2", 3, None) and got["199"] == ("g-2", 1, "http://hub/images/bramble.jpg")
     assert got["300"] == ("g-1", 1, None)
+
+
+def test_a_sync_keeps_when_each_card_was_added(conn, monkeypatch):
+    asyncio.run(sync_keeps_added_dates(conn, monkeypatch))
+
+
+async def sync_keeps_added_dates(conn, monkeypatch):
+    """Each row keeps card-hub's created_at, for the collection's Added sort; rows synced before dates were kept get
+    theirs at the next sync, and that leaves the kept deck checks kept (no check reads it)."""
+    gardens_game()
+    Hub(monkeypatch, HUB_CARDS, [])
+    await collection.sync_cardhub(decks=False)
+    with conn() as c:
+        assert [r[0] for r in c.execute("SELECT added_at FROM collection")] == [None, None]
+
+    before = db.data_version()
+    dated = [{**c, "created_at": f"2026-12-0{i} 10:00:00"} for i, c in enumerate(HUB_CARDS, 1)]
+    Hub(monkeypatch, dated, [])
+    await collection.sync_cardhub(decks=False)
+    with conn() as c:
+        got = {r["source_id"]: r["added_at"] for r in c.execute("SELECT * FROM collection")}
+    assert got == {"10": "2026-12-01 10:00:00", "13": "2026-12-02 10:00:00"}
+    assert db.data_version() == before

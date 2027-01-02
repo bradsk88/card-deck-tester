@@ -198,14 +198,15 @@ async def sync_cards(url, token, claims, progress):
 
 
 # A card-hub row's columns as cardhub_values gives them (source_id second), and how they are written
-STORED = ("game", "source_game", "card_id", "name", "set_name", "card_number", "quantity", "status", "image")
+STORED = ("game", "source_game", "card_id", "name", "set_name", "card_number", "quantity", "status", "image",
+          "added_at")
 UPSERT = """INSERT INTO collection (game, source, source_id, source_game, card_id, name, set_name, card_number, quantity,
-              status, image, synced_at)
-            VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+              status, image, added_at, synced_at)
+            VALUES (?, 'cardhub', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
             ON CONFLICT(source, source_id) DO UPDATE SET game = excluded.game, source_game = excluded.source_game,
               card_id = excluded.card_id, name = excluded.name, set_name = excluded.set_name,
               card_number = excluded.card_number, quantity = excluded.quantity, status = excluded.status,
-              image = excluded.image, synced_at = excluded.synced_at"""
+              image = excluded.image, added_at = excluded.added_at, synced_at = excluded.synced_at"""
 
 
 async def store_cardhub_row(url, g, c, prev):
@@ -234,7 +235,7 @@ async def cardhub_values(url, g, c, prev):
     else:
         card_id = await g.resolve(name, set_name, number)
     return (key, str(c["id"]), c.get("sport_or_game"), card_id, name, set_name, number, c.get("quantity") or 1,
-            c.get("status", "owned"), image)
+            c.get("status", "owned"), image, c.get("created_at"))
 
 
 class CardhubDown(Exception):
