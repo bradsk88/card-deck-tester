@@ -77,6 +77,41 @@ const gapsHtml = (cards, gaps) => [...new Map(cards.map((c) => [c.id, c])).value
 // `replace`: the other way round: one copy of the card comes out of the deck and other cards go in its place in turn
 // (from the collection: what the deck's checks suggest, another copy of a deck card, support cards it lacks)
 const REPLACE_CANDIDATES = 16;     // Replace's 'Cards to try' to start with
+// A trial's swap made in the deck: one copy of each card out, one of each card in (a line comes in whole), by the deck's
+// own card edits, so its history keeps the list from before (edits minutes apart are one version)
+async function makeSwap(deckId, sw) {
+  const have = new Map((await api(`/api/decks/${deckId}`)).cards.map((c) => [c.id, c.quantity]));
+  const want = new Map(have);
+  for (const c of sw.outs) want.set(c.id, (want.get(c.id) || 0) - 1);
+  for (const c of sw.ins) want.set(c.id, (want.get(c.id) || 0) + 1);
+  for (const [id, quantity] of want) {
+    if (quantity !== have.get(id)) await api(`/api/decks/${deckId}/cards`, { method: 'PUT', body: { card_id: id, quantity } });
+  }
+}
+
+// The "Make this swap" button for a result (primary when the swap won by more than luck), and what it does: the swap
+// made, then "Swapped ✓" and a link to the deck; a deck page showing that deck is drawn again once the dialog closes
+// (drawing a page closes every dialog)
+const swapButton = (deckName, sw, call) => `<button type="button" class="make-swap${call === 'good' ? ' primary' : ''}"
+  title="In ${esc(sw.ins.map((c) => c.name).join(' + '))}, out ${esc(sw.outs.map((c) => c.name).join(' + '))}, in ${esc(deckName)}">Make this swap</button> `;
+function wireSwap(dlg, deckId, sw) {
+  const b = dlg.querySelector('.make-swap');
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await makeSwap(deckId, sw);
+    } catch (err) {
+      b.disabled = false;
+      b.insertAdjacentHTML('afterend', `<span class="muted"> ${esc(err.message)}</span>`);
+      return;
+    }
+    b.textContent = 'Swapped ✓';
+    b.insertAdjacentHTML('afterend', ` <a href="#/deck/${deckId}">Open deck</a> `);
+    b.nextElementSibling.onclick = () => dlg.close();
+    dlg.addEventListener('close', () => { if (new RegExp(`^#/deck/${deckId}(/|$)`).test(location.hash)) route(); });
+  };
+}
+
 async function showTrial(game, card, deckId, { replace = false } = {}) {
   const decks = (await api('/api/decks')).filter((d) => d.game === game && d.card_count);
   if (!decks.length) throw new Error('Make a deck first: a trial swaps this card into one of your decks.');
@@ -377,8 +412,9 @@ async function showTrial(game, card, deckId, { replace = false } = {}) {
       if (!live()) return;
       out.querySelector('.tr-result').innerHTML = `${warn}${gapWarn}${verdict}${each}${rechecked}${avg}${least}
         <details class="trial-all"><summary>Every swap, best first</summary><ol class="trial-list">${results.map(row).join('')}</ol></details>
-        <div class="dialog-actions"><button type="button" id="trAgain">Change and run again</button>${replace
+        <div class="dialog-actions">${swapButton(nameOf(deck), best, call)}<button type="button" id="trAgain">Change and run again</button>${replace
           ? ` <button type="button" id="trMore" title="${$('#trK').value} more cards from your collection, picked at random, none tried yet">Try more cards</button>` : ''}</div>`;
+      wireSwap(dlg, deck, best);
       out.querySelector('#trAgain').onclick = () => { run++; out.innerHTML = ''; $('.trial-setup').hidden = false; };
       if (replace) out.querySelector('#trMore').onclick = () => runTrial(true);
     } catch (err) {
@@ -526,6 +562,9 @@ async function showBestDeck(game, card) {
         ? `<p class="trial-verdict bad">✖ No deck is better with ${esc(card.name)}: even the best, ${esc(top.d.name)} in place of ${outText}, won ${top.best2.wins[0]} of ${TRIAL_RECHECK_GAMES} against ${top.base2.wins[0]} as it is.</p>`
         : `<p class="trial-verdict even">Inconclusive: the most gain, ${esc(top.d.name)} in place of ${outText} (${top.best2.wins[0]} of ${TRIAL_RECHECK_GAMES} against ${top.base2.wins[0]} as it is), is within ${LAB_BAND}, which can be luck.</p>`;
     out.querySelector('.best-result').insertAdjacentHTML('afterbegin', gapsHtml([card], await battleGaps(game, [card])));
+    const topSwap = { outs: top.best.outs, ins: top.line };
+    out.querySelector('.best-result').insertAdjacentHTML('beforeend', `<div class="dialog-actions">${swapButton(top.d.name, topSwap, top.call)}</div>`);
+    wireSwap(dlg, top.d.id, topSwap);
   };
   dlg.showModal();
 }
