@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS lab_seeds (
   UNIQUE(game, card_id)
 );
 
+CREATE TABLE IF NOT EXISTS lab_push (
+  endpoint TEXT PRIMARY KEY,
+  keys TEXT NOT NULL,
+  last_id INTEGER NOT NULL,
+  retry_after INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS lab_discoveries (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   game TEXT NOT NULL,

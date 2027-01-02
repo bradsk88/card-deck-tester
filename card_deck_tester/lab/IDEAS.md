@@ -64,5 +64,10 @@ one priority trial in both modes. Priority work survives restarts and waits
 for a complete active deck. It leaves the regular schedule unchanged.
 
 Enable desktop notifications under Settings → Labs on HTTPS or localhost.
-The preference is local to that browser. Keep a tab open for alerts. The app
-checks for new feed entries every 15 seconds and catches up when reopened.
+Each browser opts in separately. Web Push works with the app tab closed.
+The server needs outbound HTTPS to the browser push service. Use an HTTPS
+reverse proxy for LAN access. The app itself can stay private. Set VAPID_SUBJECT
+to an operator mailto address or HTTPS origin without a path to override the project URL.
+Keep the SQLite database and backups private. They contain the server signing
+key and browser subscriptions. If push setup fails, open tabs check every
+15 seconds. Reload to retry setup. Settings shows the current delivery mode.
