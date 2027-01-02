@@ -1,4 +1,4 @@
-.labs-settings, .labs-status { background: linear-gradient(110deg,var(--lab-tint),transparent),var(--panel); border-left: 4px solid var(--lab); }
+.labs-settings, .labs-status, .labs-invite { background: linear-gradient(110deg,var(--lab-tint),transparent),var(--panel); border-left: 4px solid var(--lab); }
 .labs-settings { max-width:560px; margin-bottom:12px; }
 .labs-settings h2, .labs-story h2 { margin:0 0 6px; }
 .labs-settings .primary, .labs-page .primary { background:var(--lab-deep); border-color:var(--lab); color:white; }
@@ -7,6 +7,9 @@
 .labs-page > .row h2 { margin:0 auto 0 0; }
 .labs-page .lab-icon, .labs-settings .lab-icon { width:22px; height:22px; color:var(--lab); }
 .labs-status { line-height:1.75; }
+.labs-invite { margin-top:16px; gap:12px; }
+.labs-invite > div { flex:1 1 320px; }
+.labs-invite strong { display:block; margin-bottom:4px; font-size:16px; }
 .labs-feed { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr)); align-items:start; gap:16px; margin-top:18px; }
 .labs-story { min-width:0; overflow-wrap:anywhere; padding:18px; }
 .labs-mode { background:var(--lab-tint); color:#d7bcff; font-weight:600; padding:4px 10px; border-radius:16px; }

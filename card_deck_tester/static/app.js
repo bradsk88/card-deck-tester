@@ -1696,7 +1696,8 @@ async function route() {
 }
 
 window.addEventListener('hashchange', route);
-api('/api/games').then((g) => { GAMES = g; }).catch(() => {}).finally(route);
+const gamesReady = api('/api/games').then(games => { GAMES = games; }).catch(() => {});
+document.addEventListener('DOMContentLoaded', () => gamesReady.then(route), { once: true });
 
 // The nav badge: card - / + changes waiting for card-hub (it was down); red when card-hub refused one
 async function refreshOutbox() {

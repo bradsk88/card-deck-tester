@@ -88,6 +88,7 @@ async function renderLabs() {
     <div class="labs-feed"></div></section>`;
   page.addEventListener('error', event => { if (event.target.matches?.('.labs-lead img')) event.target.hidden = true; }, true);
   const status = page.querySelector('[role=status]'), run = page.querySelector('button'), feed = page.querySelector('.labs-feed');
+  inviteLabsNotifications(page);
   let timer;
   async function refresh() {
     clearTimeout(timer);
