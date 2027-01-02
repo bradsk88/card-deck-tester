@@ -60,7 +60,8 @@ async def build_deck(game, card, others, include_in_use=True, share=None, suppor
     return await build_from_rows(game, [(card, 1)], others, include_in_use, share, support, favour)
 
 
-async def build_from_rows(game, starters, others, include_in_use, share, support, favour):
+async def build_from_rows(game, starters, others, include_in_use, share, support, favour,
+                          unlimited_basics=True):
     """Build around (Card, quantity) starters, keeping their copies even if unowned.
 
     Cover prerequisite lines and explicit needs, then weight resources by cost
@@ -80,6 +81,14 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
         cards[card.id] = card
         rules[card.id] = await game.rules_for(card)
     deck, order, steps = {}, [], []
+    unlimited = unlimited_basics and game.basic_resource_label
+    basic_ids = set()
+
+    def held_cards():
+        return [cards[cid] for cid in deck]
+
+    def support_fit(c):
+        return game.support_fit(c, held_cards())
 
     def total():
         return sum(deck.values())
@@ -91,7 +100,9 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
             return False
         if cap is not None and sum(q for cid, q in deck.items() if cards[cid].name == c.name) >= cap:
             return False
-        if not kept and n >= avail.get(c.id, 0):
+        if not kept and c.id not in basic_ids and n >= avail.get(c.id, 0):
+            return False
+        if not kept and is_support(rules[c.id]) and support_fit(c) is None:
             return False
         for req in rules[c.id].requirements:   # a ratio requirement: no more copies than what its first route names
             if kept:
@@ -113,6 +124,8 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
         if c.id not in deck:
             order.append(c.id)
         deck[c.id] = deck.get(c.id, 0) + 1
+        if not kept and is_support(rules[c.id]) and not reason.startswith("Needed for "):
+            reason = support_fit(c)[1] or reason
         steps.append((c, reason))
         return True
 
@@ -163,7 +176,8 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
     providers = [c for c in pool.values() if rules[c.id].provides]
 
     def own_kinds(c):   # a card's own kinds that some resource card provides
-        return {k for k in game.card_kinds(c) or () if any(k in rules[p.id].provides.resources for p in providers)}
+        return {k for k in game.card_kinds(c) or ()
+                if (unlimited and k in game.basic_resource_kinds) or any(k in rules[p.id].provides.resources for p in providers)}
     if not kinds:
         kinds = set().union(*(own_kinds(c) for c, _ in starters))
         if not kinds:
@@ -175,14 +189,33 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
             return not kinds or r.provides.resources <= kinds
         return fits_kinds(game, c, r, kinds)
 
-    def seed_resources():   # one of each resource the deck uses, so the checks rank what it can pay for first
+    async def prepare_basics():
+        if not unlimited:
+            return
+        for res in sorted(kinds):
+            matches = [c for c in cards.values() if game.is_basic_resource(c)
+                       and rules[c.id].provides and res in rules[c.id].provides.resources]
+            if matches:
+                c = max(matches, key=lambda x: (avail.get(x.id, 0), owned_qty.get(x.id, 0)))
+            else:
+                c = await game.basic_resource(res)
+                if not c or not game.is_basic_resource(c):
+                    continue
+                cards[c.id] = c
+                rules[c.id] = await game.rules_for(c)
+            basic_ids.add(c.id)
+            if c not in providers:
+                providers.append(c)
+
+    async def seed_resources():
+        await prepare_basics()
         for res in sorted(kinds):
             if not any(rules[cid].provides and res in rules[cid].provides.resources for cid in deck):
                 for c in sorted((p for p in providers if res in rules[p.id].provides.resources and on_kind(p)),
                                 key=lambda p: (copy_cap(limits, p) is not None, -avail.get(p.id, 0))):
                     if add(c, f"{game.resource_label(res)} for the deck's costs"):
                         break
-    seed_resources()
+    await seed_resources()
     # 2. Resource cards first, for the line's costs, most-needed resource first (its own kinds if its costs name none)
     goal = round(size * (share if share is not None else MIN_RESOURCE_SHARE))
     have = lambda: sum(q for cid, q in deck.items() if rules[cid].provides)
@@ -218,7 +251,7 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
     # 3. The collection's best suggestions for the deck so far, one copy each
     owned = [(c, rules[c.id]) for c in pool.values()]
 
-    def take_suggestions(distinct):
+    async def take_suggestions(distinct):
         while len(deck) < distinct and total() < size:
             entries = [(cards[cid], q, rules[cid]) for cid, q in deck.items()]
             sugg = check(entries, limits, avail, owned, game.resource_label, game.sections, game.any_resource,
@@ -229,11 +262,11 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
                     if not kinds:
                         kinds.update(*(cost.resources for x in line for cost in rules[x.id].costs))
                         kinds.update(*([] if kinds else map(own_kinds, line)))
-                        seed_resources()
+                        await seed_resources()
                     break
             else:
                 return
-    take_suggestions(round(size * SUGGESTED_SHARE))
+    await take_suggestions(round(size * SUGGESTED_SHARE))
     need = add_resources()   # a deck whose resources only its suggestions named gets them now
     def meets(c):
         held = [cards[cid] for cid, q in deck.items() for _ in range(q)]
@@ -243,10 +276,19 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
     favour = favour or {}
     goal_s = round(size * (support if support is not None else 1 / 3))
     held_s = lambda: sum(q for cid, q in deck.items() if is_support(rules[cid]))
-    picks = sorted((c for c in pool.values() if is_support(rules[c.id]) and meets(c) and on_kind(c)),
-                   key=lambda c: (-favour.get(c.id, 0), -avail.get(c.id, 0), c.name))
-    for c in picks:   # every copy of one before the next: 3 of a draw card win more than 1 each of 3 cards
-        while held_s() < goal_s and add(c, f"{game.support_label} for the deck"):
+    fits_deck = {c.id: support_fit(c) for c in pool.values()
+                 if is_support(rules[c.id]) and meets(c) and on_kind(c)}
+    picks = [pool[cid] for cid, fit in fits_deck.items() if fit is not None]
+    picks.sort(key=lambda c: (-fits_deck[c.id][0], -favour.get(c.id, 0), -avail[c.id], c.name))
+    for c in picks:
+        if held_s() >= goal_s:
+            break
+        reason = f"{game.support_label} for the deck"
+        if game.basic_resource_label:
+            uses = favour.get(c.id, 0)
+            reason = (f"Used in {uses} other active deck{'s' if uses != 1 else ''}" if uses
+                      else f"Fills a support slot · {avail[c.id]} available")
+        while held_s() < goal_s and add(c, reason):
             pass
     # 4. More copies of the deck's cards, in the order they came in; still short, more suggestions and copies
     def more_copies():
@@ -258,7 +300,7 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
                     grew = True
     more_copies()
     if total() < size:
-        take_suggestions(size)
+        await take_suggestions(size)
         more_copies()
     # Still short: other owned cards the deck's resources suit (ones with no cost first), as many copies as fit, each
     # with what it needs first (its line); one whose needs the collection can't meet stays out
@@ -272,4 +314,5 @@ async def build_from_rows(game, starters, others, include_in_use, share, support
             continue
         while add_line(line, lambda x: "Fits the deck's resources" if x.id == c.id else f"Needed for {c.name}"):
             pass   # each further copy with another of what it needs, while owned
-    return {"cards": [(cards[cid], deck[cid]) for cid in order], "steps": steps, "size": size, "short": size - total()}
+    basic_stock = {cid: owned_qty.get(cid, 0) for cid in basic_ids}
+    return {"basic_stock": basic_stock, "cards": [(cards[cid], deck[cid]) for cid in order], "steps": steps, "size": size, "short": size - total()}

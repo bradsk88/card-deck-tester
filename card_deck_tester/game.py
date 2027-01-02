@@ -62,6 +62,20 @@ class Game:
     def resource_label(self, resource):
         return resource
 
+    basic_resource_label = None
+    basic_resource_kinds = frozenset()
+
+    def is_basic_resource(self, card):
+        return False
+
+    async def basic_resource(self, kind):
+        """A default printing when the collection has no basic resource of this kind."""
+        return None
+
+    def support_fit(self, card, deck):
+        """Priority and reason for a support card, or None if it lacks a target."""
+        return 0, ""
+
     def card_kinds(self, card):
         """The resource kinds `card` itself belongs to, for Deck Lab to keep a deck to its resources: a set (empty: it
         fits any deck), or None if the game doesn't say (the card's costs decide)."""

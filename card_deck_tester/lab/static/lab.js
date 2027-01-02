@@ -636,6 +636,8 @@ async function showBuildDeck(game, source, { fromDeck = false } = {}) {
     : `Builds a deck around ${esc(source.name)} from your collection.`;
   const battles = gameOf(game).battles;
   const inUse0 = localStorage.getItem('labBuildInUse') !== '0';
+  const basicLabel = gameOf(game).basic_resource_label;
+  const unlimited = localStorage.getItem('labUnlimitedBasics') !== '0';
   const r0 = Number(localStorage.getItem('labBuildRounds')) || 8;
   const dlg = document.createElement('dialog');
   dlg.className = 'build-dialog lab-dialog high-risk';
@@ -646,6 +648,7 @@ async function showBuildDeck(game, source, { fromDeck = false } = {}) {
       <p class="muted">${intro} ${battles ? 'Test battles help refine the picks. ' : ''}Review the result before creating a draft.</p>
       ${battles ? `<label>Rounds <input type="range" id="bThorough" min="1" max="${Math.max(r0, 20)}" value="${r0}"> <b id="bThoroughOut"></b></label>
       <p class="trial-warn build-eta" hidden></p>` : ''}
+      ${basicLabel ? `<label><input type="checkbox" id="bBasics" ${unlimited ? 'checked' : ''}> Assume unlimited ${esc(basicLabel)}</label>` : ''}
       <label><input type="checkbox" id="bInUse" ${inUse0 ? 'checked' : ''}> Use cards already in your other decks</label>
       <div class="dialog-actions"><button type="button" class="primary" id="bRun">Build the deck</button></div>
     </div>
@@ -706,7 +709,7 @@ async function showBuildDeck(game, source, { fromDeck = false } = {}) {
         <span class="pair-or">or</span>
         <button type="button" class="pair-side${picks[at] === 'swap' ? ' chosen' : ''}" data-pick="swap">
           <span class="pair-cards">${pairPic(pr.c)}</span>
-          <b>${esc(pr.c.name)}</b><span class="muted">${rest.length ? `With ${rest.map(esc).join(' and ')}, i` : 'I'}n its place</span>${usedLines(pr.ins)}</button>
+          <b>${esc(pr.c.name)}</b><span class="muted">${rest.length ? `With ${rest.map(esc).join(' and ')}, i` : 'I'}n its place · ${esc(pr.c.reason)}</span>${usedLines(pr.ins)}</button>
       </div>
       <div class="dialog-actions wiz-nav">${k > 1 ? '<button type="button" data-prev>‹ Previous pair</button>' : '<button type="button" data-go="1">‹ Back to the analysis</button>'}</div>`;
   }
@@ -717,12 +720,16 @@ async function showBuildDeck(game, source, { fromDeck = false } = {}) {
   };
   function showDeck() {
     const { cards, swapped } = deckWith(pairs.length), total = [...cards.values()].reduce((t, x) => t + x.qty, 0);
+    const excess = (id, qty) => {
+      const extra = qty - (built.basic_stock?.[id] ?? qty);
+      return extra > 0 ? ` · ${extra} beyond your collection` : '';
+    };
     const mine = new Map();
-    for (const i of swapped) for (const x of pairs[i].ins) mine.set(x.id, `Your pick, in place of ${pairs[i].outs.map((o) => `one ${o.name}`).join(' and ')}`);
+    for (const i of swapped) for (const x of pairs[i].ins) mine.set(x.id, `${x.id === pairs[i].c.id ? pairs[i].c.reason + " · " : ""}Your pick, in place of ${pairs[i].outs.map((o) => `one ${o.name}`).join(' and ')}`);
     $d('.wiz-3').innerHTML = `<p class="muted"><b>${esc(built.name)}</b> · ${total} of ${built.size} cards${swapped.length ? ` · ${swapped.length} of your picks in it` : ''}</p>
       ${total < built.size ? `<p class="trial-warn">⚠ ${built.size - total} short: your collection has nothing more that fits${localStorage.getItem('labBuildInUse') !== '0' ? '' : ' and is free'}. Create makes it as it is.</p>` : ''}
       ${built.issues.map((i) => `<p class="trial-warn">⚠ ${esc(i.message)}</p>`).join('')}
-      <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile" data-gap-card="${esc(x.id)}">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}</div>${wantMark(x)}</div>`).join('')}</div>
+      <div class="results build-tiles">${[...cards.values()].map(({ card: x, qty }) => `<div class="build-tile" data-gap-card="${esc(x.id)}">${cardTile(x)}<div class="build-why"><b>${qty}×</b> ${esc(mine.get(x.id) || why.get(x.id) || '')}${excess(x.id, qty)}</div>${wantMark(x)}</div>`).join('')}</div>
       <div class="wiz-foot"><button type="button" data-go="2">‹ Back</button><button type="button" class="primary" id="bCreate">Create</button></div>`;
     // A card whose effects test battles don't all play: the rounds may have undersold it
     const shown = [...cards.values()].map(({ card: x }) => x);
@@ -768,6 +775,8 @@ async function showBuildDeck(game, source, { fromDeck = false } = {}) {
 
   $d('#bRun').onclick = async () => {
     const inUse = $d('#bInUse').checked;
+    const unlimitedBasics = !!$d('#bBasics')?.checked;
+    if (basicLabel) localStorage.setItem('labUnlimitedBasics', unlimitedBasics ? '1' : '0');
     const rounds = battles ? Number($d('#bThorough').value) : 0;
     localStorage.setItem('labBuildInUse', inUse ? '1' : '0');
     if (battles) localStorage.setItem('labBuildRounds', rounds);
@@ -778,7 +787,7 @@ async function showBuildDeck(game, source, { fromDeck = false } = {}) {
         <span class="best-what muted">Waiting</span><span class="best-gain"></span><div class="tr-progress"><i></i></div></li>`).join('')}</ol>
       ${rounds ? '<div class="wiz-foot wiz-foot-one"><button type="button" id="bStop">Stop and keep the deck so far</button></div>' : ''}`;
     try {
-      built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { ...target, include_in_use: inUse } });
+      built = await api(`/api/games/${encodeURIComponent(game)}/lab-build`, { method: 'POST', body: { ...target, include_in_use: inUse, unlimited_basics: unlimitedBasics } });
     } catch (err) { out.innerHTML = `<p class="trial-warn">⚠ ${esc(err.message)}</p>`; return; }
     if (stop) return;
     const head = out.querySelector('.build-head');
@@ -861,7 +870,7 @@ async function showBuildDeck(game, source, { fromDeck = false } = {}) {
           await api(`/api/decks/${built.deck_id}/lab-swap`, { method: 'POST', body: { outs: best.outs.map((x) => x.id), ins } });
           alone = null;   // the deck changed: what it misses least is measured again
           kept.push({ r, c, outs: best.outs });
-          c.line.forEach((x) => why.set(x.id, `Round ${r}: ${k > 1 ? `the ${c.name} line ` : ''}in place of ${best.outs.map((o) => `one ${o.name}`).join(' and ')}`));
+          c.line.forEach((x) => why.set(x.id, `${x.id === c.id ? c.reason + " · " : ""}Round ${r}: ${k > 1 ? `the ${c.name} line ` : ''}in place of ${best.outs.map((o) => `one ${o.name}`).join(' and ')}`));
           what.innerHTML = `✔ Kept: ${esc(c.name)} in place of ${outText}<span class="muted"> · ${esc(top)} played in ${played} of ${TRIAL_RECHECK_GAMES}</span>`;
         } else {
           if (played && gain >= -LAB_BAND) pairs.push({ r, c, gain, outs: best.outs, ins: c.line.map((x, i) => (i === k - 1 ? c : x)) });

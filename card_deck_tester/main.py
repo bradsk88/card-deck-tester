@@ -99,6 +99,7 @@ def list_games():
     return [{"key": g.key, "label": g.label, "sections": [{"key": s.key, "label": s.label} for s in g.sections],
              "unpaid_label": g.unpaid_label, "variant_word": g.variant_word, "battles": bool(g.battle_zones),
              "measure": g.measure, "solo": plays_solo(g), "deck_size": deck_size(g.limits),
+             "basic_resource_label": g.basic_resource_label,
              "sorts": [dataclasses.asdict(s) for s in g.sorts], "groups": [dataclasses.asdict(x) for x in g.groups]}
             for g in games.games().values()]
 

@@ -120,6 +120,7 @@ async def trial_opponents(deck_id, game):
 class BuildRequest(BaseModel):
     card_id: str | None = None
     source_deck_id: int | None = None
+    unlimited_basics: bool = True
     include_in_use: bool = True   # use copies other active decks already hold
 
 
@@ -164,7 +165,7 @@ async def lab_build(game_key: str, req: BuildRequest):
             favour[c.id] = favour.get(c.id, 0) + 1
     try:
         built = await build_from_rows(g, starters, others, req.include_in_use,
-                                      resource_share(decks), support_share(decks), favour)
+                                      resource_share(decks), support_share(decks), favour, req.unlimited_basics)
     except StarterLimitError as exc:
         raise HTTPException(400, str(exc)) from exc
     with db.connect() as conn:
@@ -183,7 +184,7 @@ async def lab_build(game_key: str, req: BuildRequest):
     if req.source_deck_id is not None:
         opponents = [i for i in await trial_opponents(deck_id, g.key) if i != req.source_deck_id]
     return {"deck_id": deck_id, "name": name, "opponents": opponents, "size": built["size"], "short": built["short"], "ok": checked["ok"],
-            "kept": list(dict.fromkeys(kept)),
+            "kept": list(dict.fromkeys(kept)), "basic_stock": built["basic_stock"],
             # errors, and what the card built around still wants (e.g. cards its attack counts, none owned)
             "issues": [i for i in checked["issues"] if (i["level"] == "error" and i["message"] not in sized)
                        or (i["rule"] == "want" and starter_ids.intersection(i["cards"]))],
@@ -258,13 +259,20 @@ async def lab_candidates(deck_id: int, include_in_use: bool = True, limit: int =
             out.append({"id": c.id, "name": c.name, "image": c.image, "reason": f"Another copy ({q} in the deck)",
                         "line": [{"id": c.id, "name": c.name}]})
     # Support cards (no cost, no resource) the deck lacks: no check suggests one, so a round would never try them;
-    # a quarter of the round's places, the most owned first
+    # a quarter of the round's places, ranked by fit and then availability
     listed = {x["id"] for x in out} | {c.id for c, _ in rows}
     pool = await g.get_cards([cid for cid in owned if cid not in listed and free(cid) > 0])
     prules = {cid: await g.rules_for(c) for cid, c in pool.items()}
-    support = sorted((c for c in pool.values() if is_support(prules[c.id]) and not prules[c.id].requirements),
-                     key=lambda c: (-free(c.id), c.name))
-    support = [{"id": c.id, "name": c.name, "image": c.image, "reason": f"{g.support_label} not in the deck",
+    held = [c for c, _ in rows]
+    fits = {cid: g.support_fit(c, held) for cid, c in {**cands, **pool, **{c.id: c for c in held}}.items()}
+    out = [x for x in out if fits.get(x["id"]) is not None]
+    for x in out:
+        x["reason"] = fits[x["id"]][1] or x["reason"]
+    support = [c for c in pool.values() if is_support(prules[c.id])
+               and not prules[c.id].requirements and fits[c.id] is not None]
+    support.sort(key=lambda c: (-fits[c.id][0], -free(c.id), c.name))
+    support = [{"id": c.id, "name": c.name, "image": c.image,
+                "reason": fits[c.id][1] or f"{g.support_label} not in the deck",
                 "line": [{"id": c.id, "name": c.name}]} for c in support][:max(1, limit // 4)]
     limit = max(1, limit)
     out = out[:limit - len(support)] + support if support else out[:limit]
