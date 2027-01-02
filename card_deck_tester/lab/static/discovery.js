@@ -80,10 +80,7 @@ async function renderLabs() {
   const page = pageView();
   page.innerHTML = `<section class="labs-page"><div class="row"><h2>${LAB_ICON}Labs news</h2>
     <a href="#/settings/labs">Schedule</a><button class="primary">Run now</button></div>
-    <p>Each run tests a random build per sharing mode against the same practice target as Analyze.
-    Decks with positive damage at or above 90% of the median for your complete active decks appear here.
-    Either sharing mode also qualifies by beating every comparable active deck.
-    At least one deck must match at least 75% of its type mix, counting copies of typed cards.</p>
+    <p>Labs highlights decks that reach 90% of your active decks’ median damage or beat every active deck with a similar type mix.</p>
     <div role="status" class="panel labs-status">Checking the schedule…</div>
     <div class="labs-feed"></div></section>`;
   page.addEventListener('error', event => { if (event.target.matches?.('.labs-lead img')) event.target.hidden = true; }, true);
