@@ -6,6 +6,7 @@ import logging
 import random
 import statistics
 import time
+from typing import Literal
 from collections import Counter
 from contextlib import asynccontextmanager, suppress
 
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 from .. import battle, collection, db, game as games, main as core
 from ..checks import check_deck
 from ..model import deck_size
+from . import standings
 from .build import StarterLimitError, build_from_rows, resource_share, support_share
 
 GAMES = 40
@@ -130,6 +132,7 @@ def save_result(game, shared, starter, rows, score, benchmarks, seed):
                              "VALUES (?, ?, ?, ?, ?)", (game.key, shared, signature(rows), int(time.time()), json.dumps(result)))
         if not added.rowcount:
             return "Already discovered"
+        standings.enqueue(conn, added.lastrowid)
         return "New discovery · Best in type comparison" if type_win else "New discovery"
 
 
@@ -297,13 +300,13 @@ async def scheduler():
 async def lifespan(app):
     global wake
     wake = asyncio.Event()
-    task = asyncio.create_task(scheduler())
+    tasks = [asyncio.create_task(scheduler()), asyncio.create_task(standings.run())]
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 router = APIRouter(prefix="/api/labs", lifespan=lifespan)
@@ -351,12 +354,8 @@ def alerts(after: int | None = None):
 
 
 @router.get("/news")
-def news():
-    with db.connect() as conn:
-        rows = conn.execute("SELECT id, game, shared, created, result, draft FROM lab_discoveries ORDER BY id DESC LIMIT 50")
-        items = [dict(id=r["id"], game=r["game"], shared=bool(r["shared"]), created=r["created"],
-                      draft=r["draft"], **json.loads(r["result"])) for r in rows]
-    return dict(**schedule(), items=items)
+def news(order: Literal["ranked", "newest"] = "ranked", page: int = 1):
+    return dict(**schedule(), **standings.feed(order, page))
 
 
 @router.post("/news/{item_id}/draft")

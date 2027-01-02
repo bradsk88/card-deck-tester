@@ -61,6 +61,18 @@ CREATE TABLE IF NOT EXISTS lab_discoveries (
   UNIQUE(game, shared, signature)
 );
 
+CREATE TABLE IF NOT EXISTS lab_matchups (
+  first_id INTEGER NOT NULL REFERENCES lab_discoveries(id) ON DELETE CASCADE,
+  second_id INTEGER NOT NULL REFERENCES lab_discoveries(id) ON DELETE CASCADE,
+  first_wins INTEGER,
+  second_wins INTEGER,
+  draws INTEGER,
+  retry_after INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (first_id, second_id),
+  CHECK (first_id < second_id)
+);
+CREATE INDEX IF NOT EXISTS lab_matchups_pending ON lab_matchups(retry_after, second_id, first_id) WHERE draws IS NULL;
+
 CREATE TABLE IF NOT EXISTS deck_cards (
   deck_id INTEGER NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
   card_id TEXT NOT NULL,

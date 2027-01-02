@@ -26,3 +26,8 @@
 .labs-card { padding:5px; }
 .labs-card small { color:var(--muted); }
 @media(max-width:740px) { header, header nav { flex-wrap:wrap; gap:8px; } header nav { display:flex; } header nav a { margin-right:5px; } }
+
+.labs-standings { margin-top:18px; }
+.labs-standings #labsProgress { margin-left:auto; }
+.labs-record { display:flex; align-items:center; flex-wrap:wrap; gap:10px; font-variant-numeric:tabular-nums; background:var(--lab-tint); padding:10px 12px; border-radius:8px; }
+.labs-record strong { color:#d7bcff; font-size:20px; }

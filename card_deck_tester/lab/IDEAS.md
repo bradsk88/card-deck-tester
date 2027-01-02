@@ -77,3 +77,16 @@ to an operator mailto address or HTTPS origin without a path to override the pro
 Keep the SQLite database and backups private. They contain the server signing
 key and browser subscriptions. If push setup fails, open tabs check every
 15 seconds. Reload to retry setup. Settings shows the current delivery mode.
+
+## Discovery standings
+
+Each distinct deck list plays every other discovery in its game, including
+earlier discoveries. Identical lists from both sharing modes share one record.
+Labs plays ten games per seat using the same ten seeds after swapping seats.
+The battle score is wins plus half the draws, divided by games played.
+Ties favor more opponents, then newer discoveries. Until a matchup finishes,
+unranked decks follow ranked ones. Choose Newest to see arrivals first.
+
+The server saves completed series in SQLite and resumes unfinished matchups
+after restart. Failed series retry after an hour. Results use the saved
+discovery lists, unaffected by later edits to a draft or the collection.

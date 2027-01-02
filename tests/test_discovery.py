@@ -260,3 +260,67 @@ def test_without_similar_active_decks_the_overall_target_still_applies(garden, m
     lab.save_result(garden, False, starter, [(starter, 1)], dict(average=40),
                     [dict(name="Other", types={"Water": 1}, average=100)], 42)
     assert not lab.news()["items"]
+
+
+def test_standings_backfill_seat_swap_and_incremental_results(garden, monkeypatch):
+    from card_deck_tester.lab import standings
+
+    def save(cid, shared=False):
+        card = CARDS[cid][0]
+        lab.save_result(garden, shared, card, [(card, 20)], dict(average=100), [dict(average=90)], 7)
+
+    calls = []
+
+    async def simulate(game, decks, names, n, seed):
+        calls.append(([deck[0].id for deck in decks], n, seed))
+        assert all(len(deck) == 20 for deck in decks)
+        return dict(wins=[7, 2] if len(calls) % 2 else [3, 6], draws=1)
+
+    monkeypatch.setattr(lab.battle, "play_many", simulate)
+    save("c1")
+    save("c1", True)
+    assert not asyncio.run(standings.play_next())
+    save("c2")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM lab_matchups")
+        standings.enqueue(conn)
+    assert asyncio.run(standings.play_next())
+    assert calls[0][:2] == (["c1", "c2"], 10)
+    assert calls[1] == (["c2", "c1"], 10, calls[0][2])
+    results = lab.news()
+    assert results["standings"] == dict(played=1, total=1, deferred=0)
+    first, duplicate, other = results["items"]
+    assert first["record"] == duplicate["record"]
+    assert first["record"]["score"] == .70
+    assert other["record"]["score"] == .30
+    assert other["record"]["losses"] == 13 and other["record"]["draws"] == 2
+    assert lab.news("newest")["items"][0]["id"] == other["id"]
+    with db.connect() as conn:
+        standings.enqueue(conn)
+    assert not asyncio.run(standings.play_next())
+    save("c3")
+    assert lab.news()["items"][-1]["record"] is None
+    assert lab.news()["standings"]["total"] == 3
+    assert asyncio.run(standings.play_next())
+    assert asyncio.run(standings.play_next())
+    assert not asyncio.run(standings.play_next())
+    assert len(calls) == 6
+    assert all(r["record"]["opponents"] == 2 for r in lab.news()["items"])
+    assert lab.alerts(0)["latest"] == 4
+
+
+def test_standings_retries_missing_cards_and_ranks_before_paging(garden):
+    from card_deck_tester.lab import standings
+
+    with db.connect() as conn:
+        conn.executemany("""INSERT INTO lab_discoveries(game,shared,signature,created,result)
+                            VALUES (?,0,?,0,'{"cards":[{"id":"missing","quantity":1}]}')""",
+                         [(garden.key, str(i)) for i in range(51)] + [("other-game", "0")])
+        standings.enqueue(conn)
+    assert asyncio.run(standings.play_next())
+    assert lab.news()["standings"] == dict(played=0, total=1275, deferred=1)
+    with db.connect() as conn:
+        conn.execute("UPDATE lab_matchups SET first_wins=15, second_wins=5, draws=0 WHERE first_id=1 AND second_id=3")
+    assert lab.news()["items"][0]["id"] == 1
+    assert lab.news("newest")["items"][0]["id"] == 52
+    assert len(lab.news(page=2)["items"]) == 2
