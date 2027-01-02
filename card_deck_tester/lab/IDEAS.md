@@ -3,6 +3,12 @@
 Heavy analyses for later, built on the same trial engine as "Trial in a deck" and "Find the best deck for this"
 (`api.trial`, `lines.trial_line`, the staged line search and the 200-game recheck in `static/lab.js`).
 
+## Card Hub push integration (future)
+
+Let Card Hub notify the deck tester when the collection changes. A verified
+webhook could trigger a card sync so Labs can trial new arrivals immediately.
+Group bursts of changes and keep scheduled sync available for missed events.
+
 ## Every card's best deck
 
 For every card in the collection, find the deck it improves most, a swap being required (the card always replaces
